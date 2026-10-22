@@ -8,10 +8,10 @@
 **The source of truth is code, not a hand-maintained schema document.** The tool is **apigen**
 (`@adhd/apigen-*`, sister repo `/Users/nix/dev/node/adhd/packages/apigen`, published to npm; verified
 2026-10-21: `@adhd/apigen-cli` 0.2.14, `-core-client` 0.3.6, `-plugin-api-fastify` 0.2.10,
-`-plugin-ts-types` 0.0.4, `-plugin-openapi` 0.2.7; all pre-1.0; note there is no package literally named
+`-codegen-openapi` 0.2.7, `-plugin-ts-types` 0.0.4 (unused); all pre-1.0; note there is no package literally named
 `@adhd/apigen`). apigen is **code-first**: the exported TypeScript functions of a source file are the
 single source of truth; apigen extracts a JSON-Schema operation descriptor and projects it to Fastify HTTP,
-MCP, CLI, JSON Schema, a live OpenAPI doc (`GET /_meta/openapi`) and `ts-types` (type declarations only).
+MCP, CLI, JSON Schema, an OpenAPI document and `ts-types` (type declarations only).
 Safe operations (all-primitive params) become `GET /<prefix>/<namespace>/<fn>?...`; operations with
 object params become `POST` with a `{data:{...}}` body; responses are wrapped `{ "result": ... }`.
 apigen's `ctx` first-parameter convention injects a per-process context (`createClient()` in the apigen
@@ -24,9 +24,9 @@ shared data types in `wire.ts` (section A). Everything else is generated from it
 | Artifact | Generator (pinned exact versions) | Committed? |
 |---|---|---|
 | HTTP routes (server) | `@adhd/apigen-plugin-api-fastify` `run()` over the extracted descriptor — no hand-written router | n/a (runtime) |
-| OpenAPI 3.1 `openapi.json` | apigen descriptor -> OpenAPI (via `@adhd/apigen-plugin-openapi` doc or `@adhd/apigen-codegen-openapi`; exact path fixed by spike G-1b) | **yes**, `libs/graph-source/src/api/generated/openapi.json` |
-| Operation I/O types | `npx @adhd/apigen-cli generate --source libs/graph-source/src/api/graph-api.ts --type ts-types --namespace graph --out-dir libs/graph-source/src/api/generated/types` | **yes** |
-| Typed browser client | `openapi-typescript` (types from `openapi.json`) + `openapi-fetch` (generic, MIT) — **apigen 0.x has no fetch-client emitter** (`ts-types` emits declarations only); the browser has **no hand-written per-endpoint fetch code** | schema `.d.ts` **yes** |
+| OpenAPI 3.1 `openapi.json` | `extract()` (`@adhd/apigen-core-client` 0.3.6) -> `toOpenApi(descriptor, opts)` (`@adhd/apigen-codegen-openapi` 0.2.7; pure, offline, deterministic) | **yes**, `libs/graph-source/src/api/generated/openapi.json` |
+| Baked descriptor (runtime) | `npx @adhd/apigen-cli generate --source libs/graph-source/src/api/graph-api.ts --type ir-cache --opt cache=artifact` (`@adhd/apigen-plugin-ir-cache`) — lets the bundled service start without the TypeScript compiler or the `.ts` source (backlog precedent: `writeBakedIrArtifact`, `EXPECTED_EXTRACTOR_VERSION`) | **yes**, `generated/ir-cache.json` |
+| Typed browser client | `openapi-typescript` (types from `openapi.json`) + `openapi-fetch` (generic, MIT). **Verified 2026-10-21: no apigen package emits a fetch client** — searched `packages/apigen/*`, `codegen/`, `plugins/` (targets: mcp, api-fastify/express, cli-output, jsonschema, openapi, ts-types = declarations only, py-flask/py-grpc/java-javalin, ir-cache; batch/health/logger/tracing mounts/layers). `ts-types` is not used (it would have no consumer). The browser has no hand-written per-endpoint fetch code. | schema `.d.ts` **yes** |
 
 Generated output is **committed** (not build-time) because: apigen is a pre-1.0 sister-repo tool and a build
 must not depend on its availability/version drift; generated diffs are reviewable evidence that a contract
