@@ -23,8 +23,10 @@ import { buildAutoLinks } from './autolink.js';
 import {
   clusterStore,
   clusterSubset,
+  incrementalJoinBatchOf,
   DEFAULT_CLUSTER_NODE_CAP,
   type ClusterAdmissionStats,
+  type IncrementalJoinBatch,
   type ClusterDegradation,
   type ThresholdCalibration,
 } from './cluster.js';
@@ -178,6 +180,14 @@ export interface BatchEnrichResult {
    * Absent on a full pass (which re-partitions rather than admitting).
    */
   cluster_admission?: ClusterAdmissionStats;
+  /**
+   * 049aa94e: the incremental join batch this pass ran (episodes joined,
+   * communities touched, duration). Carried out of the isolated child so the
+   * parent can log it to the live-service sink, which the child cannot reach.
+   * Absent when the incremental join did not run (full pass, idle skip, early
+   * exit), so an absent field never reads as a zero-join batch.
+   */
+  cluster_join_batch?: IncrementalJoinBatch;
   /**
    * Backlog 0c9c76b4: present when a FULL pass was requested and not delivered
    * (corpus above `clusterNodeCap`, or the pass blew its time budget). Always
@@ -369,6 +379,8 @@ export async function runBatchEnrich(
     // can register them for memory_ping. This is the ONLY channel by which
     // "considered and rejected" escapes the child before it exits.
     if (clusterResult.admission) result.cluster_admission = clusterResult.admission;
+    const joinBatch = incrementalJoinBatchOf(clusterResult);
+    if (joinBatch !== null) result.cluster_join_batch = joinBatch;
 
     if (clusterResult.degraded) {
       // A requested full pass was refused (nodeCap) or abandoned (budget). The

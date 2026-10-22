@@ -5,7 +5,8 @@
  * Determinism guarantees:
  * - Rowids sorted ascending before traversal (D1.2).
  * - Community UID = sha256(sorted member rowids joined by ',').slice(0,32).
- * - Label from centroid-nearest member (D1.4).
+ * - Label from the members' dominant topic, else their shared terms (885f7af1; was
+ *   centroid-nearest member only, D1.4).
  * - Singletons suppressed (D1.6).
  * - Episodes with content.length < CLUSTER_MIN_CONTENT_LENGTH (default 20, tunable via SOX_CLUSTER_MIN_CONTENT_LENGTH) excluded (D5.1).
  * - Degenerate guard: max_cluster/total > 0.5 → threshold+0.05 retry up to 3× (D5.5).
@@ -104,7 +105,7 @@ export type { MemoryFilter } from './memory-filters.js';
 export interface ClusterResult {
   /** Stable UID = sha256(sorted member rowids as comma-joined string).slice(0,32). */
   community_uid: string;
-  /** Human-readable label (D1.4: centroid-nearest member label). */
+  /** Human-readable label — see {@link deriveCommunityLabel} (885f7af1; was D1.4 centroid-nearest). */
   label: string;
   /** Rowids of member episodes. Sorted ascending. */
   member_rowids: number[];
@@ -276,6 +277,46 @@ export interface ClusterStoreResult {
    * scratch and reports through `clusters`/`calibration` instead.
    */
   admission?: ClusterAdmissionStats;
+  /**
+   * 049aa94e: what the incremental join batch did beyond the joined count —
+   * distinct communities that gained a member and the wall time of the join.
+   * Present only when the incremental join actually ran this pass (so a pass
+   * that never reached it, or a full pass, carries none and logs no join event).
+   * The episodes-joined figure is {@link incremental_joined}, deliberately not
+   * repeated here.
+   */
+  incremental_join?: IncrementalJoinDetail;
+}
+
+/** 049aa94e: the join-batch facts that `incremental_joined` does not carry. */
+export interface IncrementalJoinDetail {
+  /** Distinct communities that gained at least one member this batch. */
+  communities_touched: number;
+  /** Wall time of the join, ms, on the pass's monotonic clock. */
+  duration_ms: number;
+}
+
+/**
+ * 049aa94e: one incremental join batch as logged (`cluster.join.batch`) and as
+ * carried out of the enrich child in `BatchEnrichResult.cluster_join_batch`.
+ * `episodes_joined` is the existing `incremental_joined` count under the name
+ * the event uses.
+ */
+export interface IncrementalJoinBatch extends IncrementalJoinDetail {
+  episodes_joined: number;
+}
+
+/**
+ * The join batch of a pass, or `null` when the incremental join did not run
+ * (full pass, or a pass that returned before reaching it).
+ */
+export function incrementalJoinBatchOf(result: ClusterStoreResult): IncrementalJoinBatch | null {
+  if (result.incremental_join === undefined) return null;
+  return {
+    episodes_joined: result.incremental_joined ?? 0,
+    communities_touched: result.incremental_join.communities_touched,
+    duration_ms: result.incremental_join.duration_ms,
+  };
 }
 
 /**
@@ -416,10 +457,112 @@ function stableStringify(v: unknown): string {
   return `{${keys.map((k) => `${JSON.stringify(k)}:${stableStringify((v as Record<string, unknown>)[k])}`).join(',')}}`;
 }
 
-/** Derive a human-readable label from the centroid-nearest episode (D1.4). */
-function deriveLabel(ep: EpRow): string {
+/** One member as the label rule sees it. */
+export interface CommunityLabelMember {
+  topic: string | null;
+  name: string | null;
+  content: string | null;
+}
+
+/**
+ * 885f7af1: share of ALL a community's members that must carry one topic for that
+ * topic to name the community. Each member is one vote (weighted by member
+ * count). 0.6 rather than a bare majority: a topic held by 8 of 15 members
+ * (0.53) is a plurality that one retagging flips, and it is exactly the shape of
+ * the live "tool-catalog" community whose content is Drizzle adapter notes.
+ * Typed constant, not an env switch (ADR-0013).
+ */
+export const COMMUNITY_LABEL_DOMINANT_TOPIC_SHARE = 0.6;
+/** Most terms a content-derived label carries. */
+const COMMUNITY_LABEL_MAX_TERMS = 2;
+/** A label term must occur in at least this share of members (and at least 2). */
+const COMMUNITY_LABEL_TERM_MIN_SHARE = 0.4;
+/** Bound on content scanned per member, so a pass over huge episodes stays cheap. */
+const COMMUNITY_LABEL_SCAN_CHARS = 2000;
+const COMMUNITY_LABEL_STOPWORDS: ReadonlySet<string> = new Set(
+  (
+    'the and for with that this from are was were been has have had not but you your they them their ' +
+    'its into than then there here when what which who will would can could should may might also ' +
+    'about over under after before between through during each other some any all more most such only ' +
+    'own same too very just use used using via per etc one two three four five six seven eight nine ten'
+  ).split(' '),
+);
+
+/**
+ * Derive a community's label from ALL of its members (885f7af1; supersedes D1.4's
+ * centroid-nearest-only rule, which let one member's topic name the whole
+ * community):
+ *  1. A topic held by at least {@link COMMUNITY_LABEL_DOMINANT_TOPIC_SHARE} of the
+ *     members names the community (highest count, ties lexical).
+ *  2. Otherwise the up-to-two terms occurring in the most members' name/content
+ *     (then most often overall, then lexically), each in at least max(2, 40%) of
+ *     them.
+ *  3. Otherwise the centroid-nearest member's name or leading words — never its
+ *     topic, which by this point is known not to be dominant.
+ * A pure function of the member set: a revived uid gets the same label, and the
+ * incremental join (which never writes a name) cannot relabel anything. `null`
+ * only when there are no members to read.
+ */
+export function deriveCommunityLabel(
+  members: readonly CommunityLabelMember[],
+  centroidMember: CommunityLabelMember | undefined,
+): string | null {
+  if (members.length === 0) return centroidMember ? deriveLabel(centroidMember, false) : null;
+
+  const topicCounts = new Map<string, number>();
+  for (const mem of members) {
+    const topic = mem.topic?.trim();
+    if (topic) topicCounts.set(topic, (topicCounts.get(topic) ?? 0) + 1);
+  }
+  let topTopic: string | null = null;
+  let topCount = 0;
+  for (const [topic, count] of topicCounts) {
+    if (count > topCount || (count === topCount && topTopic !== null && topic < topTopic)) {
+      topTopic = topic;
+      topCount = count;
+    }
+  }
+  if (topTopic !== null && topCount / members.length >= COMMUNITY_LABEL_DOMINANT_TOPIC_SHARE) return topTopic;
+
+  const docFreq = new Map<string, number>();
+  const termFreq = new Map<string, number>();
+  for (const mem of members) {
+    const text = `${mem.name ?? ''} ${(mem.content ?? '').slice(0, COMMUNITY_LABEL_SCAN_CHARS)}`.toLowerCase();
+    const seen = new Set<string>();
+    for (const term of text.match(/[a-z][a-z0-9]*(?:-[a-z0-9]+)*/g) ?? []) {
+      if (term.length < 3 || COMMUNITY_LABEL_STOPWORDS.has(term)) continue;
+      seen.add(term);
+      termFreq.set(term, (termFreq.get(term) ?? 0) + 1);
+    }
+    for (const term of seen) docFreq.set(term, (docFreq.get(term) ?? 0) + 1);
+  }
+  const minDocs = Math.max(2, Math.ceil(members.length * COMMUNITY_LABEL_TERM_MIN_SHARE));
+  // Rank by how many members use the term, then how often it is used overall (a
+  // term repeated within each member is more about the subject than one said
+  // once), then lexically so equal scores cannot reorder between runs.
+  const terms = [...docFreq.entries()]
+    .filter(([, df]) => df >= minDocs)
+    .sort(
+      (x, y) =>
+        y[1] - x[1] ||
+        (termFreq.get(y[0]) ?? 0) - (termFreq.get(x[0]) ?? 0) ||
+        (x[0] < y[0] ? -1 : x[0] > y[0] ? 1 : 0),
+    )
+    .slice(0, COMMUNITY_LABEL_MAX_TERMS)
+    .map(([term]) => term);
+  if (terms.length > 0) return [...terms].sort().join(' ');
+
+  return centroidMember ? deriveLabel(centroidMember, false) : null;
+}
+
+/**
+ * A member's own label: its name, a leading `[prefix]`, or its first words.
+ * `useTopic` is false on the community path, where a lone member's topic must not
+ * name the community (885f7af1).
+ */
+function deriveLabel(ep: CommunityLabelMember, useTopic = true): string {
   // Priority a: [<topic>] prefix
-  if (ep.topic) return ep.topic;
+  if (useTopic && ep.topic) return ep.topic;
   // Priority b: node.name
   if (ep.name) return ep.name;
   // Priority c: first 6 words of content, title-cased
@@ -490,8 +633,14 @@ function buildClusterResults(
       }
     }
 
-    const labelEp = rowidToEp.get(bestRowid);
-    const label = labelEp ? deriveLabel(labelEp) : `cluster-${uid.slice(0, 6)}`;
+    const label =
+      deriveCommunityLabel(
+        sortedMembers.flatMap((r) => {
+          const ep = rowidToEp.get(r);
+          return ep ? [ep] : [];
+        }),
+        rowidToEp.get(bestRowid),
+      ) ?? `cluster-${uid.slice(0, 6)}`;
     const intraSim = meanIntraSim(memberVecs);
 
     results.push({
@@ -823,7 +972,13 @@ async function incrementalJoin(
   threshold: number,
   salt: string,
   storeKey: string,
-): Promise<{ joined: number; candidate_count: number; admission: ClusterAdmissionStats }> {
+): Promise<{
+  joined: number;
+  candidate_count: number;
+  admission: ClusterAdmissionStats;
+  /** 049aa94e: distinct communities that gained a member; absent (read as 0) on early returns. */
+  communities_touched?: number;
+}> {
   // BL-496: every early return below is a DISTINCT reason nothing clustered,
   // and the pre-fix code collapsed all of them into an indistinguishable
   // `{joined: 0}`. `community_targets: 0` in particular is the one that means
@@ -1111,6 +1266,7 @@ async function incrementalJoin(
   return {
     joined,
     candidate_count: candidates.length,
+    communities_touched: joinedThisPass.size,
     admission: {
       threshold,
       considered: candidateVecResult.rows.length,
@@ -1427,7 +1583,9 @@ async function computeClusters(
     // GLOBAL partition only.
     const incrementalThreshold =
       opts.threshold ?? (salt === '' ? await resolveLedgerThreshold(adapter) : threshold);
-    const { joined, candidate_count, admission } = await incrementalJoin(
+    const joinClock = opts.now ?? (() => performance.now());
+    const joinStartedAt = joinClock();
+    const { joined, candidate_count, admission, communities_touched } = await incrementalJoin(
       adapter,
       episodes,
       incrementalThreshold,
@@ -1439,6 +1597,10 @@ async function computeClusters(
       full_pass: false,
       unclustered_count: candidate_count - joined,
       incremental_joined: joined,
+      incremental_join: {
+        communities_touched: communities_touched ?? 0,
+        duration_ms: Math.max(0, Math.round(joinClock() - joinStartedAt)),
+      },
       admission,
       ...(decision.degraded ? { degraded: decision.degraded } : {}),
     };
@@ -1688,6 +1850,7 @@ export async function clusterStore(
       if (completedPass) recordClusterPass(storeKey, path);
       await measureBacklog(adapter, storeKey, completedPass ? path : 'incremental');
       emitClusterPassEvent(storeKey, path, result);
+      emitJoinBatchEvent(storeKey, result);
       return result;
     },
   );
@@ -1775,6 +1938,20 @@ function emitClusterPassEvent(
         }
       : {}),
   });
+}
+
+/**
+ * 049aa94e: ONE `cluster.join.batch` line per incremental join batch — episodes
+ * joined (the existing `incremental_joined`), distinct communities touched, and
+ * the join's duration. Emitted only when the join ran; a pass that never reached
+ * it has nothing to report. This writes to memory-core's own durable JSONL like
+ * `cluster.pass`; the live-service log is a different sink, which the enrich
+ * parent feeds from the child's result (`runEnrichIsolated`).
+ */
+function emitJoinBatchEvent(storeKey: string, result: ClusterStoreResult): void {
+  const batch = incrementalJoinBatchOf(result);
+  if (batch === null) return;
+  log.info('cluster.join.batch', { store_key: storeKey, ...batch });
 }
 
 /**

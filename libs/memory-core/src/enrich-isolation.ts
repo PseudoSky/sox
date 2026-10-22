@@ -35,6 +35,7 @@ import {
   type ChildTelemetryRecord,
 } from '@adhd/sox-telemetry';
 import type { InitTelemetryOptions } from '@adhd/sox-telemetry';
+import { log as substrateLog } from '@adhd/sox-telemetry';
 import { log } from './telemetry.js';
 
 export interface EnrichIsolatedOk {
@@ -284,6 +285,20 @@ export function idleSkipResult(): BatchEnrichResult {
   } as BatchEnrichResult;
 }
 
+/**
+ * 049aa94e: re-emit the child's incremental join batch through the
+ * `@adhd/sox-telemetry` substrate, i.e. into THIS process's sink. The child
+ * logs `cluster.join.batch` to its own files and memory-core's private
+ * `telemetry.ts` sink; neither is the live-service log, which only the parent's
+ * substrate writes. Nothing is emitted when the child ran no join (the field is
+ * absent), so a missing line means "no join ran", never a dropped zero.
+ */
+function emitJoinBatchToLiveLog(dbPath: string, result: BatchEnrichResult): void {
+  const batch = result.cluster_join_batch;
+  if (batch === undefined) return;
+  substrateLog.info('cluster.join.batch', { store_key: dbPath, ...batch });
+}
+
 let _nextId = 1;
 
 /**
@@ -394,7 +409,10 @@ export async function runEnrichIsolated(
         return;
       }
       if (msg.id !== id) return;
-      if ('result' in msg) settle({ ok: true, result: msg.result, child_telemetry: ackedTelemetry });
+      if ('result' in msg) {
+        emitJoinBatchToLiveLog(dbPath, msg.result);
+        settle({ ok: true, result: msg.result, child_telemetry: ackedTelemetry });
+      }
       else if ('error' in msg) settle({ ok: false, error: msg.error });
     });
 
