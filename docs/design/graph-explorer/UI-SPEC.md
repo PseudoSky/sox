@@ -1,12 +1,13 @@
 # Graph Explorer — UI Spec (React)
 
-**Status:** Proposed (spec only; no code), 2026-10-22; amended for the contract gap resolutions (ARCHITECTURE §6a,
-AC-UIH6): nine operations, typed path keys, `communityId`/`validTo`/edge `props`, `details.domainCode` errors,
-subprotocol-only WS token, status components in G-9. Author: ui-designer. Plan branch `plan/graph-ui`.
+**Status:** Proposed (spec only; no code), 2026-10-22; amended for the contract gap resolutions (ARCHITECTURE §6a)
+and the owner decisions of 2026-10-22 (§6b, AC-UIH6): nine operations under the same-origin `/api` mount, typed path
+keys, `communityId`/`validTo`/edge `props`, `details.domainCode` errors, no authentication and no WebSocket
+(Refresh control + focus refetch instead), status components in G-9. Author: ui-designer. Plan branch `plan/graph-ui`.
 **Inputs:** [`ARCHITECTURE.md`](./ARCHITECTURE.md), [`API-CONTRACT.md`](./API-CONTRACT.md), [`ITEMS.md`](./ITEMS.md).
 **Split files:** [`UI-SPEC-components.md`](./UI-SPEC-components.md) (component tree, props, `RendererAdapter`,
 `LayoutEngine`, hooks, URL state) · [`UI-SPEC-states.md`](./UI-SPEC-states.md) (store, selectors, merge, LOD,
-per-component states, interactions, keyboard, live updates). This file holds scope, libraries, layout, visual
+per-component states, interactions, keyboard, refresh/refocus). This file holds scope, libraries, layout, visual
 language, accessibility, budgets, tests, acceptance criteria, handoff ACs and contract gaps.
 
 ## 1. Scope and principles
@@ -95,7 +96,7 @@ Single route `/`; all state in the query string (components spec §5). Landmarks
 ```
 Desktop >= 1024 px
 +--------------------------------------------------------------------------------------------+
-| [Source: memory v] [ / Search nodes...                 ] [Graph|Table] [Theme]  * Live  [?] |  banner
+| [Source: memory v] [ / Search nodes...                 ] [Graph|Table] [Theme] [Refresh] Updated 14:02:11 [?] |  banner
 +--------------------------------------------------------------------------------------------+
 | ! Showing 412 of 12,034 nodes. Requested 5,000, limited to 2,000.            [Dismiss]     |  banners
 +------------------+-------------------------------------------------+-----------------------+
@@ -131,18 +132,18 @@ header collapses Search to an icon that expands over the header.
 Mobile < 640 px: table view is default; inspector is a bottom sheet; canvas available via the toggle.
 ```
 
-Banner stack priority (max 2 visible, rest collapsed into "+N notices"): offline/unauthorized > source
-unavailable > clamped/truncated > stale expansions.
+Banner stack priority (max 2 visible, rest collapsed into "+N notices"): offline (with Retry) > source
+unavailable > clamped/truncated > evicted.
 
 ## 4. Component tree
 
 See components spec §1 for the tree with owning directories and §2 for exact props. Components: `GraphExplorerApp`,
-`UrlStateBridge`, `SourcePicker`, `SearchBox`, `ViewToggle`, `ThemeToggle`, `LiveStatus`, `BannerStack`,
+`UrlStateBridge`, `SourcePicker`, `SearchBox`, `ViewToggle`, `ThemeToggle`, `RefreshControl`, `BannerStack`,
 `FilterPanel`, `CommunityOverview`, `Legend`, `GraphCanvas` (+ `StubAffordances`, `NodeTooltip`,
 `CanvasKeyboardLayer`), `RendererAdapter`/`LayoutEngine` (interfaces), `NodeTableView`, `NodeInspector`,
-`NeighborhoodExpander`, `StatusBar`, `LiveAnnouncer`, `ErrorDetails`, `TokenGate`. Ownership: shell and `TokenGate` G-6;
+`NeighborhoodExpander`, `StatusBar`, `LiveAnnouncer`, `ErrorDetails`. Ownership: shell (no auth UI) G-6;
 canvas, adapter, layout implementation G-8; panels and all status components (`src/panels/status/**`) G-9; `src/live/**`
-(no components) G-10.
+(refresh/refocus logic only: no components, no socket, no timers) G-10.
 
 ## 5. Visual language
 
@@ -247,8 +248,9 @@ Target: WCAG 2.2 AA. What is verified is stated in the AC list; no claim is made
   window, sortable headers with `aria-sort`) lists every visible node with kind, degree, importance and an
   Expand/Inspect action. WebGL2 failure or `renderer.onContextLost` switches to it automatically.
 * **Live regions:** `LiveAnnouncer` polite: window loaded ("Loaded 200 communities, truncated"), expansion done
-  ("Expanded Auth: 40 members added"), eviction ("Collapsed Search to stay under the node limit. Undo"), live updates
-  (throttled 5 s), search result count. Assertive only for blocking errors (`E_UNAUTHORIZED`, `E_FORBIDDEN_HOST`).
+  ("Expanded Auth: 40 members added"), eviction ("Collapsed Search to stay under the node limit. Undo"), refresh result
+  ("Refreshed: 3 nodes added"), search result count; at most one message per 5 s. Assertive only for blocking errors
+  (`E_FORBIDDEN_HOST`).
 * **SearchBox:** WAI-ARIA combobox (`role="combobox"`, `aria-expanded`, `aria-controls`, `aria-activedescendant`);
   result count announced; Esc closes.
 * **Focus management:** opening the inspector from the keyboard moves focus to its heading, closing returns focus
@@ -282,16 +284,14 @@ All limits are named constants in `src/state/limits.ts` (single source; tests im
 
 ## 8. Testing plan
 
-Vitest + React Testing Library + `msw` (HTTP) in jsdom; the renderer is always `MockRendererAdapter` and the socket a
-`FakeSocket`; `LayoutEngine` is a spy/`StubLayoutEngine` injected through the store (interface in
+Vitest + React Testing Library + `msw` (HTTP) in jsdom; the renderer is always `MockRendererAdapter`; `LayoutEngine` is a spy/`StubLayoutEngine` injected through the store (interface in
 `src/state/layout-engine.ts`) except in the pure layout tests.
 Playwright is only used for the shared e2e (G-12) and the real-renderer/fps/axe checks.
 
 | Component / module | Unit/RTL tests (vitest) | Playwright |
 |---|---|---|
-| `src/api/client.ts` | msw table over every `ErrorCode` (body `{code, message, details:{domainCode, retryable, sourceId?, hint?}}` -> `UiError`; body without `details` -> status-derived code; no prefix parsing), success `{result}` unwrap, retry only retryable with fake timers, abort, `Authorization: Bearer` from `sessionStorage`; `rg` test: no `fetch(` elsewhere | - |
+| `src/api/client.ts` | msw table over every `ErrorCode` (body `{code, message, details:{domainCode, retryable, sourceId?, hint?}}` -> `UiError`; body without `details` -> status-derived code; no prefix parsing), success `{result}` unwrap, retry only retryable with fake timers, abort, base URL `/api` and no auth header; `rg` test: no `fetch(` elsewhere | - |
 | hooks (`src/api/hooks.ts`, `ops.ts`) | one test per hook asserting the `OPS` key + exact param names (incl. `getOverview.kinds`, `getEdgesBetween` chunking <= 200 ids per side); `Object.keys(OPS)` equals the 9 B0 operations; typecheck proves `OPS satisfies Record<GraphApiFn, keyof paths>` | - |
-| `TokenGate` | opens on `E_UNAUTHORIZED`, stores token in `sessionStorage` only, clears and re-opens with "Token rejected" on a second 401 | - |
 | store / `mergeWindow` | idempotence, order independence via seq, stub replace, expand/collapse round trip, `externalEdges` attach iff target meta-node visible (and re-attach on re-collapse), `revealEdgesBetween` chunking and idempotence, LRU eviction, reconcile removal, ghost selection | - |
 | `url.ts` / `UrlStateBridge` | parse/serialize round trip, unknown params preserved, invalid dropped, restore order, `E_NOT_FOUND` pruning | reload restores selection/filters |
 | `lodFor`, `labelReducer`, `mergePositions` | tables (every level boundary), budget <= 150 at all zooms, displacement 0 for pinned | - |
@@ -304,8 +304,8 @@ Playwright is only used for the shared e2e (G-12) and the real-renderer/fps/axe 
 | `FilterPanel` | toggles update request params exactly, URL reflection, reset, solo | - |
 | `CommunityOverview` | rank order, load more with cursor, toggle expand | - |
 | `Legend` | same style-book function as canvas (snapshot of slots/shapes), dims absent entries | - |
-| `src/live/**` (G-10, no components) | `FakeSocket` + fake timers: hello/subscribe/resubscribe, source-changed refetch via `reconcileRoot`, backoff caps, writes `connection.stale`, subprotocols `["graph-explorer.v1","bearer.<token>"]` and no token in the URL, close 4401 handling; an injected `LayoutEngine` spy asserts `place` called and `layoutAll` never | WS reconnect against the real service |
-| status components (`StatusBar`, `BannerStack`, `LiveAnnouncer`, `LiveStatus`, `ErrorDetails`; G-9, `src/panels/status/**`) | rendered from a fake store (`connection`, `banners[]`, `announcements`), no socket: stale banner, retry-in countdown, null-watermark manual refresh, announcer throttling, every error code | axe |
+| `src/live/**` (G-10, no components) | fake client + fake store + injected `LayoutEngine` spy: Refresh refetches roots via `reconcileRoot` with selection and positions unchanged; `place` called, `layoutAll` never; focus after >= 30 s calls `listSources` with `probeIds=[active]`, refetches only if `watermark` changed, does nothing for `null` or < 30 s; grep test: no `WebSocket`/`setInterval`/`setTimeout` in `src/live/**` | focus event against the real service |
+| status components (`StatusBar`, `BannerStack`, `LiveAnnouncer`, `RefreshControl`, `ErrorDetails`; G-9, `src/panels/status/**`) | rendered from a fake store (`lastFetchedAt`, `refreshing`, `banners[]`, `announcements`), no client: Refresh button + "Updated <time>", disabled/loading states, offline banner with Retry, announcer 5 s throttle, every error code | axe |
 | `NodeTableView` | virtual rows, sort, grid keys, expand, browse via `listNodes` | axe |
 | palette (`styleBook`) | culori: each slot >= 3:1 vs bg both themes, min pair distance, shape uniqueness | - |
 | a11y | `jest-axe` on each component in each state of the states table: 0 serious/critical | `@axe-core/playwright` on whole page, 0 serious/critical |
@@ -356,33 +356,42 @@ an item has no AC covering the area, that is flagged in section 11 (G-1).
 | AC-UI27 | Legend entries derive from the same `StyleBook` as the canvas (identical slot and shape per kind/rel). | G-9 |
 | AC-UI28 | Palette test: all 12 slots >= 3:1 against `--gx-bg` in both themes; `(colorSlot, shape)` unique across slots; token text pairs meet 4.5:1. | G-9 |
 
-### Live (G-10, `src/live/**`)
+### Refresh and refocus (G-10, `src/live/**`; no socket, no timers)
 
 | ID | Criterion | Maps to |
 |---|---|---|
-| AC-UI29 | On `source-changed` with a new watermark, the root windows are refetched via `reconcileRoot`; selection and every existing node position are unchanged (fake socket). | G-10 AC-G49 |
-| AC-UI30 | On socket loss the client sets `connection.stale = true` and reconnect delays are 1, 2, 4 ... capped 30 s; after reopen it re-sends `subscribe` and refetches. | G-10 AC-G50 |
-| AC-UI31 | An update adding < 10% new nodes calls `place` and never `layoutAll` on a `LayoutEngine` spy injected through the store. | G-10 AC-G51 |
+| AC-UI51 | Pressing Refresh refetches the root windows and merges them via `reconcileRoot`; selection and every existing node position are unchanged (fake client). | G-10 AC-G49 |
+| AC-UI52 | On window focus, if >= 30 s have passed since the last fetch/probe, the client calls `listSources(probeIds=[activeSource])`, compares `watermark`, and refetches only if it changed; with `watermark: null` or < 30 s it does nothing (fake timers + fake client). | G-10 AC-G85b |
+| AC-UI53 | No `WebSocket`, `setInterval` or `setTimeout` exists in `src/live/**` (grep test); a refresh that adds < 10% new nodes calls `place` and never `layoutAll` on an injected `LayoutEngine` spy. | G-10 AC-G85c, AC-G51 |
 
-### Status surfaces (G-9, `src/panels/status/**`; rendered from store slices written by G-10)
+### Removed by owner decision 2026-10-22 (no auth, no WebSockets; ids are kept, never reused)
+
+| ID | Was | Replaced by |
+|---|---|---|
+| AC-UI29 | `source-changed` refetch via `reconcileRoot` | AC-UI51 (manual Refresh) |
+| AC-UI30 | socket loss: stale flag, reconnect backoff, resubscribe | none (no socket) |
+| AC-UI31 | layout-spy half of live updates | AC-UI53 (spy half) / G-10 AC-G51 |
+| AC-UI34 | stale banner while disconnected | none (no connection state) |
+| AC-UI35 (token half) | `TokenGate`, bearer middleware, `sessionStorage` token | none (no auth) |
+
+### Status surfaces (G-9, `src/panels/status/**`; rendered from store slices written by G-10 and store actions)
 
 | ID | Criterion | Maps to |
 |---|---|---|
-| AC-UI32 | A source with `watermark: null` shows "Manual refresh only" and the Refresh button refetches the roots. | G-9 AC-G46 |
-| AC-UI33 | `LiveAnnouncer` renders `announcements` politely and the store action emits at most one live-update message per 5 s (fake timers). | G-9 AC-G46 |
-| AC-UI34 | The stale banner is shown while `connection.stale` is true and removed only after the store records `hello` plus a completed refetch (fake store events, no socket). | G-9 AC-G46, G-10 AC-G50 |
+| AC-UI32 | A visible `RefreshControl` (button + "Updated <time>" text) is rendered; activating it refetches the active source's root windows (it replaces the removed watermark-null "Manual refresh only" text, which is now the default state), shows a busy state while `refreshing`, and is disabled with no active source. | G-9 AC-G46 |
+| AC-UI33 | `LiveAnnouncer` renders `announcements` (selection, expansion, eviction, search results, refresh result) politely, and the store action emits at most one message per 5 s (fake clock, no timer). | G-9 AC-G46 |
 
 ### Client, state and shell (G-6)
 
 | ID | Criterion | Maps to |
 |---|---|---|
 | AC-UI22 | `serializeUrl(parseUrl(u))` is idempotent; reload restores source, selection, filters, expansions, view, camera. | G-6 AC-G38 (shell), G-9 AC-G47 (filter params) |
-| AC-UI35 | `E_UNAUTHORIZED` opens `TokenGate`; after a token is entered the HTTP client sends `Authorization: Bearer` and the token lives only in `sessionStorage`. (The WebSocket `bearer.<token>` subprotocol half is AC-G84 in G-10.) | G-6 AC-G82, G-10 AC-G50 |
+| AC-UI35 | Removed by owner decision 2026-10-22 (see the removed-ACs table above); id kept, not reused. | - |
 | AC-UI36 | Each hook calls exactly one generated operation via `client.GET(OPS.<fn>)` with the exact param names; `Object.keys(OPS)` equals the **9** B0 operations; `OPS satisfies Record<GraphApiFn, keyof paths>` compiles. | G-6 AC-G38, AC-G82 |
 | AC-UI37 | An `rg` test finds no `fetch(`/`XMLHttpRequest` outside `src/api/client.ts` and no hand-written `/api/` path literal outside `src/api/ops.ts`. | G-6 AC-G38 |
 | AC-UI38 | `mergeWindow` is idempotent and order independent (same set of `(win, seq)` in any order yields deep-equal state). | G-6 AC-G40 |
 | AC-UI39 | A window with `truncated` or `clamped` makes the store expose a banner (`banners[]`) naming requested and applied `maxNodes`; G-9 renders it. | G-6 AC-G40 (data), G-9 AC-G46 (render) |
-| AC-UI40 | Only `retryable` codes (from `details.retryable`) and `E_NETWORK` retry (500 ms * 2^n, cap 8 s, max 3, fake timers); others never retry. Error bodies map via `details.domainCode`; a body without `details` maps from the HTTP status. | G-6 AC-G39 |
+| AC-UI40 | Only `retryable` codes (from `details.retryable`) and `E_NETWORK` retry (500 ms * 2^n, cap 8 s, max 3, fake timers); others never retry; an exhausted `E_NETWORK` produces the `offline` banner with a Retry action. Error bodies map via `details.domainCode`; a body without `details` maps from the HTTP status. | G-6 AC-G39 |
 | AC-UI41 | Missing WebGL2 shows a visible message and switches to table view. | G-6 AC-G74 |
 | AC-UI42 | Theme toggle cycles light/dark/system, persists, and does not trigger layout or fetch. | G-6 AC-G37 |
 | AC-UI43 | Switching source aborts in-flight requests and no response tagged with the old epoch changes state; <= 3 concurrent window requests. | G-6 AC-G40 |
@@ -414,7 +423,7 @@ These are the G-7 ACs in ITEMS.md (the architect added them there; they are repr
 | AC-UIH3 | Every AC id of G-8 (AC-G41..44, AC-G75), G-9 (AC-G45..48) and G-10 (AC-G49..51) is cited in the Maps-to column of at least one AC-UI. |
 | AC-UIH4 | Each third-party package named in section 2 has a recorded `npm view` result. |
 | AC-UIH5 | Contract gaps are listed in section 11 and the handoff commit did not modify `API-CONTRACT.md`, `ARCHITECTURE.md`, `ITEMS.md`. |
-| AC-UIH6 | The three UI-SPEC files are amended for the gap resolutions: 9-operation hooks table incl. `getEdgesBetween` and `getOverview.kinds`; typed `OPS` path keys (no `/api/v1/graph/<operationId>` string); `communityId`, `validTo`, `WireEdge.props`/`createdAt`, `externalEdges` consumed; `propertyFilter` removed; `details.domainCode` error normalisation; subprotocol-only WS token (`bearer.<token>`, close 4401, no `?token=`); status components owned by G-9 under `src/panels/status/**`; `LayoutEngine` interface in `src/state/layout-engine.ts` (G-6) tested through an injected spy. |
+| AC-UIH6 | The three UI-SPEC files are amended for the gap resolutions and the 2026-10-22 owner decisions: 9-operation hooks table incl. `getEdgesBetween` and `getOverview.kinds`; `listSources(probeIds?)`; typed `OPS` path keys under the same-origin `/api` mount (no `/api/v1/graph/<operationId>` string); `communityId`, `validTo`, `WireEdge.props`/`createdAt`, `externalEdges` consumed; `propertyFilter` removed; `details.domainCode` error normalisation; no `TokenGate`, auth, `E_UNAUTHORIZED` handling, WebSocket, `LiveStatus`, connection/stale state or 4401/stale banners; `RefreshControl` + focus refetch (AC-UI32, AC-UI51..53); `src/live/**` is refresh/refocus logic only; status components `StatusBar`, `BannerStack`, `LiveAnnouncer`, `RefreshControl`, `ErrorDetails` under `src/panels/status/**` (G-9); `LayoutEngine` interface in `src/state/layout-engine.ts` (G-6) tested through an injected spy. |
 
 ## 11. Contract gaps for the architect
 
@@ -433,15 +442,17 @@ ITEMS.md G-7) and are reflected in this spec:
 | C-8 | `WireEdge.props`, `createdAt` | section 5 edge encoding, AC-UI50 |
 | C-9 | Repeated-key array serialisation (fallback in AC-G78) | components §4 |
 | C-10 | `WireNode.validTo` | section 5 temporal nodes, AC-UI49 |
-| C-11 | Static app without token; `Authorization: Bearer`; WS `bearer.<token>` subprotocol; no `?token=` | components §4 Authentication, states §6, AC-UI35 |
+| C-11 | Withdrawn by owner decision 2026-10-22 (no auth, no WebSockets); the row and everything that consumed it are removed | - |
 
-Item-structure resolutions applied: AC-UI22/35-43 on G-6 (hooks, URL state, shell, `TokenGate`, `LayoutEngine`
-interface file); status components (`StatusBar`, `BannerStack`, `LiveAnnouncer`, `LiveStatus`, `ErrorDetails`) on G-9 under
-`src/panels/status/**`; G-10 has no components and uses an injected `LayoutEngine` spy.
+Item-structure resolutions applied: AC-UI22/36-43/47/48 on G-6 (hooks, URL state, shell, `LayoutEngine` interface
+file); status components (`StatusBar`, `BannerStack`, `LiveAnnouncer`, `RefreshControl`, `ErrorDetails`) on G-9 under
+`src/panels/status/**`; G-10 (`src/live/**`) has no components, no socket and no timers and uses an injected
+`LayoutEngine` spy; AC-UI47..50 are owned by G-6/G-8/G-9 as listed in ITEMS.md; AC-UI51..53 by G-10.
 
 **Open points for the architect (new):**
 
-1. ITEMS.md assigns AC-UI1..46 to items but not AC-UI47..50 (added by this amendment); proposed owners are in section 9.
+1. ITEMS.md AC-UIH3 still names G-10's AC-G50, which was removed; the G-10 ACs this spec cites are AC-G49, AC-G51,
+   AC-G85b and AC-G85c (via AC-UI51..53), so AC-UIH3 should read "AC-G49, AC-G51, AC-G85b, AC-G85c".
 2. G-1b must still record the exact generated `operationId`/path strings and the array-parameter behaviour (AC-G77/G-78);
    this spec is independent of the answer because of the `OPS` typing.
 3. `getEdgesBetween` has no `maxPerNode`/budget interplay with the visible-node caps: the client's soft/hard caps (section 7)
@@ -457,3 +468,7 @@ interface file); status components (`StatusBar`, `BannerStack`, `LiveAnnouncer`,
    equivalent. G-0 outcome may change adapter internals, not the interface.
 4. Palette contrast and CVD distances were computed with `culori`; no axe or browser run has happened (no code exists).
 5. Reduced-motion and keyboard behaviours are specified, not yet verified.
+6. "Refresh refetches the roots for every source" (§6b) is implemented as: the active source's roots are refetched and
+   `listSources`/`getSchema` are invalidated for all sources, because the store only holds one source's windows.
+7. The focus-refetch 30 s window is measured from `max(lastFetchedAt, lastProbedAt)` so an unchanged probe does not
+   re-probe on every focus; ITEMS.md words it as "since the last fetch".

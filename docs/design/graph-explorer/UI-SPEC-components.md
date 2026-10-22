@@ -2,15 +2,15 @@
 
 Part of [`UI-SPEC.md`](./UI-SPEC.md). Wire types are imported from `@adhd/sox-graph-source/wire` (type-only) —
 never redefined here. Directory ownership follows ITEMS.md write scopes:
-`src/api/**`, `src/state/**` (incl. `layout-engine.ts`), `src/app/**` (incl. `TokenGate`, theme) = G-6; `src/canvas/**`
+`src/api/**`, `src/state/**` (incl. `layout-engine.ts`), `src/app/**` (shell, theme; no auth UI) = G-6; `src/canvas/**`
 (incl. `src/canvas/layout/**`, the `LayoutEngine` implementation) = G-8; `src/panels/**` (incl. every status component
-under `src/panels/status/**`) = G-9; `src/live/**` (no components) = G-10.
+under `src/panels/status/**`) = G-9; `src/live/**` (refresh/refocus logic only: no components, no socket, no timers) = G-10.
 
 ```ts
 import type {
   SourceInfo, GraphSchema, GraphWindow, NodeDetail, NodePage, SearchPage, SearchHit, WireNode, WireEdge,
   FrontierStub, KindInfo, RelInfo, StyleHint, NodeId, EdgeId, SourceId, Cursor, ErrorCode, SourceHealth,
-  ServerEvent, ClientControl, PropValue, EdgeSet, ApiErrorBody, DomainErrorDetails,
+  PropValue, EdgeSet, ApiErrorBody, DomainErrorDetails,
 } from '@adhd/sox-graph-source/wire';
 ```
 
@@ -19,14 +19,14 @@ import type {
 ```
 <GraphExplorerApp>                         src/app      (G-6)
  ├─ <UrlStateBridge/>                      src/app      (G-6)  URL <-> store, no DOM
- ├─ <QueryClientProvider>/<ThemeProvider>/<TokenGate/>   (TokenGate, theme: src/app, G-6)
+ ├─ <QueryClientProvider>/<ThemeProvider>                (src/app, G-6)
  ├─ <AppHeader>
  │   ├─ <SourcePicker/>                    src/panels   (G-9)
  │   ├─ <SearchBox/>                       src/panels   (G-9)
  │   ├─ <ViewToggle/>  (graph | table)     src/panels   (G-9)
  │   ├─ <ThemeToggle/>                     src/panels   (G-9)
- │   └─ <LiveStatus/>                      src/panels/status (G-9; renders store `connection`, written by G-10)
- ├─ <BannerStack/>  (offline, truncation, clamp, stale)   src/panels/status (G-9)
+ │   └─ <RefreshControl/>                  src/panels/status (G-9; button + "Updated <time>", logic in G-10)
+ ├─ <BannerStack/>  (offline, truncation, clamp, evicted)  src/panels/status (G-9)
  ├─ <LeftRail>
  │   ├─ <FilterPanel/>                     src/panels   (G-9)
  │   ├─ <CommunityOverview/>               src/panels   (G-9)
@@ -42,7 +42,8 @@ import type {
  ├─ <StatusBar/>                           src/panels/status (G-9)
  ├─ <LiveAnnouncer/>  (aria-live)          src/panels/status (G-9; renders store `announcements`)
  └─ <ErrorDetails/>   (shared)             src/panels/status (G-9)
- (G-10 `src/live/**` contains no components: socket client + reconcile only, writing `connection`/`banners`/`announcements`)
+ (G-10 `src/live/**` contains no components, no socket and no timers: `refreshRoots`/`reconcileRoot` and the focus-refetch
+  rule, writing `lastFetchedAt`, `banners` and `announcements`)
 ```
 
 ## 2. Props interfaces
@@ -50,12 +51,10 @@ import type {
 ```ts
 // ---------- shell ----------
 export interface GraphExplorerAppProps {
-  /** Same-origin base; default ''. Injected for tests (msw). */
+  /** Same-origin `/api` mount; default '/api'. Injected for tests (msw). */
   apiBase?: string;
   /** Test seam. Default: createSigmaAdapter (or cytoscape per G-0). */
   createRenderer?: () => RendererAdapter;
-  /** Test seam. Default: browser WebSocket. */
-  createSocket?: (url: string, protocols?: string[]) => LiveSocket;
   initialUrl?: string;                      // tests; default window.location
 }
 
@@ -178,31 +177,26 @@ export interface LegendProps {
   presentRels: ReadonlySet<string>;
 }
 
-// ---------- LiveStatus ----------
-export type LiveState = 'connecting' | 'live' | 'reconnecting' | 'offline' | 'unsupported' | 'unauthorized';
-export interface LiveStatusProps {            // pure view of store.connection; no socket access
-  state: LiveState;
-  sourceWatermarkNull: boolean;             // no push for this source
-  staleSince?: number;                      // epoch ms
-  staleRoots: number;                       // expansions not refetched
-  retryInMs?: number;
+// ---------- RefreshControl ----------
+export interface RefreshControlProps {          // pure view; the action is G-10's refreshRoots
+  lastFetchedAt: number | null;                 // epoch ms of the last completed root fetch; null before first load
   refreshing: boolean;
-  onRefresh(): void;
-  onReconnectNow(): void;                   // dispatches a store action that G-10's socket client observes
+  disabled: boolean;                            // no active source
+  onRefresh(): void;                            // refetches the root windows of the ACTIVE source (reconcileRoot)
 }
 
 export interface BannerStackProps { banners: readonly Banner[]; onDismiss(id: string): void; onAction(id: string, action: string): void }
 export interface Banner {
   id: string;
-  kind: 'offline' | 'unauthorized' | 'source-unavailable' | 'truncated' | 'clamped' | 'stale-roots' | 'evicted' | 'info';
+  kind: 'offline' | 'source-unavailable' | 'truncated' | 'clamped' | 'evicted' | 'info';
   severity: 'error' | 'warning' | 'info';
   text: string;                             // already composed, e.g. "Requested 5,000, limited to 2,000"
-  actions?: Array<{ id: string; label: string }>;     // e.g. 'refresh', 'undo', 'reset-filters'
+  actions?: Array<{ id: string; label: string }>;     // e.g. 'retry' (offline), 'undo', 'reset-filters'
   dismissible: boolean;
 }
 export interface LiveAnnouncerProps { announcements: readonly { id: string; text: string; politeness: 'polite' | 'assertive' }[] }
 export interface StatusBarProps { shown: number; loaded: number; storeTotal?: number; truncatedAnchors: number; lod: LodLevel; renderer: string }
-export interface ErrorDetailsProps { error: UiError; onRetry?(): void; onAction?(action: 'token' | 'reload' | 'copy' | 'smaller-window'): void }
+export interface ErrorDetailsProps { error: UiError; onRetry?(): void; onAction?(action: 'reload' | 'copy' | 'smaller-window'): void }
 
 // ---------- NodeTableView ----------
 export interface NodeTableViewProps {
@@ -233,7 +227,7 @@ export interface UiError {
 /**
  * Normalisation (src/api/errors.ts): non-2xx body = ApiErrorBody { code, message, details? }.
  *   details present  -> code = details.domainCode, retryable = details.retryable, sourceId, hint from details.
- *   details absent   -> framework-level failure (e.g. malformed query): code = 'E_BAD_REQUEST' for 400, 'E_UNAUTHORIZED' 401,
+ *   details absent   -> framework-level failure (e.g. malformed query): code = 'E_BAD_REQUEST' for 400,
  *                       'E_FORBIDDEN_HOST' 403, 'E_NOT_FOUND' 404, 'E_METHOD_NOT_ALLOWED' 405, else 'E_INTERNAL'; retryable=false.
  *   no HTTP response -> 'E_NETWORK' (retryable); AbortError -> 'E_ABORTED'; body fails shape check -> 'E_SCHEMA_MISMATCH'.
  * There is no message-prefix parsing.
@@ -311,7 +305,7 @@ export interface ThemeTokens { bg: string; text: string; edge: string; focus: st
 
 The **interface**, a `NoopLayoutEngine` and the `XY` type live in `src/state/layout-engine.ts` (G-6). The store
 holds an injected `layoutEngine` (default `NoopLayoutEngine` until G-8 provides the worker implementation in
-`src/canvas/layout/**`). G-10's reconcile code and its tests depend only on the interface: AC-UI31 injects a spy
+`src/canvas/layout/**`). G-10's reconcile code and its tests depend only on the interface: AC-G51 injects a spy
 implementing it, so G-10 does not depend on G-8.
 
 ```ts
@@ -319,7 +313,7 @@ export interface LayoutEngine {
   /** Place only `incoming`; every id in `pinned` has displacement 0. Resolves with positions for incoming. */
   place(req: { incoming: readonly WireNode[]; edges: readonly WireEdge[]; pinned: ReadonlyMap<NodeId, XY>;
                anchor?: XY; signal: AbortSignal; budgetMs: number; animate: boolean }): Promise<ReadonlyMap<NodeId, XY>>;
-  /** Full relayout. Only user-triggered ("Re-layout") or first paint; spy target for AC-UI31. */
+  /** Full relayout. Only user-triggered ("Re-layout") or first paint; spy target for AC-G51. */
   layoutAll(req: { nodes: readonly WireNode[]; edges: readonly WireEdge[]; signal: AbortSignal }): Promise<ReadonlyMap<NodeId, XY>>;
 }
 type XY = { x: number; y: number };
@@ -331,9 +325,10 @@ Server-provided `WireNode.x/y` are used as seeds when present. The pure function
 
 ## 4. Data-fetching hooks (1:1 with generated client operations)
 
-All calls go through the single `openapi-fetch` factory in `src/api/client.ts`. No code builds a URL or an
-operation name: every hook calls `client.GET(OPS.<fn>, { params: { query: ... } })` where `OPS` is the typed map
-in `src/api/ops.ts` (API-CONTRACT B0a):
+All calls go through the single `openapi-fetch` factory in `src/api/client.ts`, created with the same-origin base
+URL `/api` (the service's public mount; no host, no port, no auth). No code builds a URL or an operation name:
+every hook calls `client.GET(OPS.<fn>, { params: { query: ... } })` where `OPS` is the typed map in `src/api/ops.ts`
+(API-CONTRACT B0a):
 
 ```ts
 export const OPS = { listSources: '<paths key>', /* ... all 9 ... */ } as const satisfies Record<GraphApiFn, keyof paths>;
@@ -342,37 +337,28 @@ export const OPS = { listSources: '<paths key>', /* ... all 9 ... */ } as const 
 The literal keys come from the generated `schema.d.ts` (G-1b records the exact `operationId`/path strings in
 `SPIKE-apigen.md`; this spec deliberately does not assume them, so a rename fails `typecheck`, not runtime).
 The client sets `querySerializer: { array: { style: 'form', explode: true } }` (repeated keys: `rels=a&rels=b`;
-or the comma-joined fallback of AC-G78 if G-1b forces it) and a middleware that (1) adds
-`Authorization: Bearer <token>` from `sessionStorage` when present, (2) unwraps success bodies from apigen's
-`{ result }` envelope, (3) turns every non-2xx into a `UiError` (components spec §2 normalisation), (4) applies the
-retry policy. Error bodies are `ApiErrorBody`, not wrapped in `{ result }`.
+or the comma-joined fallback of AC-G78 if G-1b forces it) and a middleware that (1) unwraps success bodies from apigen's `{ result }` envelope, (2) turns every non-2xx into a
+`UiError` (components spec §2 normalisation), (3) applies the retry policy. There is no auth header and no token
+storage. Error bodies are `ApiErrorBody`, not wrapped in `{ result }`.
 
 | Hook (src/api/hooks.ts, G-6) | Operation (`OPS` key) | Params (exact names) | Cache policy |
 |---|---|---|---|
-| `useSources()` | `listSources` | none | staleTime 5 s; refetch on window focus; never opens a store |
+| `useSources(probeIds?)` | `listSources` | `probeIds` (optional `string[]`) | staleTime 5 s; **no** refetch-on-window-focus default (`refetchOnWindowFocus: false`); without `probeIds` it never opens a store; with `probeIds=[sourceId]` the server gives that source a cheap watermark probe (used by the focus-refetch rule, states §6) |
 | `useSchema(sourceId)` | `getSchema` | `sourceId` | key includes source `watermark`; staleTime 60 s |
 | `useOverviewPages(sourceId, {kinds?, limit=200})` | `getOverview` | `sourceId, kinds, limit, cursor` | infinite query (cursor = `GraphWindow.next`); merged to store as root `overview`; `kinds` sent only when a kind is hidden AND the source reports no communities (it is ignored by the server otherwise) |
 | `fetchNeighbourhood(sourceId, nodeId, o: ExpandOptions & {cursor?})` (imperative via `queryClient.fetchQuery`) | `getNeighbourhood` | `sourceId, nodeId, depth, direction, rels, kinds, maxNodes, maxPerNode, cursor` | gcTime 0 (result lives in the store); abort on supersede |
 | `fetchCommunityMembers(sourceId, nodeId, cursor?)` (imperative) | `getCommunityMembers` | `sourceId, nodeId, limit=200, cursor` | same; response also carries `externalEdges` |
 | `fetchEdgesBetween(sourceId, fromIds, toIds, rels?)` (imperative, chunked) | `getEdgesBetween` | `sourceId, fromIds, toIds, rels` | gcTime 0; each side <= `MAX_IDS_PER_EDGE_QUERY` (200): the hook splits larger sets into chunks (cross product of chunks, max 3 in flight); result `EdgeSet.truncated` is merged as a "some edges not shown" flag |
-| `useNode(sourceId, nodeId)` | `getNode` | `sourceId, nodeId` | staleTime Infinity, invalidated by `source-changed` for the selected node |
+| `useNode(sourceId, nodeId)` | `getNode` | `sourceId, nodeId` | staleTime Infinity, invalidated by Refresh and by a watermark-changed focus refetch (states §6) |
 | `useNodeList(sourceId, kind)` | `listNodes` | `sourceId, kind, limit=100, cursor` | infinite; table "browse" mode only |
 | `useSearch(sourceId, q, kinds)` | `searchNodes` | `sourceId, q, kinds, limit=20, cursor` | enabled iff `q.trim().length >= 2` and `capabilities.search`; staleTime 30 s; keepPreviousData |
 
 Exactly **nine** operations (matching API-CONTRACT B0: `listSources`, `getSchema`, `getOverview`, `getNode`,
 `getNeighbourhood`, `getCommunityMembers`, `getEdgesBetween`, `listNodes`, `searchNodes`); a test enumerates
 `Object.keys(OPS)` against the B0 list (AC-UI36). `SourceCapabilities` has three flags (`search`, `communities`,
-`temporal`); there is no property filter and the UI renders none. The WebSocket `/api/v1/events` is not an apigen
-operation and is owned by `src/live/socket.ts` (G-10).
-
-### Authentication (G-6 `TokenGate`; WS half in G-10)
-
-Static app and `/_meta/health` need no token; `/api/v1/**` and the WebSocket do when the server has `auth_token`.
-First `E_UNAUTHORIZED` (401) opens `TokenGate` (modal Radix Dialog, password input, "Connect"); the token is stored
-in `sessionStorage` only (never `localStorage`, never the URL) and added by the client middleware as
-`Authorization: Bearer <token>`. The WebSocket offers subprotocols `["graph-explorer.v1", "bearer.<token>"]`; the
-token is never placed in the URL (there is no `?token=`). A wrong token is HTTP 401 / WS close code **4401**; both
-re-open `TokenGate` with "Token rejected" and clear the stored token. No cookies are used.
+`temporal`); there is no property filter and the UI renders none. There is no authentication, no token, no WebSocket and no push
+channel (owner decision 2026-10-22); the only browser-to-server traffic is these nine `GET` operations under `/api`.
+Freshness is request/response only: the Refresh control and the focus-refetch rule (states §6).
 
 ## 5. URL state
 
