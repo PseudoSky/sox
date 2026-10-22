@@ -20,7 +20,12 @@
  * AC2 -> a poison/release reconnect that strands the discarded adapter's marker.
  * Tier S (real adapter + real driver on a temp store, in process). Gap: none —
  * marker files and pid liveness are directly observable in process.
- * Red evidence: see the report (recorded against a1ca7d8a before the fix).
+ * RED run (recorded; tree @a1ca7d8a, `npx nx test store-adapter -- reconnect-marker-strand`):
+ *   d5fc83c8 AC2: AssertionError: expected [ 'e8668a64-2c7a-4560-90c6-18ae8bee907d.openmark' ] to deeply equal []
+ * Legacy `-openmark` path: `markStoreOpen(canonicalDb, lease?.token)` can only see an undefined
+ * token if `acquireStoreLease` returned null, but `_openReal` acquires the lease whenever
+ * `canonicalDb !== undefined` (a failed acquire throws), and `markStoreOpen` itself no-ops
+ * without a path — so the legacy shared marker is unreachable from this adapter.
  */
 import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';

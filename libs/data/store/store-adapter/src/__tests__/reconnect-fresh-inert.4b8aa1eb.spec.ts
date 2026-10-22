@@ -25,9 +25,20 @@
  * Gap statement (S): none — the race is a same-process timer/handle interaction
  * and is fully observable in process.
  *
- * RED evidence: see the commit message / report (recorded against @73766855).
+ * RED runs (recorded; `npx nx test store-adapter -- reconnect-fresh-inert`, tree @73766855
+ * for AC1/AC2, @e4c42a10 for M2):
+ *  - AC1: `expect(poisonEvents).toEqual([])` received
+ *         [["store_adapter.turso.connection.poisoned", { error: "connection 2 is closed" }]]
+ *  - AC2: `expect(internals(fresh)._idleFlushTimer).toBeNull()` received a live Timeout
+ *  - M2 (op on the discarded `fresh` after the survivor released the shared handle):
+ *         ETursoDriverWorkerExited: connection 10 is closed
+ *  - m3 (which adapter persisted) / m5 / m6 are test-strength changes, proven by seeded
+ *    faults: removing `transferDeepVerifyMembership(fresh, this)` from `_reconnectBody`
+ *    fails the AC1 test (`integrityInserts.fresh` > 0); removing any one of the
+ *    `_performIdleFlushBody`, heartbeat-body, `_checkWalCapAndFlush`,
+ *    `_recoverReplacedWalIfNeeded` guards fails the in-flight test (all now killed).
  */
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -80,7 +91,8 @@ vi.mock('node:child_process', async (importOriginal) => {
 
 import { TursoAdapterImpl } from '../turso-adapter.js';
 import { markDeepVerifyOwed, readDeepVerifyState, _activeDeepVerifyForTest } from '../deep-verify.js';
-import { readIntegrityResult } from '../integrity.js';
+import { INTEGRITY_META_KEY, readIntegrityResult } from '../integrity.js';
+import { leaseDirPath } from '../store-lease.js';
 
 const require = createRequire(import.meta.url);
 const hasTurso = (() => {
@@ -109,6 +121,11 @@ interface Internals {
   _performWalOwnershipHeartbeat(): Promise<void>;
   _checkWalCapAndFlush(): Promise<void>;
   _capFlushEnabled: boolean;
+  _walOwnershipHeartbeatEnabled: boolean;
+  _walOwnershipHeartbeatMs: number;
+  _walBaseline: { path: string; present: boolean; dev: number | null; ino: number | null } | null;
+  _poisoned: boolean;
+  _recoverReplacedWalIfNeeded(): Promise<void>;
   _effectiveWalCapBytes(): number;
   db: unknown;
 }
@@ -142,7 +159,11 @@ async function waitUntil(predicate: () => Promise<boolean> | boolean, timeoutMs:
  * deep verify owed, and a recorder for every throwaway `fresh` adapter the
  * reconnect opens.
  */
+const integrityInserts = { fresh: 0, survivor: 0 };
+
 async function releasedOwnerWithDeepOwed(label: string): Promise<{ a: TursoAdapterImpl; freshes: TursoAdapterImpl[] }> {
+  integrityInserts.fresh = 0;
+  integrityInserts.survivor = 0;
   const dbPath = tempDb(label);
   const a = await TursoAdapterImpl.connect({
     dbPath,
@@ -158,7 +179,17 @@ async function releasedOwnerWithDeepOwed(label: string): Promise<{ a: TursoAdapt
   vi.spyOn(statics, '_openReal').mockImplementation(async (...args: unknown[]) => {
     const fresh = await realOpen(...args);
     freshes.push(fresh);
+    const real = fresh.executeRun.bind(fresh);
+    vi.spyOn(fresh, 'executeRun').mockImplementation(async (sql: string, runArgs?: unknown[]) => {
+      if (runArgs?.[0] === INTEGRITY_META_KEY) integrityInserts.fresh++;
+      return real(sql, runArgs);
+    });
     return fresh;
+  });
+  const realA = a.executeRun.bind(a);
+  vi.spyOn(a, 'executeRun').mockImplementation(async (sql: string, runArgs?: unknown[]) => {
+    if (runArgs?.[0] === INTEGRITY_META_KEY) integrityInserts.survivor++;
+    return realA(sql, runArgs);
   });
   // The adapter's own idle flush may win the race to release; either way the
   // instance must be in the released state before the reconnect under test.
@@ -199,6 +230,11 @@ tursoDescribe('4b8aa1eb — a reconnect\'s discarded `fresh` adapter is inert af
     const persisted = await readIntegrityResult(a);
     expect(persisted?.result.verify.depth).toBe('deep');
     expect((await readDeepVerifyState(a))?.status).toBe('ok');
+    // m3: WHICH adapter persisted. The integrity-result upsert must go through the
+    // long-lived survivor; a call on the discarded `fresh` means the deep verifier's
+    // membership was never transferred and the write only worked by sharing a handle.
+    expect(integrityInserts.survivor).toBeGreaterThan(0);
+    expect(integrityInserts.fresh).toBe(0);
     await a.close();
   }, 30_000);
 
@@ -209,6 +245,10 @@ tursoDescribe('4b8aa1eb — a reconnect\'s discarded `fresh` adapter is inert af
       expect(freshes.length).toBeGreaterThan(0);
       const fresh = freshes[freshes.length - 1]!;
 
+      // Force the heartbeat eligible, or the null assertion below passes vacuously (m6).
+      internals(fresh)._walOwnershipHeartbeatEnabled = true;
+      internals(fresh)._walOwnershipHeartbeatMs = 1_000;
+      expect(internals(fresh)._walOwnershipHeartbeatEnabled).toBe(true);
       // Re-arm attempts, exactly what a late `_trackOp` finally / heartbeat does.
       internals(fresh)._armIdleFlush();
       internals(fresh)._armWalOwnershipHeartbeat();
@@ -248,9 +288,26 @@ tursoDescribe('4b8aa1eb — a reconnect\'s discarded `fresh` adapter is inert af
       f._capFlushEnabled = true;
       f._effectiveWalCapBytes = () => 1;
 
+      // m5: take away every OTHER line of defence so only each body's own guard can
+      // prevent the touch — `releaseIdleConnection` is stubbed (and counted), the
+      // handle is a counting proxy, and the WAL identity is made to read 'replaced'.
+      let releases = 0;
+      fresh.releaseIdleConnection = async () => {
+        releases++;
+        return false;
+      };
+      f._walOwnershipHeartbeatEnabled = true;
+      f._walBaseline = { path: `${a.config.dbPath}-wal`, present: true, dev: null, ino: 1 };
+
+      const executeAllOnFresh = vi.spyOn(fresh, 'executeAll');
+
       await f._performIdleFlushBody();
       await f._performWalOwnershipHeartbeat();
       await f._checkWalCapAndFlush();
+      await f._recoverReplacedWalIfNeeded();
+      expect(releases).toBe(0);
+      expect(executeAllOnFresh).not.toHaveBeenCalled(); // wal-cap flush issues PRAGMA via executeAll
+      expect(f._poisoned).toBe(false);
       expect(touches).toBe(0);
       expect(internals(fresh)._idleFlushTimer).toBeNull();
       expect(internals(fresh)._walOwnershipHeartbeatTimer).toBeNull();
@@ -258,5 +315,50 @@ tursoDescribe('4b8aa1eb — a reconnect\'s discarded `fresh` adapter is inert af
     } finally {
       await a.close();
     }
+  }, 30_000);
+
+  it('4b8aa1eb AC2 (M2): an op issued on the discarded `fresh` is served by the survivor and opens no second connection', async () => {
+    const { a, freshes } = await releasedOwnerWithDeepOwed('m2');
+    const leaseCount = (): number =>
+      readdirSync(leaseDirPath(a.config.dbPath ?? '')).filter((n) => !n.startsWith('.') && !n.endsWith('.openmark')).length;
+    const markerCount = (): number =>
+      readdirSync(leaseDirPath(a.config.dbPath ?? '')).filter((n) => n.endsWith('.openmark')).length;
+    try {
+      await a.executeGet('SELECT 1 AS x'); // reconnect -> adopts `fresh`
+      const fresh = freshes[freshes.length - 1]!;
+      // The survivor recycles the shared handle first (idle release), the way the service does.
+      expect(await a.releaseIdleConnection()).toBe(true);
+      const leasesBefore = leaseCount();
+      const markersBefore = markerCount();
+
+      // The deep verifier's starter still holds `fresh`; its next write must neither
+      // run on the closed shared handle nor reconnect `fresh` on its own.
+      const survivorTrackOp = vi.spyOn(a as unknown as { _trackOp: () => unknown }, '_trackOp');
+      const row = await fresh.executeGet<{ x: number }>('SELECT 1 AS x');
+      expect(row?.x).toBe(1);
+      // The op ran inside the SURVIVOR's tracked window (in-flight accounting), not beside it.
+      expect(survivorTrackOp).toHaveBeenCalled();
+      expect(a.connectionHealth).toBe('healthy');
+      expect(leaseCount()).toBe(leasesBefore + 1); // only the SURVIVOR's reconnect adopted one
+      expect(markerCount()).toBe(markersBefore + 1);
+
+      // A direct health check on the discarded instance is the survivor's health check:
+      // release the survivor again, and `fresh._ensureHealthy()` must reconnect the
+      // SURVIVOR (one lease), never `fresh` itself (a second connection).
+      expect(await a.releaseIdleConnection()).toBe(true);
+      await (fresh as unknown as { _ensureHealthy(): Promise<void> })._ensureHealthy();
+      expect((a as unknown as { _released: boolean })._released).toBe(false);
+      expect(leaseCount()).toBe(leasesBefore + 1);
+      expect(markerCount()).toBe(markersBefore + 1);
+
+      // close() on the discarded instance must never close the shared handle.
+      await fresh.close();
+      expect((await a.executeGet<{ x: number }>('SELECT 1 AS x'))?.x).toBe(1);
+      expect(leaseCount()).toBe(leasesBefore + 1);
+    } finally {
+      await a.close();
+    }
+    expect(leaseCount()).toBe(0);
+    expect(markerCount()).toBe(0);
   }, 30_000);
 });

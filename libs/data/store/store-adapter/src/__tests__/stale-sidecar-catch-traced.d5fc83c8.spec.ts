@@ -5,7 +5,8 @@
  * Failure mode guarded: the probe fails (absent sidecar, unreadable path, throwing
  * sink) and leaves no trace anywhere. Tier S (real fs, real function; only the
  * telemetry `log` is spied). Gap: none. Behavior kept: it never throws.
- * Red evidence: see the report (recorded against the empty catch at a1ca7d8a).
+ * RED run (recorded; integrity.ts restored to HEAD~ with the empty catch):
+ *   both tests: AssertionError: expected undefined to match object { db_path, code }
  */
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
