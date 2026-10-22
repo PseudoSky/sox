@@ -808,6 +808,29 @@ export class TursoAdapterImpl implements TursoAdapter {
    *  memory-core's queue — inherits it automatically. */
   private _idleFlushTimer: ReturnType<typeof setTimeout> | null = null;
 
+  /**
+   * (4b8aa1eb G-1) `true` once `_reconnectBody()` has adopted this throwaway
+   * instance's driver connection onto the long-lived adapter. From then on
+   * `this.db` is NOT this instance's to manage: it is the SAME handle the
+   * survivor serves from. A discarded instance is never closed, but things
+   * still hold a reference to it (the deep verifier's `starter` writes its
+   * `running` state through it, and its `_trackOp` finally re-arms the idle
+   * flush). Every timer, flush, release and recycle path therefore checks this
+   * flag and does nothing — otherwise `idle_window_ms` after adoption the
+   * discarded instance's `releaseIdleConnection()` closes the survivor's live
+   * connection and the survivor's next op poisons it (live incident 2026-10-21,
+   * `connection 13 is closed`). Never reset: a discarded instance stays inert.
+   */
+  private _discarded = false;
+
+  /** (4b8aa1eb G-1) Make this instance inert after its connection was adopted
+   *  by another adapter: cancel every timer and refuse to arm new ones. */
+  private _discardAfterAdoption(): void {
+    this._discarded = true;
+    this._cancelIdleFlush();
+    this._cancelWalOwnershipHeartbeat();
+  }
+
   /** (4cd68c4e) Writable operations since the last successful FTS optimize
    *  pass — the segment-count proxy (see
    *  `DEFAULT_FTS_OPTIMIZE_WRITE_THRESHOLD`). Starts at 0: the idle pass only
@@ -1400,6 +1423,7 @@ export class TursoAdapterImpl implements TursoAdapter {
    *  and once at the end of `connect()` for a freshly opened, otherwise-idle
    *  instance (which never runs a `_trackOp()` cycle on its own). */
   private _armIdleFlush(): void {
+    if (this._discarded) return; // (4b8aa1eb) the handle belongs to the survivor
     if (!this._idleFlushEnabled) return;
     if (this.closed || this._released) return;
     if (this._inFlightOps > 0) return;
@@ -1455,7 +1479,7 @@ export class TursoAdapterImpl implements TursoAdapter {
   }
 
   private async _performIdleFlushBody(): Promise<void> {
-    if (this.closed || this._released || this._inFlightOps > 0) return;
+    if (this._discarded || this.closed || this._released || this._inFlightOps > 0) return;
     // (BL-589) Observability parity with the wal-cap backstop.
     //
     // This method is the PRIMARY durability mechanism, but until now it
@@ -1666,6 +1690,7 @@ export class TursoAdapterImpl implements TursoAdapter {
   }
 
   private async _checkWalCapAndFlush(): Promise<void> {
+    if (this._discarded) return; // (4b8aa1eb) never checkpoint/release the survivor's handle
     if (!this._capFlushEnabled) return;
     const dbPath = this.coordPath;
     if (dbPath === undefined) return;
@@ -1754,6 +1779,7 @@ export class TursoAdapterImpl implements TursoAdapter {
    *  of traffic, so a replaced WAL is detected within one heartbeat even while
    *  the connection sits idle. */
   private _armWalOwnershipHeartbeat(): void {
+    if (this._discarded) return; // (4b8aa1eb) the handle belongs to the survivor
     if (!this._walOwnershipHeartbeatEnabled) return;
     if (this.closed || this._released) return;
     if (this._walOwnershipHeartbeatTimer !== null) return; // already scheduled
@@ -1782,6 +1808,7 @@ export class TursoAdapterImpl implements TursoAdapter {
     let caughtErr: unknown;
     try {
       if (
+        this._discarded ||
         this.closed ||
         this._released ||
         this._poisoned ||
@@ -1853,6 +1880,7 @@ export class TursoAdapterImpl implements TursoAdapter {
    *  after the write succeeds, before the wal-cap backstop. No-op on
    *  `no-baseline`/`intact`. */
   private async _recoverReplacedWalIfNeeded(): Promise<void> {
+    if (this._discarded) return; // (4b8aa1eb) the survivor's own checks own the WAL identity
     const status = verifyWalIdentityNow(this._walBaseline);
     if (status.status !== 'replaced') return;
     await this._recoverReplacedWal('write', status.finding);
@@ -2280,16 +2308,20 @@ export class TursoAdapterImpl implements TursoAdapter {
       // benign-but-real "deferred, not lost" symptom (BUG-011), not data
       // loss, but a genuine extra uncoordinated close cycle this line
       // eliminates at the source.
-      fresh._cancelIdleFlush();
-      // (BUG-026) Same orphaned-timer hazard as the idle flush: `fresh` arms
-      // its OWN WAL-ownership heartbeat on every writable local-file open.
-      // Cancel it (its closure would otherwise keep `fresh` reachable and run
-      // a second uncoordinated heartbeat against the shared `this.db`), and
-      // re-arm `this`'s heartbeat so the lifetime ownership check resumes on
-      // the recycled connection. Unlike the idle flush (re-armed by
-      // `_trackOp` on drain), the heartbeat is periodic and has no other
-      // re-arm source, so it must be re-armed here explicitly.
-      fresh._cancelWalOwnershipHeartbeat();
+      //
+      // (4b8aa1eb G-1) A one-shot cancel is NOT enough: `fresh` stays
+      // referenced (the deep verifier's `starter` keeps writing its `running`
+      // state through it) and any later `_trackOp` finally re-arms the idle
+      // flush, which `idle_window_ms` later closes the shared handle under
+      // `this`. `_discardAfterAdoption()` cancels AND latches `fresh` inert.
+      //
+      // (BUG-026) Same orphaned-timer hazard for `fresh`'s WAL-ownership
+      // heartbeat (armed on every writable local-file open): cancelled by the
+      // same call; `this`'s heartbeat is re-armed below so the lifetime
+      // ownership check resumes on the recycled connection. Unlike the idle
+      // flush (re-armed by `_trackOp` on drain), the heartbeat is periodic and
+      // has no other re-arm source, so it must be re-armed explicitly.
+      fresh._discardAfterAdoption();
       // (BL-fc5ab895) `fresh` ran the open-time integrity pass and may have
       // joined (or started) a background deep verifier. `fresh` is never
       // closed, so hand its membership to `this` — otherwise `this.close()`
@@ -4180,13 +4212,16 @@ export class TursoAdapterImpl implements TursoAdapter {
    *    transition;
    *  - an operation is currently executing on this connection
    *    (`this._inFlightOps > 0`) — NEVER releases mid-request, including
-   *    mid-transaction (the whole `transaction()` call is one tracked op).
+   *    mid-transaction (the whole `transaction()` call is one tracked op);
+   *  - this instance was discarded by a reconnect (`this._discarded`, 4b8aa1eb)
+   *    — its connection now belongs to the adapter that adopted it.
    * Returns `true` once the release has completed. A caller with an idle
    * timer should treat `false` as "try again on the next tick," not as an
    * error.
    */
   async releaseIdleConnection(): Promise<boolean> {
     if (
+      this._discarded ||
       this.closed ||
       this._released ||
       this._reconnectPromise ||
