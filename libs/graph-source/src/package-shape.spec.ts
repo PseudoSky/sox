@@ -1,0 +1,89 @@
+/**
+ * Failure mode guarded: the lib loses a required nx target, stops being private, drops the platform tag, or a
+ * subpath (`./wire`, `./store`, `./gitnexus`, `./conformance`) stops resolving.
+ * Tier: S (reads project.json / package.json / tsconfig.base.json; imports the stub adapter entries).
+ * Gap statement: P/H/X - none; these are static manifests.
+ * Cites: item 404cb35a, AC-G5 (the strict + exactOptionalPropertyTypes typecheck itself is the `typecheck` target gate).
+ * Red run: recorded in errors.spec.ts header (module load failures before implementation).
+ *
+ * Light risk map:
+ *   AC-G5 -> missing build/lint/test/typecheck target; private:false; no area:platform tag; missing subpath export or
+ *            tsconfig path; stub adapter returning instead of throwing NOT_IMPLEMENTED; strictness flags weakened.
+ */
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { createGitNexusGraphSource } from './adapters/gitnexus';
+import { createStoreGraphSource } from './adapters/store';
+import { isGraphSourceError } from './contract/errors';
+
+const root = join(__dirname, '..');
+const repo = join(root, '..', '..');
+const readJson = (p: string): any => JSON.parse(readFileSync(p, 'utf8'));
+
+describe('404cb35a AC-G5: project shape', () => {
+  const project = readJson(join(root, 'project.json'));
+  const pkg = readJson(join(root, 'package.json'));
+
+  it('404cb35a AC-G5: has build, lint, test and typecheck targets', () => {
+    for (const t of ['build', 'lint', 'test', 'typecheck']) expect(Object.keys(project.targets), t).toContain(t);
+  });
+
+  it('404cb35a AC-G5: the test target depends on build (AC-G9 reads emitted JS)', () => {
+    expect(project.targets.test.dependsOn).toContain('build');
+  });
+
+  it('404cb35a AC-G5: private:true and tagged area:platform', () => {
+    expect(pkg.private).toBe(true);
+    expect(project.tags).toContain('area:platform');
+    expect(pkg.name).toBe('@adhd/sox-graph-source');
+  });
+
+  it('404cb35a AC-G5: subpaths ./wire ./store ./gitnexus exist (plus ./conformance) in exports and in tsconfig.base paths', () => {
+    const base = readJson(join(repo, 'tsconfig.base.json'));
+    for (const sub of ['./wire', './store', './gitnexus', './conformance']) {
+      expect(Object.keys(pkg.exports), sub).toContain(sub);
+      expect(Object.keys(base.compilerOptions.paths), sub).toContain(`@adhd/sox-graph-source${sub.slice(1)}`);
+    }
+    expect(Object.keys(base.compilerOptions.paths)).toContain('@adhd/sox-graph-source');
+  });
+
+  it('404cb35a AC-G5: the lib tsconfig inherits strict + exactOptionalPropertyTypes and does not weaken them', () => {
+    const base = readJson(join(repo, 'tsconfig.base.json'));
+    expect(base.compilerOptions.strict).toBe(true);
+    expect(base.compilerOptions.exactOptionalPropertyTypes).toBe(true);
+    for (const file of ['tsconfig.json', 'tsconfig.lib.json']) {
+      const cfg = readJson(join(root, file));
+      expect(cfg.extends).toBe('../../tsconfig.base.json');
+      for (const flag of ['strict', 'exactOptionalPropertyTypes', 'noUncheckedIndexedAccess', 'noUnusedLocals']) {
+        expect(cfg.compilerOptions[flag], `${file} ${flag}`).toBeUndefined();
+      }
+    }
+  });
+});
+
+describe('404cb35a AC-G5: adapter subpaths are stubs that throw NOT_IMPLEMENTED', () => {
+  const cfg = { id: 's', label: 'S', idleReleaseMs: 30_000, queryTimeoutMs: 10_000 };
+
+  it('404cb35a AC-G5: ./store factory throws a GraphSourceError whose message names NOT_IMPLEMENTED', () => {
+    let caught: unknown;
+    try {
+      createStoreGraphSource({ ...cfg, dbPath: '/nonexistent.db' });
+    } catch (e) {
+      caught = e;
+    }
+    expect(isGraphSourceError(caught)).toBe(true);
+    expect((caught as Error).message).toContain('NOT_IMPLEMENTED');
+  });
+
+  it('404cb35a AC-G5: ./gitnexus factory throws a GraphSourceError whose message names NOT_IMPLEMENTED', () => {
+    let caught: unknown;
+    try {
+      createGitNexusGraphSource({ ...cfg, repo: 'sox' });
+    } catch (e) {
+      caught = e;
+    }
+    expect(isGraphSourceError(caught)).toBe(true);
+    expect((caught as Error).message).toContain('NOT_IMPLEMENTED');
+  });
+});

@@ -1,0 +1,177 @@
+/**
+ * Failure mode guarded: the reference source (the executable form of API-CONTRACT.md B that adapter authors
+ * copy from) drifts from the contract - non-deterministic fixture, wrong ranking, silent budget overrun, a cursor
+ * that tolerates tampering, idle reporting that reopens the store.
+ * Tier: S (in-process; injected clock, no timers, no process, no store).
+ * Gap statement: P/H/X - none; the reference is pure in-memory data.
+ * Cites: item 404cb35a, AC-G7 (fixture shape, ranking, cursors, idle, watermark, abort) and AC-G8 (errors are GraphSourceError).
+ * Red run: recorded in ../contract/errors.spec.ts header (module load failures before implementation).
+ *
+ * Light risk map:
+ *   AC-G7 -> fixture != 200/3/6 or non-deterministic | ranking != (importance desc, degree desc, id asc) |
+ *            overrun of maxNodes/maxPerNode | tampered cursor accepted | idle not reported / info() reopens | watermark flat after mutate
+ *   AC-G8 -> unknown node / bad cursor / oversize edge query not a GraphSourceError with the contract code.
+ */
+import { describe, expect, it } from 'vitest';
+import { isGraphSourceError } from '../contract/errors';
+import type { GraphSource } from '../contract/graph-source';
+import { createInMemoryGraphSource, IN_MEMORY_FIXTURE } from './in-memory-source';
+
+const sig = (): AbortSignal => new AbortController().signal;
+
+async function allNodes(s: GraphSource): Promise<string[]> {
+  const ids: string[] = [];
+  let cursor: string | undefined;
+  do {
+    const page = await s.listNodes({ limit: 50, ...(cursor !== undefined ? { cursor } : {}), signal: sig() });
+    ids.push(...page.nodes.map((n) => n.id));
+    cursor = page.next;
+  } while (cursor !== undefined);
+  return ids;
+}
+
+describe('404cb35a AC-G7: in-memory reference source', () => {
+  it('404cb35a AC-G7: fixture is deterministic across instances and matches the declared expectations', async () => {
+    const a = createInMemoryGraphSource();
+    const b = createInMemoryGraphSource();
+    const idsA = await allNodes(a);
+    expect(idsA).toEqual(await allNodes(b));
+    expect(idsA).toHaveLength(IN_MEMORY_FIXTURE.nodeCount);
+    expect(new Set(idsA).size).toBe(200);
+    const hub = await a.node(IN_MEMORY_FIXTURE.knownHubId, sig());
+    expect(hub.degree.in + hub.degree.out).toBe(IN_MEMORY_FIXTURE.hubDegree);
+    const schema = await a.schema(sig());
+    expect(schema.edgeCount).toBe(IN_MEMORY_FIXTURE.edgeCount);
+    expect(schema.rels.length).toBeGreaterThanOrEqual(3);
+    expect(schema.kinds.map((k) => k.kind).sort()).toEqual(['doc', 'person', 'task']);
+    expect(schema.kinds.reduce((n, k) => n + k.count, 0)).toBe(200);
+  });
+
+  it('404cb35a AC-G7: neighbourhood ranks by importance desc, degree desc, id asc and reports exact stubs', async () => {
+    const s = createInMemoryGraphSource();
+    const w = await s.neighbourhood(IN_MEMORY_FIXTURE.knownHubId, { depth: 1, direction: 'both', maxNodes: 6, maxPerNode: 25, signal: sig() });
+    expect(w.nodes).toHaveLength(6);
+    expect(w.nodes[0]?.id).toBe(IN_MEMORY_FIXTURE.knownHubId);
+    const rest = w.nodes.slice(1);
+    for (let i = 1; i < rest.length; i += 1) {
+      const p = rest[i - 1]!;
+      const c = rest[i]!;
+      const key = (n: typeof p): [number, number] => [-(n.importance ?? 0), -(n.degree ?? 0)];
+      const [pi, pd] = key(p);
+      const [ci, cd] = key(c);
+      expect(pi < ci || (pi === ci && (pd < cd || (pd === cd && p.id < c.id)))).toBe(true);
+    }
+    expect(w.truncated).toBe(true);
+    const hidden = w.stubs.filter((x) => x.anchor === IN_MEMORY_FIXTURE.knownHubId).reduce((n, x) => n + x.hiddenCount, 0);
+    expect(hidden).toBeGreaterThan(0);
+  });
+
+  it('404cb35a AC-G7: maxPerNode caps the fan-out and the remainder is counted exactly', async () => {
+    const s = createInMemoryGraphSource();
+    const open = await s.neighbourhood(IN_MEMORY_FIXTURE.knownHubId, { depth: 1, direction: 'both', maxNodes: 500, maxPerNode: 1000, signal: sig() });
+    const total = open.nodes.length - 1;
+    const capped = await s.neighbourhood(IN_MEMORY_FIXTURE.knownHubId, { depth: 1, direction: 'both', maxNodes: 500, maxPerNode: 4, signal: sig() });
+    expect(capped.nodes).toHaveLength(5);
+    expect(capped.stubs.reduce((n, x) => n + x.hiddenCount, 0)).toBe(total - 4);
+  });
+
+  it('404cb35a AC-G7: maxNodes is clamped to HARD_MAX_NODES and a request above it is reported via clamped', async () => {
+    const s = createInMemoryGraphSource();
+    const w = await s.neighbourhood(IN_MEMORY_FIXTURE.knownHubId, { depth: 3, direction: 'both', maxNodes: 99_999, maxPerNode: 25, signal: sig() });
+    expect(w.nodes.length).toBeLessThanOrEqual(2000);
+    expect(w.clamped).toEqual({ requestedMaxNodes: 99_999, appliedMaxNodes: 2000 });
+  });
+
+  it('404cb35a AC-G7: stub.next pages the seed neighbours with no duplicate and no gap', async () => {
+    const s = createInMemoryGraphSource();
+    const seen = new Set<string>();
+    let cursor: string | undefined;
+    let pages = 0;
+    do {
+      const w = await s.neighbourhood(IN_MEMORY_FIXTURE.knownHubId, {
+        depth: 1, direction: 'both', maxNodes: 9, maxPerNode: 8, signal: sig(), ...(cursor !== undefined ? { cursor } : {}),
+      });
+      for (const n of w.nodes) if (n.id !== IN_MEMORY_FIXTURE.knownHubId) {
+        expect(seen.has(n.id), `duplicate ${n.id}`).toBe(false);
+        seen.add(n.id);
+      }
+      cursor = w.stubs.find((x) => x.anchor === IN_MEMORY_FIXTURE.knownHubId)?.next;
+      pages += 1;
+    } while (cursor !== undefined && pages < 100);
+    const open = await s.neighbourhood(IN_MEMORY_FIXTURE.knownHubId, { depth: 1, direction: 'both', maxNodes: 500, maxPerNode: 1000, signal: sig() });
+    expect(seen.size).toBe(open.nodes.length - 1);
+  });
+
+  it('404cb35a AC-G7 / AC-G8: a tampered cursor is E_BAD_REQUEST; an unknown node is E_NOT_FOUND', async () => {
+    const s = createInMemoryGraphSource();
+    const bad = await s.listNodes({ limit: 5, cursor: 'not-a-cursor!!', signal: sig() }).catch((e: unknown) => e);
+    expect(isGraphSourceError(bad) && bad.code).toBe('E_BAD_REQUEST');
+    const first = await s.listNodes({ limit: 5, signal: sig() });
+    const forged = Buffer.from(JSON.stringify({ v: 1, k: 'overview', o: 3 })).toString('base64url');
+    const wrongKind = await s.listNodes({ limit: 5, cursor: forged, signal: sig() }).catch((e: unknown) => e);
+    expect(first.next).toBeDefined();
+    expect(isGraphSourceError(wrongKind) && wrongKind.code).toBe('E_BAD_REQUEST');
+    const missing = await s.node('does-not-exist', sig()).catch((e: unknown) => e);
+    expect(isGraphSourceError(missing) && missing.code).toBe('E_NOT_FOUND');
+    const huge = Array.from({ length: 201 }, (_, i) => `n${i}`);
+    const oversize = await s.edgesBetween({ fromIds: huge, toIds: ['n001'], signal: sig() }).catch((e: unknown) => e);
+    expect(isGraphSourceError(oversize) && oversize.code).toBe('E_BAD_REQUEST');
+  });
+
+  it('404cb35a AC-G7: idle is reported from the injected clock without reopening, and the next query reopens', async () => {
+    let now = 1_000;
+    const s = createInMemoryGraphSource({ now: () => now, idleReleaseMs: 30_000 });
+    expect((await s.info(sig())).health.state).toBe('idle');
+    await s.schema(sig());
+    expect((await s.info(sig())).health.state).toBe('ready');
+    const before = s.queryCount();
+    now += 30_001;
+    expect((await s.info(sig())).health.state).toBe('idle');
+    expect(s.queryCount()).toBe(before);
+    await s.schema(sig());
+    expect((await s.info(sig())).health.state).toBe('ready');
+    await s.close();
+    await s.close();
+    expect((await s.info(sig())).health.state).toBe('idle');
+  });
+
+  it('404cb35a AC-G7: watermark is stable until the fixture is mutated, then changes', async () => {
+    const s = createInMemoryGraphSource();
+    const w0 = await s.watermark(sig());
+    expect(await s.watermark(sig())).toBe(w0);
+    s.mutateFixture();
+    expect(await s.watermark(sig())).not.toBe(w0);
+    expect((await s.schema(sig())).nodeCount).toBe(201);
+  });
+
+  it('404cb35a AC-G7: a pre-aborted signal rejects without counting a query; a mid-flight abort rejects', async () => {
+    const s = createInMemoryGraphSource();
+    const c = new AbortController();
+    c.abort();
+    const e1 = await s.schema(c.signal).catch((e: unknown) => e);
+    expect(isGraphSourceError(e1)).toBe(true);
+    expect(s.queryCount()).toBe(0);
+    const c2 = new AbortController();
+    const p = s.neighbourhood(IN_MEMORY_FIXTURE.knownHubId, { depth: 3, direction: 'both', maxNodes: 400, maxPerNode: 25, signal: c2.signal });
+    c2.abort();
+    expect(isGraphSourceError(await p.catch((e: unknown) => e))).toBe(true);
+  });
+
+  it('404cb35a AC-G7: search ranks the exact hit first and is case-insensitive; short text is E_BAD_REQUEST', async () => {
+    const s = createInMemoryGraphSource();
+    const page = await s.search({ text: IN_MEMORY_FIXTURE.searchTerm.toUpperCase(), limit: 10, signal: sig() });
+    expect(page.hits[0]?.node.id).toBe(IN_MEMORY_FIXTURE.searchHitId);
+    const e = await s.search({ text: 'a', limit: 10, signal: sig() }).catch((x: unknown) => x);
+    expect(isGraphSourceError(e) && e.code).toBe('E_BAD_REQUEST');
+  });
+
+  it('404cb35a AC-G7: a source without communities reports capabilities.communities=false and rejects community calls with E_UNSUPPORTED', async () => {
+    const s = createInMemoryGraphSource({ communities: false });
+    expect((await s.info(sig())).capabilities.communities).toBe(false);
+    const ov = await s.overview({ limit: 10, signal: sig() });
+    expect(ov.nodes.some((n) => n.meta !== undefined)).toBe(false);
+    expect(ov.truncated).toBe(true);
+    const e = await s.communityMembers('community:c0', { limit: 5, signal: sig() }).catch((x: unknown) => x);
+    expect(isGraphSourceError(e) && e.code).toBe('E_UNSUPPORTED');
+  });
+});

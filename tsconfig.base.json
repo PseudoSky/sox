@@ -40,6 +40,11 @@
       "@adhd/sox-mcp-runtime": ["libs/mcp-runtime/dist/index.d.ts"],
       "@adhd/sox-service-proxy": ["libs/service-proxy/dist/index.d.ts"],
       "@adhd/sox-listen-guard": ["libs/listen-guard/dist/index.d.ts"],
+      "@adhd/sox-graph-source": ["libs/graph-source/dist/index.d.ts"],
+      "@adhd/sox-graph-source/wire": ["libs/graph-source/dist/contract/wire.d.ts"],
+      "@adhd/sox-graph-source/store": ["libs/graph-source/dist/adapters/store/index.d.ts"],
+      "@adhd/sox-graph-source/gitnexus": ["libs/graph-source/dist/adapters/gitnexus/index.d.ts"],
+      "@adhd/sox-graph-source/conformance": ["libs/graph-source/dist/conformance/index.d.ts"],
       "@adhd/sox-telemetry": ["libs/observability/sox-telemetry/dist/index.d.ts"]
     }
   },

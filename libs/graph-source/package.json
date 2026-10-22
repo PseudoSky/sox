@@ -1,0 +1,37 @@
+{
+  "name": "@adhd/sox-graph-source",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Read-only GraphSource adapter contract, wire types, error taxonomy and conformance suite shared by every sox graph explorer source.",
+  "license": "MIT",
+  "engines": {
+    "node": ">=20"
+  },
+  "files": [
+    "dist"
+  ],
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./wire": {
+      "types": "./dist/contract/wire.d.ts",
+      "default": "./dist/contract/wire.js"
+    },
+    "./store": {
+      "types": "./dist/adapters/store/index.d.ts",
+      "default": "./dist/adapters/store/index.js"
+    },
+    "./gitnexus": {
+      "types": "./dist/adapters/gitnexus/index.d.ts",
+      "default": "./dist/adapters/gitnexus/index.js"
+    },
+    "./conformance": {
+      "types": "./dist/conformance/index.d.ts",
+      "default": "./dist/conformance/index.js"
+    }
+  }
+}

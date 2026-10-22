@@ -488,6 +488,8 @@ importers:
         specifier: workspace:^
         version: link:../../search/hybrid-search
 
+  libs/graph-source: {}
+
   libs/host-registry: {}
 
   libs/host-runtime:
