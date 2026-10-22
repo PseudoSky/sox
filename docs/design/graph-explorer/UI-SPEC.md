@@ -1,0 +1,422 @@
+# Graph Explorer — UI Spec (React)
+
+**Status:** Proposed (spec only; no code), 2026-10-22. Author: ui-designer. Plan branch `plan/graph-ui`.
+**Inputs:** [`ARCHITECTURE.md`](./ARCHITECTURE.md), [`API-CONTRACT.md`](./API-CONTRACT.md), [`ITEMS.md`](./ITEMS.md).
+**Split files:** [`UI-SPEC-components.md`](./UI-SPEC-components.md) (component tree, props, `RendererAdapter`,
+`LayoutEngine`, hooks, URL state) · [`UI-SPEC-states.md`](./UI-SPEC-states.md) (store, selectors, merge, LOD,
+per-component states, interactions, keyboard, live updates). This file holds scope, libraries, layout, visual
+language, accessibility, budgets, tests, acceptance criteria, handoff ACs and contract gaps.
+
+## 1. Scope and principles
+
+A read-only explorer over any registered `GraphSource` (memory, backlog, code graphs). Stores are ~12k nodes and
+1k+ communities; the server window-caps every response and the client lays out. Principles:
+
+1. **Overview first, expand on demand.** First paint is the community overview; nothing loads the whole graph.
+2. **One data path.** Every request goes through the generated `openapi-fetch` client (`src/api/client.ts`);
+   components never call `fetch`. Hooks map 1:1 to operationIds (components spec §4).
+3. **Renderer is replaceable.** Sigma.js v4 + graphology + `@react-sigma/core` is the default; Cytoscape.js + fcose
+   is the fallback chosen by G-0. Only `src/canvas/adapter/*` imports either library (`RendererAdapter`).
+4. **Canvas is supplementary, the table is equivalent.** Every capability reachable on the canvas is reachable in
+   `NodeTableView` with a keyboard and a screen reader.
+5. **Never lie about what is shown.** Truncation, clamping, hidden-by-filter and stale data are always visible.
+
+## 2. Third-party libraries (beyond the renderer choice)
+
+Existence, version and licence confirmed 2026-10-21 with `npm view <pkg> version license` (all exited 0). Versions
+below are the `latest` at that time and are exact-pin candidates; G-6 pins exactly and G-0 may revise the renderer rows.
+
+| Role | Package | Version | License | Why |
+|---|---|---|---|---|
+| Renderer (default) | `sigma` | 4.0.3 | MIT | WebGL2 renderer, fixed by architect |
+| React binding | `@react-sigma/core` | 6.0.0 | MIT | peers: react ^18 \|\| ^19, sigma ^4, graphology ^0.26 |
+| Graph model | `graphology` | 0.26.0 | MIT | in-renderer graph structure |
+| Types | `graphology-types` | 0.24.8 | MIT | |
+| Layout | `graphology-layout-forceatlas2` | 0.10.1 | MIT | worker supervisor, incremental with `fixed` nodes |
+| Layout helpers | `graphology-layout` | 0.6.1 | MIT | circular/random seeds |
+| Overlap removal | `graphology-layout-noverlap` | 0.4.2 | MIT | optional post-pass for small windows |
+| Layout (React wrapper) | `@react-sigma/layout-forceatlas2` | 6.0.0 | MIT | evaluated; adapter calls the worker directly to keep the pinned-node contract |
+| Communities / metrics | `graphology-communities-louvain` | 2.0.2 | MIT | only for sources without server communities and a client-side "colour by cluster" toggle on <= 2k nodes |
+| Metrics | `graphology-metrics` | 2.4.2 | MIT | degree/centrality for label ranking in windows lacking `degree` |
+| Utils | `graphology-utils` | 2.5.2 | MIT | |
+| Fallback renderer | `cytoscape` | 3.34.4 | MIT | fallback per ARCHITECTURE D8 |
+| Fallback layout | `cytoscape-fcose` | 2.2.0 | MIT | |
+| Fallback React | `react-cytoscapejs` | 2.0.0 | MIT | thin wrapper (adapter may mount cytoscape directly) |
+| Hulls | `d3-polygon` | 3.0.1 | ISC | `polygonHull`, `polygonCentroid` for community hulls |
+| Server state | `@tanstack/react-query` | 5.104.5 | MIT | dedupe, abort, retry, status |
+| Client state | `zustand` | 5.0.15 | MIT | graph store with selector subscriptions |
+| Table virtualisation | `@tanstack/react-virtual` | 3.14.21 | MIT | `NodeTableView` rows |
+| API client | `openapi-fetch` | 0.17.0 | MIT | runtime of the typed client |
+| API types | `openapi-typescript` | 7.13.0 | MIT | generates `schema.d.ts` (G-6 `generate`) |
+| UI primitives | `@radix-ui/react-dialog` 1.3.1, `-popover` 1.3.1, `-tooltip` 1.4.1, `-tabs` 1.2.1, `-select` 2.4.1, `-switch` 1.4.1, `-checkbox` 1.4.1, `-toggle-group` 1.2.1, `-scroll-area` 1.4.0, `-visually-hidden` 1.2.13 | as listed | MIT | unstyled, accessible primitives; styling is our CSS variables (no CDN, no external fonts) |
+| Combobox | `cmdk` | 1.1.1 | MIT | search list with `shouldFilter={false}` (server ranks) |
+| Colour maths (tests) | `culori` | 4.0.2 | MIT | contrast + CVD checks in the palette test |
+| Unit/UI test | `vitest` 5.0.5, `@testing-library/react` 16.3.3, `@testing-library/user-event` 14.6.8, `@testing-library/jest-dom` 7.0.1, `jsdom` 30.1.3, `msw` 3.0.3 | as listed | MIT | |
+| a11y (unit) | `jest-axe` | 11.0.0 | MIT | `vitest-axe` 0.1.0 exists; jest-axe preferred (more mature) |
+| a11y (e2e) / e2e | `axe-core` 4.14.0, `@axe-core/playwright` 4.14.0 (MPL-2.0, dev-only), `@playwright/test` 1.64.1 (Apache-2.0) | as listed | see col. | dev dependencies only, never bundled |
+| Build | `vite` 8.3.5, `@vitejs/plugin-react` 6.1.2, `react`/`react-dom` 19.3.1 | as listed | MIT | |
+
+Licence review: nothing non-permissive in the shipped bundle (MPL-2.0 `axe-*` and Apache-2.0 Playwright are dev-only).
+Considered and rejected: `nuqs` (framework adapters not needed; `src/state/url.ts` is ~60 lines), `use-debounce`
+(one 250 ms hook is trivial), `react-router` (single route).
+
+Recorded command outputs (2026-10-21, `npm view <pkg> version license`):
+
+```
+sigma => 4.0.3 MIT                      graphology => 0.26.0 MIT                graphology-types => 0.24.8 MIT
+@react-sigma/core => 6.0.0 MIT          @react-sigma/layout-forceatlas2 => 6.0.0 MIT
+graphology-layout-forceatlas2 => 0.10.1 MIT   graphology-layout-noverlap => 0.4.2 MIT   graphology-layout => 0.6.1 MIT
+graphology-communities-louvain => 2.0.2 MIT   graphology-metrics => 2.4.2 MIT   graphology-utils => 2.5.2 MIT
+cytoscape => 3.34.4 MIT   cytoscape-fcose => 2.2.0 MIT   react-cytoscapejs => 2.0.0 MIT
+zustand => 5.0.15 MIT   @tanstack/react-query => 5.104.5 MIT   @tanstack/react-virtual => 3.14.21 MIT
+openapi-fetch => 0.17.0 MIT   openapi-typescript => 7.13.0 MIT
+@radix-ui/react-dialog 1.3.1, -tabs 1.2.1, -popover 1.3.1, -tooltip 1.4.1, -select 2.4.1, -switch 1.4.1,
+  -checkbox 1.4.1, -toggle-group 1.2.1, -scroll-area 1.4.0, -visually-hidden 1.2.13   (all MIT)
+cmdk => 1.1.1 MIT   d3-polygon => 3.0.1 ISC   d3-scale-chromatic => 3.1.0 ISC (not used)   culori => 4.0.2 MIT
+nuqs => 2.10.2 MIT (rejected)   use-debounce => 10.1.1 MIT (rejected)
+react => 19.3.1 MIT   react-dom => 19.3.1 MIT   vite => 8.3.5 MIT   @vitejs/plugin-react => 6.1.2 MIT
+vitest => 5.0.5 MIT   @testing-library/react => 16.3.3 MIT   @testing-library/user-event => 14.6.8 MIT
+@testing-library/jest-dom => 7.0.1 MIT   jest-axe => 11.0.0 MIT   vitest-axe => 0.1.0 MIT   jsdom => 30.1.3 MIT
+msw => 3.0.3 MIT   @playwright/test => 1.64.1 Apache-2.0   @axe-core/playwright => 4.14.0 MPL-2.0   axe-core => 4.14.0 MPL-2.0
+peerDependencies: @react-sigma/core 6.0.0 -> react ^18||^19, sigma ^4.0.0, graphology ^0.26.0
+```
+
+The renderer rows are pinned by the architect (sigma 4.0.3, @react-sigma/core 6.0.0, cytoscape 3.34.4 + fcose 2.2.0)
+and verified above to exist at those versions.
+
+## 3. Information architecture and layout
+
+Single route `/`; all state in the query string (components spec §5). Landmarks: `banner` (header),
+`navigation` (left rail, "Filters"), `main` (stage), `complementary` (inspector), `contentinfo` (status bar).
+
+```
+Desktop >= 1024 px
++--------------------------------------------------------------------------------------------+
+| [Source: memory v] [ / Search nodes...                 ] [Graph|Table] [Theme]  * Live  [?] |  banner
++--------------------------------------------------------------------------------------------+
+| ! Showing 412 of 12,034 nodes. Requested 5,000, limited to 2,000.            [Dismiss]     |  banners
++------------------+-------------------------------------------------+-----------------------+
+| FILTERS          |                                                 | INSPECTOR             |
+| Node kinds       |                                                 | (o) Function  validate|
+|  [x] entity  812 |        .  o--o     [+14 more]                   | id  mem:ab12...       |
+|  [x] claim   340 |      o--(o)--o        O 1,204  <- community     | Degree in 4 / out 9   |
+|  [ ] episode 100 |        \  |  \      meta-node                  | [Expand v] depth 1 v  |
+| Relations        |   O 880 --+-- O 410                             |  direction both v     |
+|  [x] MEMBER_OF   |        (selected node has focus ring)           |  [Expand neighbours]  |
+|  [x] RELATES_TO  |                                                 | Properties            |
+| [Reset filters]  |                                                 |  name   ...           |
+| COMMUNITIES      |                              +--------------+   |  content (truncated)  |
+|  1 Auth    1,204 |                              | minimap: n/a |   | Related               |
+|  2 Search    880 |                              +--------------+   |  > Community: Auth    |
+|  [Load more]     |  zoom - + fit        LOD 2                      |                       |
+| LEGEND           |                                                 |                       |
+|  o entity  [] claim <> ...                                         |                       |
++------------------+-------------------------------------------------+-----------------------+
+| 412 shown / 12,034 total - 3 truncated anchors - LOD 2 - renderer: sigma 4          status   |
++--------------------------------------------------------------------------------------------+
+
+Table view (Graph|Table toggle, key t) replaces the stage; inspector stays.
++---------------------------------------------------------------+
+| Label            | Kind   | Degree | Importance | in window     |   role="grid", virtualised
+| validateUser     | entity |   13   |   0.82     | yes   [Expand]|
+| ...                                                            |
+| Showing 412 loaded nodes.  Browse all "entity" (listNodes)  >  |
++---------------------------------------------------------------+
+
+Tablet 640-1023 px: rail and inspector become drawers (Radix Dialog, non-modal rail / modal inspector);
+header collapses Search to an icon that expands over the header.
+Mobile < 640 px: table view is default; inspector is a bottom sheet; canvas available via the toggle.
+```
+
+Banner stack priority (max 2 visible, rest collapsed into "+N notices"): offline/unauthorized > source
+unavailable > clamped/truncated > stale expansions.
+
+## 4. Component tree
+
+See components spec §1 for the tree with owning directories and §2 for exact props. Components: `GraphExplorerApp`,
+`UrlStateBridge`, `SourcePicker`, `SearchBox`, `ViewToggle`, `ThemeToggle`, `LiveStatus`, `BannerStack`,
+`FilterPanel`, `CommunityOverview`, `Legend`, `GraphCanvas` (+ `StubAffordances`, `NodeTooltip`,
+`CanvasKeyboardLayer`), `RendererAdapter`/`LayoutEngine` (interfaces), `NodeTableView`, `NodeInspector`,
+`NeighborhoodExpander`, `StatusBar`, `LiveAnnouncer`, `ErrorDetails`, `TokenGate`.
+
+## 5. Visual language
+
+### Tokens (CSS variables, `[data-theme]`; `system` follows `prefers-color-scheme`)
+
+Contrast ratios measured with `culori` 4.0.2 `wcagContrast` (a computation, not an axe run):
+
+| Token | Light | Dark | Contrast vs `--gx-bg` / noted surface |
+|---|---|---|---|
+| `--gx-bg` | `#ffffff` | `#0f1419` | - |
+| `--gx-surface` | `#f3f5f8` | `#1a212b` | - |
+| `--gx-text` | `#14181d` | `#e6e9ee` | 17.82 / 15.21 |
+| `--gx-muted` | `#4b5563` | `#9aa4b2` | 7.56 / 7.34 (on surface 6.92 / 6.42) |
+| `--gx-accent` / `--gx-focus` | `#0b57d0` | `#8ab4f8` | 6.39 / 8.78 |
+| `--gx-danger` | `#b3261e` | `#f28b82` | 6.54 / 7.75 |
+| `--gx-warn-bg` / `--gx-warn-text` | `#fff4d6` / `#7a4b00` | `#3a2e0c` / `#f5d27a` | 6.76 / 9.13 |
+| `--gx-edge` | `#7b8794` | `#6b7787` | 3.66 / 4.07 |
+| `--gx-border` | `#6b7280` | `#7d8896` | 4.83 / 5.14 |
+
+System font stack only (`system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`; `ui-monospace` for ids);
+base 14 px, 1.45 line-height, spacing scale 4/8/12/16/24, radius 6 px.
+
+### Node encoding
+
+Kind is encoded by **three redundant channels**: colour slot, shape, and (on hover/legend/inspector/table) text.
+The palette has 12 slots (the contract's `colorKey` 0..11). Measured against `--gx-bg` (WCAG 1.4.11 needs >= 3:1):
+
+| Slot | Light | Contrast | Dark | Contrast |
+|---|---|---|---|---|
+| 0 | `#0b6cb5` | 5.49 | `#5aa9f0` | 7.38 |
+| 1 | `#b85c00` | 4.60 | `#f0a04a` | 8.67 |
+| 2 | `#1b7f4b` | 5.02 | `#4fc98a` | 8.86 |
+| 3 | `#b3265f` | 6.25 | `#f06a9e` | 6.40 |
+| 4 | `#6b4fb8` | 6.11 | `#a994f2` | 7.23 |
+| 5 | `#8a6d00` | 4.92 | `#d8bc3a` | 9.85 |
+| 6 | `#00798c` | 5.10 | `#3cc4d8` | 8.89 |
+| 7 | `#b0331f` | 6.29 | `#f07a62` | 6.76 |
+| 8 | `#4a5f78` | 6.56 | `#9db1c9` | 8.43 |
+| 9 | `#7a8b00` | 3.80 | `#b6cf3a` | 10.56 |
+| 10 | `#9c2fa8` | 6.20 | `#d98be6` | 7.75 |
+| 11 | `#5b6770` | 5.80 | `#a3adb8` | 8.13 |
+
+Honest limit: twelve hues cannot all be separated under colour-vision deficiency. Measured minimum CIEDE2000
+between any two slots: light 7.5 normal / 0.7 deuteranopia / 3.4 protanopia / 3.9 tritanopia; dark 5.2 / 0.9 / 1.7 /
+4.1. That is why **shape is mandatory**: `shapeFor(colorKey) = ['circle','square','diamond','triangle'][floor(colorKey/3)]`
+(slots 0-2 circle, 3-5 square, 6-8 diamond, 9-11 triangle). Every pair that was confusable in the measurement
+((1,5) deut/prot light, (5,9) deut dark, (4,10) prot dark, (3,7) trit, (8,11) normal) lands on different shapes.
+A server `StyleHint.shape` is honoured only when it keeps `(colorSlot, shape)` unique within the schema; otherwise
+the derived shape is used. Colour is never the only channel (AC-UI28 tests contrast, pair distinctness and shape
+uniqueness).
+
+* **Size:** radius px = `3 + 15 * sqrt(importance)` for `sizeBy: importance`; `3 + 15 * clamp(log10(degree+1)/3)`
+  for `degree`; fixed 6 for `fixed`; **meta-nodes** `10 + 4*log10(memberCount)` capped 28.
+* **Meta-node:** double ring (outer ring 2 px in the kind colour, inner fill at 35% alpha) and a count badge
+  label like `1.2k` at LOD >= 1; always shape circle, so it is never mistaken for a regular node of a kind.
+* **States:** default; hover (+2 px ring); selected (3 px `--gx-focus` ring + label); neighbour of selection
+  (full alpha); dimmed (alpha 0.15 when something is selected); search match (outline `--gx-accent` 2 px dashed);
+  keyboard-focused (4 px `--gx-focus` ring with 2 px bg-coloured gap, so it is visible on any node colour);
+  pinned (small filled square badge top right).
+
+### Edge encoding
+
+Colour = rel's palette slot at 55% alpha over `--gx-edge`; width `1` (regular) or `1 + log2(weight)` capped 4
+(aggregated); aggregated edges between meta-nodes are straight with the weight shown on hover. Direction: arrowheads
+at LOD >= 2 and fewer than 500 edges. Dash style by rel (`stylebook.rel().dashed`, rels with index >= 6 in the
+schema ordering) only where `capabilities.edgeDash` (cytoscape); WebGL sigma relies on colour + hover label +
+legend, and that is acceptable because edge rel is also text in the inspector and table.
+
+### Communities
+
+Expanded communities with >= 3 members draw a **hull**: `polygonHull` of member positions padded 14 px, fill
+`slot` colour at 8% alpha, 1.5 px stroke at 60%; label at the centroid ("Auth - 1,204 members"). Hull slot =
+`fnv1a(communityId) % 12`; hulls are labelled, so colour is not the sole channel. Hulls are drawn in an overlay 2D
+canvas below the WebGL layer (adapter capability `hulls`); where unsupported, members show a leading community chip
+in the tooltip instead.
+
+### Motion and theme
+
+Camera moves 250 ms ease-out; expansion fades nodes in over 150 ms; FA2 settling animates positions. With
+`prefers-reduced-motion: reduce`: camera moves are instant (`animate:false`), no fades, and layout runs to
+convergence off-screen and applies once. Theme toggle cycles light / dark / system; the choice is stored in
+`localStorage` and pushed to the renderer via `setTheme`. Switching theme must not relayout or refetch.
+
+## 6. Accessibility
+
+Target: WCAG 2.2 AA. What is verified is stated in the AC list; no claim is made that it has already been run.
+
+* **Landmarks and headings:** one `h1` (visually hidden "Graph explorer"), panel headings `h2`.
+* **Canvas:** container `role="group"`, `aria-roledescription="graph canvas"`, `tabIndex=0`,
+  `aria-describedby` pointing to hidden instructions (arrows move, Enter selects, e expands, t opens table).
+  A virtual cursor (`keyboardFocusId`) is drawn with the 4 px focus ring and announced through `LiveAnnouncer`:
+  "validateUser, entity, 13 connections, selected". Canvas pixels are `aria-hidden`; they are never the only
+  route to information.
+* **Non-canvas equivalent:** `NodeTableView` (`role="grid"`, `aria-rowcount`/`aria-rowindex` for the virtualised
+  window, sortable headers with `aria-sort`) lists every visible node with kind, degree, importance and an
+  Expand/Inspect action. WebGL2 failure or `renderer.onContextLost` switches to it automatically.
+* **Live regions:** `LiveAnnouncer` polite: window loaded ("Loaded 200 communities, truncated"), expansion done
+  ("Expanded Auth: 40 members added"), eviction ("Collapsed Search to stay under the node limit. Undo"), live updates
+  (throttled 5 s), search result count. Assertive only for blocking errors (`E_UNAUTHORIZED`, `E_FORBIDDEN_HOST`).
+* **SearchBox:** WAI-ARIA combobox (`role="combobox"`, `aria-expanded`, `aria-controls`, `aria-activedescendant`);
+  result count announced; Esc closes.
+* **Focus management:** opening the inspector from the keyboard moves focus to its heading, closing returns focus
+  to the previously focused node/row; dialogs trap focus (Radix); focus ring never removed.
+* **Targets and zoom:** interactive controls >= 24x24 CSS px; layout reflows at 320 px width and 400% zoom;
+  no information by hover alone (tooltip content is in inspector and table).
+* **Contrast:** token and palette values in section 5 (text >= 4.5:1, non-text >= 3:1).
+* **Reduced motion:** section 5.
+
+## 7. Performance budgets and limits
+
+All limits are named constants in `src/state/limits.ts` (single source; tests import them).
+
+| Budget | Value | Verified by |
+|---|---|---|
+| Median pan/zoom frame rate on 5k nodes / 12k edges (chrome-devtools trace) | >= 30 fps | AC-UI12 (= AC-G41) |
+| Target frame rate on <= 2k visible nodes | >= 55 fps (informational, recorded) | G-12 trace |
+| `DEFAULT_MAX_NODES` per window | 400 (server clamps at `HARD_MAX_NODES` 2000) | contract |
+| `VISIBLE_SOFT_CAP` (auto-collapse LRU above) | 1,500 nodes | AC-UI10 |
+| `VISIBLE_HARD_CAP` (refuse expansion above) | 2,500 nodes | AC-UI10 |
+| Overview page size | 200 communities, `HARD_MAX_PAGE` 500 | contract |
+| Concurrent window requests | <= 3 | AC-UI43 |
+| Search debounce / min length / page | 250 ms / 2 chars / 20 hits | AC-UI13, UI16 |
+| Camera -> store mirror, hover tooltip delay | 100 ms throttle, 120 ms | AC-UI7 |
+| Label budgets (`LABEL_BUDGET_L0..L3`) | 12 / 40 / 80 / 150 | AC-UI6 |
+| Main-thread task while merging a 2,000-node window | each task < 50 ms (merge chunked, 500 items per chunk via `scheduler.postTask`/`setTimeout` fallback) | G-12 trace, informational |
+| Incremental layout budget for one expansion | <= 1,500 ms wall, in worker; existing nodes displacement 0 | AC-UI4 |
+| React renders on hover | 0 renders of `GraphCanvas`/store subscribers (tooltip only) | AC-UI7 |
+| Gzip JS for initial route including React and the default renderer | < 350 kB (matches AC-G4); cytoscape fallback is a separate lazy chunk | G-6 build check |
+| Request timeout | follows server `query_timeout_ms` (10 s); client aborts at 15 s | AC-UI40 |
+
+## 8. Testing plan
+
+Vitest + React Testing Library + `msw` (HTTP) in jsdom; the renderer is always `MockRendererAdapter` and the socket a
+`FakeSocket`; `LayoutEngine` is a `StubLayoutEngine` (synchronous, seeded) except in the pure layout tests.
+Playwright is only used for the shared e2e (G-12) and the real-renderer/fps/axe checks.
+
+| Component / module | Unit/RTL tests (vitest) | Playwright |
+|---|---|---|
+| `src/api/client.ts` | msw table over every `ErrorCode` (domain code from `details`, then `E_*:` prefix fallback), `{result}` unwrap, retry only retryable with fake timers, abort, token header; `rg` test: no `fetch(` elsewhere | - |
+| hooks (`src/api/hooks.ts`) | one test per hook asserting exact operationId + param names; `Object.keys(ops)` equals B0 list | - |
+| store / `mergeWindow` | idempotence, order independence via seq, stub replace, expand/collapse round trip, LRU eviction, reconcile removal, ghost selection | - |
+| `url.ts` / `UrlStateBridge` | parse/serialize round trip, unknown params preserved, invalid dropped, restore order, `E_NOT_FOUND` pruning | reload restores selection/filters |
+| `lodFor`, `labelReducer`, `mergePositions` | tables (every level boundary), budget <= 150 at all zooms, displacement 0 for pinned | - |
+| `GraphCanvas` | renders deltas to mock adapter; select/hover/expand/collapse/stub events; render-count on hover; reduced motion; keyboard layer using mock `nearestInDirection` | real sigma: fps trace on 5k, WebGL2 absent path |
+| `RendererAdapter` contract | `runRendererAdapterContract(makeAdapter)` shared suite (apply idempotence, destroy idempotence, camera round trip, events) run on the mock in vitest | the same suite on the real sigma adapter (and cytoscape if chosen) |
+| `SourcePicker` | ready/idle/unavailable rendering, selection, retry | - |
+| `SearchBox` | debounce (fake timers), min length, combobox keys, no-results, error, pick | `/` shortcut focus |
+| `NodeInspector` | every `props` key incl. nested rendered, truncated content, related navigation, error/not-found, ghost node | axe |
+| `NeighborhoodExpander` | param building (`depth`,`direction`,`rels`,`kinds`,`maxNodes`), timeout retry halves maxNodes | - |
+| `FilterPanel` | toggles update request params exactly, URL reflection, reset, solo | - |
+| `CommunityOverview` | rank order, load more with cursor, toggle expand | - |
+| `Legend` | same style-book function as canvas (snapshot of slots/shapes), dims absent entries | - |
+| `LiveStatus` / `src/live` | FakeSocket: hello/subscribe/resubscribe, source-changed refetch, backoff caps, stale banner, null watermark, announcer throttling, no `layoutAll` spy | WS reconnect against the real service |
+| `NodeTableView` | virtual rows, sort, grid keys, expand, browse via `listNodes` | axe |
+| palette (`styleBook`) | culori: each slot >= 3:1 vs bg both themes, min pair distance, shape uniqueness | - |
+| a11y | `jest-axe` on each component in each state of the states table: 0 serious/critical | `@axe-core/playwright` on whole page, 0 serious/critical |
+
+Test names embed the AC id (`AC-UI13 debounces search at 250 ms`). No unit test touches the network, a real WebGL
+context, or the sigma/cytoscape libraries.
+
+## 9. Acceptance criteria
+
+Every AC is binary and observable. "Maps to" lists the ITEMS.md item(s) whose own ACs it refines or satisfies; where
+an item has no AC covering the area, that is flagged in section 11 (G-1).
+
+### Canvas and adapter (G-8)
+
+| ID | Criterion | Maps to |
+|---|---|---|
+| AC-UI1 | An `rg` test finds zero imports of `sigma`, `@react-sigma/*`, `graphology*` render code or `cytoscape*` outside `src/canvas/adapter/**` (layout engine may import `graphology-layout-forceatlas2` from `src/canvas/layout/**`). | G-8 (supports AC-G41) |
+| AC-UI2 | `MockRendererAdapter` implements `RendererAdapter` and every `GraphCanvas` vitest runs with it (no WebGL in jsdom). | G-8 |
+| AC-UI3 | `runRendererAdapterContract` passes for the mock (vitest) and for the real adapter selected by G-0 (Playwright). | G-8 |
+| AC-UI4 | Expanding a meta-node with 40 members swaps it for the members; `mergePositions` leaves every pre-existing node displacement exactly 0 (unit on the pure function). | G-8 AC-G42 |
+| AC-UI5 | Collapsing an expanded community removes its members (unless owned elsewhere/selected/pinned) and restores the meta-node at its saved position. | G-8 AC-G42 |
+| AC-UI6 | `labelReducer` never yields more than `LABEL_BUDGET_L3 = 150` labels at any zoom, and no more than the level budget at each LOD; selected/hovered/focused are always labelled. | G-8 AC-G43 |
+| AC-UI7 | Hover shows the tooltip with 0 additional renders of `GraphCanvas` (render-count assertion). | G-8 AC-G44 |
+| AC-UI8 | Each `FrontierStub` renders a "+N more" control with `N = hiddenCount`; activating it calls `getNeighbourhood` with `cursor = stub.next` and the same params. | G-8 AC-G75 |
+| AC-UI9 | `lodFor(ratio, visibleNodes)` matches the LOD table at every boundary (table test). | G-8 |
+| AC-UI10 | Expanding past `VISIBLE_SOFT_CAP` auto-collapses the LRU expansion with an Undo and announcement; past `VISIBLE_HARD_CAP` the expansion is refused with a banner. | G-8 |
+| AC-UI11 | With `prefers-reduced-motion: reduce` no camera call uses `animate:true` and no fade classes are applied (matchMedia mock). | G-8 |
+| AC-UI12 | Median pan/zoom frame rate on the 5k-node window is >= 30 fps (chrome-devtools trace attached). | G-8 AC-G41 |
+| AC-UI45 | Canvas keyboard layer: arrows call `nearestInDirection` and move the focus ring; Enter selects; `e`/`x` expand/collapse; the announcer receives the focus text. | G-8 |
+
+### Panels (G-9)
+
+| ID | Criterion | Maps to |
+|---|---|---|
+| AC-UI13 | Typing issues exactly one `searchNodes` request 250 ms after the last keystroke (fake timers; intermediate keystrokes issue none). | G-9 AC-G45 |
+| AC-UI14 | SearchBox follows the combobox pattern: Arrow/Home/End/Enter/Esc work and `aria-activedescendant` tracks the option. | G-9 AC-G45 |
+| AC-UI15 | Picking a hit selects it, centres the camera on it and calls `getNeighbourhood(depth=1, direction='both')` (or `getCommunityMembers` for meta-nodes). | G-9 AC-G45 |
+| AC-UI16 | Fewer than 2 characters issue no request. | G-9 AC-G45 |
+| AC-UI17 | NodeInspector renders every key of `NodeDetail.props` (nested objects/arrays included), `content` with the truncation notice, `degree.byRel`, `temporal`, and `related` links. | G-9 AC-G46 |
+| AC-UI18 | `jest-axe` reports 0 serious/critical violations for every component in every state listed in the states table, and `@axe-core/playwright` reports 0 on the loaded page. | G-9 AC-G46 |
+| AC-UI19 | Toggling kinds/rels changes the next `getNeighbourhood` request's `kinds`/`rels` params exactly (omitted when nothing is hidden) and updates `hk`/`hr` in the URL. | G-9 AC-G47 |
+| AC-UI20 | SourcePicker lists `listSources` results and renders `ready`, `idle`, `unavailable` with distinct icon + text (not colour alone). | G-9 AC-G48 |
+| AC-UI21 | Selecting an `idle` source proceeds (lazy open); an `unavailable` source shows `code`, `message` and Retry, and does not clear the current graph. | G-9 AC-G48 |
+| AC-UI23 | NodeTableView lists every visible node, shares selection with the canvas, and is fully operable by keyboard (grid keys, Enter, `e`). | G-9 AC-G46 |
+| AC-UI24 | `ErrorDetails` renders headline, `code`, `message`, `status`, `retryable` and the specified action for every `ErrorCode` plus `E_NETWORK`, `E_ABORTED`, `E_SCHEMA_MISMATCH` (table-driven). | G-9 (and G-6 AC-G39) |
+| AC-UI25 | Inspector `related` links select that node and load its neighbourhood. | G-9 |
+| AC-UI26 | CommunityOverview lists meta-nodes by `memberCount` desc and "Load more" requests `getOverview` with the last `next` cursor. | G-9 |
+| AC-UI27 | Legend entries derive from the same `StyleBook` as the canvas (identical slot and shape per kind/rel). | G-9 |
+| AC-UI28 | Palette test: all 12 slots >= 3:1 against `--gx-bg` in both themes; `(colorSlot, shape)` unique across slots; token text pairs meet 4.5:1. | G-9 |
+
+### Live (G-10)
+
+| ID | Criterion | Maps to |
+|---|---|---|
+| AC-UI29 | On `source-changed` with a new watermark, the root windows are refetched via `reconcileRoot`; selection and every existing node position are unchanged (fake socket). | G-10 AC-G49 |
+| AC-UI30 | On socket loss a stale banner appears and reconnect delays are 1, 2, 4 ... capped 30 s; after reopen the client re-sends `subscribe` and refetches. | G-10 AC-G50 |
+| AC-UI31 | An update adding < 10% new nodes calls `LayoutEngine.place` and never `layoutAll` (spy). | G-10 AC-G51 |
+| AC-UI32 | A source with `watermark: null` shows "Manual refresh only" and the Refresh button refetches the roots. | G-10 |
+| AC-UI33 | `LiveAnnouncer` emits at most one live-update message per 5 s (fake timers). | G-10 |
+| AC-UI34 | The stale banner persists while disconnected and is removed only after `hello` plus a completed refetch. | G-10 AC-G50 |
+| AC-UI35 | `E_UNAUTHORIZED` opens `TokenGate`; after a token is entered the HTTP client sends `Authorization: Bearer` and the socket passes it as a subprotocol. | G-10 / G-6 |
+
+### Client, state and shell (G-6 scope; see section 11 G-1)
+
+| ID | Criterion | Maps to |
+|---|---|---|
+| AC-UI22 | `serializeUrl(parseUrl(u))` is idempotent; reload restores source, selection, filters, expansions, view, camera. | G-6 (G-9 for filter/selection params) |
+| AC-UI36 | Each hook calls exactly one generated operation with the exact param names; `Object.keys(ops)` equals the B0 operation list (8). | G-6 AC-G38 |
+| AC-UI37 | An `rg` test finds no `fetch(`/`XMLHttpRequest` outside `src/api/client.ts`. | G-6 AC-G38 |
+| AC-UI38 | `mergeWindow` is idempotent and order independent (same set of `(win, seq)` in any order yields deep-equal state). | G-6 AC-G40 |
+| AC-UI39 | A window with `truncated` or `clamped` shows the banner naming requested and applied `maxNodes`. | G-6 (G-9 banner) |
+| AC-UI40 | Only `retryable` codes and `E_NETWORK` retry (500 ms * 2^n, cap 8 s, max 3, fake timers); others never retry. | G-6 AC-G39 |
+| AC-UI41 | Missing WebGL2 shows a visible message and switches to table view. | G-6 AC-G74 |
+| AC-UI42 | Theme toggle cycles light/dark/system, persists, and does not trigger layout or fetch. | G-6 |
+| AC-UI43 | Switching source aborts in-flight requests and no response tagged with the old epoch changes state; <= 3 concurrent window requests. | G-6 |
+| AC-UI44 | Stable `data-testid`s exist: `source-picker`, `search-input`, `graph-canvas`, `node-inspector`, `filter-panel`, `community-overview`, `legend`, `live-status`, `node-table`, `status-bar`, `error-details`, `stub-<anchor>`. | G-12 (supports AC-G59) |
+| AC-UI46 | Shared e2e (Playwright, G-12): load overview, expand a community, search, select, filter, switch to table, reload from URL; 0 console errors and only loopback requests. | G-12 AC-G59 (consumes G-8/9/10) |
+
+## 10. Handoff ACs
+
+ITEMS.md assigns no AC to the `UI-SPEC.md` handoff that gates G-8, G-9 and G-10; these are proposed for the
+architect to add to ITEMS.md.
+
+| ID | Criterion |
+|---|---|
+| AC-UIH1 | `UI-SPEC.md` and the two split files exist in `docs/design/graph-explorer/` and contain: layout wireframes, component tree with TypeScript props, store model, hooks table, state tables, interaction/keyboard tables, visual language, accessibility, budgets, test plan, AC list, contract gaps. |
+| AC-UIH2 | Every operationId in API-CONTRACT.md B0 (`listSources`, `getSchema`, `getOverview`, `getNode`, `getNeighbourhood`, `getCommunityMembers`, `listNodes`, `searchNodes`) appears in the hooks table. |
+| AC-UIH3 | Every AC id of G-8 (AC-G41..44, AC-G75), G-9 (AC-G45..48) and G-10 (AC-G49..51) is cited in the Maps-to column of at least one AC-UI. |
+| AC-UIH4 | Each third-party package named in section 2 has a recorded `npm view` result. |
+| AC-UIH5 | Contract gaps are listed in section 11 and `API-CONTRACT.md`, `ARCHITECTURE.md`, `ITEMS.md` are unmodified by the handoff commit (`git diff --name-only <base>..HEAD` shows none of them). |
+
+## 11. Contract gaps for the architect
+
+Nothing here was edited in the contract. Items marked blocker prevent a faithful implementation of an AC above.
+
+| # | Gap | Need | Severity |
+|---|---|---|---|
+| C-1 | `communityMembers` returns members and intra-community edges, but after the meta-node is removed the edges between the members and **other still-collapsed meta-nodes** are lost (the client drops the meta-node's aggregated edges). | `getCommunityMembers` to include aggregated edges (`aggregated:true`, `weight`) from the returned members to other community meta-nodes, or a `collapsed` param. | Blocker for correct expand (AC-UI4/5) |
+| C-2 | `GraphWindow.edges` contains only edges inside the returned `nodes`, so expanding a node never reveals edges between its new neighbours and **already-visible nodes outside that window**. | Either include edges from window nodes to a caller-provided known set, or a `getEdgesAmong(sourceId, nodeIds[])` operation (POST/array-size limits then apply). | High |
+| C-3 | `WireNode` has no community membership, so hulls for nodes loaded by neighbourhood/search cannot be drawn and the inspector cannot say which community a node belongs to without `related`. | Optional `communityId?: NodeId` on `WireNode` (or guaranteed `related` entry with a stable label). | Medium (hulls limited to nodes loaded via `getCommunityMembers`) |
+| C-4 | The operationId string and path format are not stated (`getOverview` vs `graph_getOverview`; `/api/v1/graph/<fn>` is assumed). | G-1b records the generated operationIds and path template; hooks table uses function names until then. | High (AC-UI36) |
+| C-5 | Error detail transport is unresolved (G-1b: structured details vs `E_*:` prefix). The client normaliser supports both (`UiError.detailsFrom`). | Confirm the shape of `ApiError.details` (field names) so the msw fixtures match. | Medium |
+| C-6 | `getOverview` has no `kinds` filter, so for sources without communities the top-N fallback cannot honour the FilterPanel on first paint. | Optional `kinds?: string[]` on `getOverview`. | Low |
+| C-7 | `capabilities.propertyFilter` exists but no operation accepts property predicates. | Either an operation (e.g. `searchNodes` with `prop`/`value`) or drop the flag; the UI does not render a property filter in v1. | Low |
+| C-8 | Edges are not inspectable: `WireEdge` has no `props` and there is no edge detail operation (supersession edges, validity). | `props?` on `WireEdge` or `getEdge`. Edge selection shows rel/weight only in v1. | Low |
+| C-9 | Array query-param serialisation (`rels`, `kinds`) for the GET operations is not specified (repeat key vs comma). | G-1b confirms and the client's `querySerializer` follows it; spike evidence recorded. | Medium |
+| C-10 | `NodeDetail`/`WireNode` have no temporal fields on `WireNode`, so the temporal capability can only be shown in the inspector, not as canvas dimming of expired nodes. | Optional `validTo?` on `WireNode`. | Low |
+| C-11 | Auth for a non-loopback bind: WS token transport is defined (`Sec-WebSocket-Protocol` or `?token=`) but the HTTP bearer flow for the browser (no cookie) is only implied; the SPA is served unauthenticated. | Confirm the static app is served without a token and the SPA prompts (`TokenGate`, `sessionStorage`). Assumed here. | Medium |
+
+### Item-structure gaps (ITEMS.md)
+
+* **G-1:** `src/api/**`, `src/state/**` and the shell (`src/app/**`, `UrlStateBridge`) belong to G-6's write scope by
+  exclusion, but G-6's ACs (AC-G37..40, 68, 74) do not cover hooks, URL state, banners or the shell. AC-UI22, 36-43 are
+  therefore mapped to G-6 and need the architect to attach them to G-6.
+* **G-2:** `StatusBar`, `BannerStack` and `LiveAnnouncer` straddle `src/panels` and `src/live`; this spec places
+  `LiveAnnouncer` and live banners in `src/live` (G-10) and the rest in `src/panels` (G-9).
+* **G-3:** `LayoutEngine` (worker) lives in `src/canvas/layout/**` (G-8); G-10's AC-G51 spies on it across the
+  directory boundary, so G-10 depends on the `LayoutEngine` interface (components spec §3) existing first (it does:
+  G-6 ships the interface file, G-8 the implementation).
+
+## 12. Deviations and decisions to confirm
+
+1. No router or URL-state library; custom `src/state/url.ts`.
+2. `@react-sigma/layout-forceatlas2` is listed but not used; the adapter drives the ForceAtlas2 worker directly to
+   guarantee pinned nodes (displacement 0).
+3. Sigma v4 API specifics (declarative styles) were not read; adapter semantics assume node/edge reducers or the v4
+   equivalent. G-0 outcome may change adapter internals, not the interface.
+4. Palette contrast and CVD distances were computed with `culori`; no axe or browser run has happened (no code exists).
+5. Reduced-motion and keyboard behaviours are specified, not yet verified.
