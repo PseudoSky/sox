@@ -766,8 +766,23 @@ export function warnIfStaleSidecar(dbPath: string | undefined): void {
           `is the only rename gate.`,
       );
     }
-  } catch {
-    // Informational only — an absent file or an unreadable stat is not skewed.
+  } catch (err) {
+    // Informational only — an absent file or an unreadable stat is not skewed,
+    // and this must never throw into the open path. But it is TRACED, never
+    // swallowed (d5fc83c8 AC3): an absent sidecar is the expected case (debug);
+    // anything else (EACCES, ENOTDIR, a throwing report sink) is a real
+    // observation failure an operator needs to be able to find (warn).
+    const code = (err as NodeJS.ErrnoException | null)?.code;
+    const fields = {
+      db_path: dbPath,
+      code: code ?? null,
+      error: err instanceof Error ? err.message : String(err),
+    };
+    if (code === 'ENOENT') {
+      log.debug('store_adapter.integrity.stale_sidecar_probe_absent', fields);
+    } else {
+      log.warn('store_adapter.integrity.stale_sidecar_probe_failed', fields);
+    }
   }
 }
 

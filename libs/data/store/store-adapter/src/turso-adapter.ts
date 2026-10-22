@@ -2337,6 +2337,17 @@ export class TursoAdapterImpl implements TursoAdapter {
         // `this._lease` is still valid and untouched — the fresh instance's
         // own lease is unused and would otherwise linger in the lease dir
         // for this process's entire remaining life.
+        //
+        // (d5fc83c8 G-2) `fresh` also wrote its OWN per-connection open marker
+        // (`<fresh token>.openmark`) in `_openReal()`, and nothing ever clears
+        // it: `fresh` is never closed and `this.close()` clears only
+        // `this._lease.token`'s marker. Left behind, it turned the NEXT clean
+        // process exit into a dead-pid marker, which the following opener read
+        // as `unclean_shutdown` and answered with a full deep verify (measured
+        // on a scratch store: poison reconnect + clean close() => 1 stranded
+        // marker, hasUncleanShutdown(after exit) === true). Clear it with the
+        // lease.
+        if (!fresh.config.readonly) clearStoreOpenMarker(fresh.coordPath, fresh._lease.token);
         await fresh._lease.release().catch((leaseErr: unknown) => {
           log.warn('store_adapter.turso.reconnect_stale_lease_release_failed', {
             error: leaseErr instanceof Error ? leaseErr.message : String(leaseErr),
@@ -4943,6 +4954,11 @@ export class TursoAdapterImpl implements TursoAdapter {
             this._releasedClean = false; // (BL-1010e417) paired with `_released`
             this._neverOpened = false; // (DEBT-003) defense-in-depth — should already be false
             this.closed = false; // the fresh connection is live; close() set this true
+            // (4b8aa1eb G-1) Same adoption hazard as `_reconnectBody`: `fresh`
+            // self-armed an idle flush in `_openReal()` and is never closed, so
+            // left live it releases the connection adopted above `idle_window_ms`
+            // later. Latch it inert (its lease/marker were adopted, not released).
+            fresh._discardAfterAdoption();
           } catch (reopenErr) {
             // (8abf55de, TUR-D3) A failed reopen must leave `this` reachable by
             // the STANDARD recovery path. Poison it (exactly as `_reconnect()`

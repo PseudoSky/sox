@@ -105,6 +105,12 @@ interface Internals {
   _walOwnershipHeartbeatTimer: ReturnType<typeof setTimeout> | null;
   _armIdleFlush(): void;
   _armWalOwnershipHeartbeat(): void;
+  _performIdleFlushBody(): Promise<void>;
+  _performWalOwnershipHeartbeat(): Promise<void>;
+  _checkWalCapAndFlush(): Promise<void>;
+  _capFlushEnabled: boolean;
+  _effectiveWalCapBytes(): number;
+  db: unknown;
 }
 const internals = (a: TursoAdapterImpl): Internals => a as unknown as Internals;
 
@@ -214,6 +220,41 @@ tursoDescribe('4b8aa1eb — a reconnect\'s discarded `fresh` adapter is inert af
       const row = await a.executeGet<{ x: number }>('SELECT 1 AS x');
       expect(row?.x).toBe(1);
       expect(a.connectionHealth).toBe('healthy');
+    } finally {
+      await a.close();
+    }
+  }, 30_000);
+
+  it('4b8aa1eb AC2: a timer body or write-path check already in flight on `fresh` never touches the shared handle', async () => {
+    const { a, freshes } = await releasedOwnerWithDeepOwed('ac2-inflight');
+    try {
+      await a.executeGet('SELECT 1 AS x'); // reconnect -> adopts `fresh`
+      await a.executeRun('INSERT INTO t (v) VALUES (?)', ['wal-frame']); // leave a non-empty -wal
+      const fresh = freshes[freshes.length - 1]!;
+      const f = internals(fresh);
+
+      // Any use of the handle through `fresh` is counted. The survivor keeps its own reference.
+      let touches = 0;
+      f.db = new Proxy(
+        {},
+        {
+          get: () => {
+            touches++;
+            return () => Promise.resolve(undefined);
+          },
+        },
+      );
+      // Make every guarded path eligible to act if it were not for the discard latch.
+      f._capFlushEnabled = true;
+      f._effectiveWalCapBytes = () => 1;
+
+      await f._performIdleFlushBody();
+      await f._performWalOwnershipHeartbeat();
+      await f._checkWalCapAndFlush();
+      expect(touches).toBe(0);
+      expect(internals(fresh)._idleFlushTimer).toBeNull();
+      expect(internals(fresh)._walOwnershipHeartbeatTimer).toBeNull();
+      expect((await a.executeGet<{ x: number }>('SELECT 1 AS x'))?.x).toBe(1);
     } finally {
       await a.close();
     }
