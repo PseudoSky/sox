@@ -83,8 +83,8 @@ function serverSettles(outcome: ReclusterSettleOutcome) {
   };
 }
 
-describe('2f998081 AC-B5 recluster verb', () => {
-  it('2f998081 AC-B5: without --wait it queues a job, prints the handle, exits 0, and the job is queued in the store', async () => {
+describe('90ba140a/2f998081 AC-B5 recluster verb', () => {
+  it('90ba140a/2f998081 AC-B5: without --wait it queues a job, prints the handle, exits 0, and the job is queued in the store', async () => {
     const code = await runReclusterCommand([], dbPath, false, deps());
     expect(code).toBe(0);
     expect(lines.join('\n')).toMatch(/job queued: [0-9a-f-]{36}/);
@@ -93,13 +93,13 @@ describe('2f998081 AC-B5 recluster verb', () => {
     await a.close();
   }, T);
 
-  it('90ba140a AC-B5: --wait polls queued -> completed and exits 0', async () => {
+  it('90ba140a/2f998081 AC-B5: --wait polls queued -> completed and exits 0', async () => {
     const code = await runReclusterCommand(['--wait', '--poll-ms', '5'], dbPath, false, deps({ sleep: serverSettles({ ok: true }) }));
     expect(code).toBe(RECLUSTER_EXIT.COMPLETED);
     expect(lines.join('\n')).toContain('completed');
   }, T);
 
-  it('90ba140a AC-B5: --wait on a degraded pass exits 3; on a failed pass exits 2', async () => {
+  it('90ba140a/2f998081 AC-B5: --wait on a degraded pass exits 3; on a failed pass exits 2', async () => {
     const degraded = await runReclusterCommand(['--wait'], dbPath, false, deps({
       sleep: serverSettles({ ok: false, skipped: true, reason: 'nodeCap: too big', kind: 'nodeCap' }),
     }));
@@ -111,7 +111,7 @@ describe('2f998081 AC-B5 recluster verb', () => {
     expect(failed).toBe(RECLUSTER_EXIT.FAILED);
   }, T);
 
-  it('90ba140a AC-B5: --wait with no server times out with exit 4 and the job stays queued (never reported done)', async () => {
+  it('90ba140a/2f998081 AC-B5: --wait with no server times out with exit 4 and the job stays queued (never reported done)', async () => {
     let t = 0;
     const code = await runReclusterCommand(['--wait', '--timeout', '1', '--poll-ms', '400'], dbPath, false, deps({
       now: () => t,
@@ -124,7 +124,7 @@ describe('2f998081 AC-B5 recluster verb', () => {
     await a.close();
   }, T);
 
-  it('90ba140a AC-B3 AC-B5: a second invocation joins the open job (single-flight) instead of queuing another', async () => {
+  it('90ba140a/2f998081 AC-B3 AC-B5: a second invocation joins the open job (single-flight) instead of queuing another', async () => {
     await runReclusterCommand([], dbPath, false, deps());
     lines.length = 0;
     await runReclusterCommand(['--json'], dbPath, false, deps());
@@ -137,7 +137,7 @@ describe('2f998081 AC-B5 recluster verb', () => {
     await a.close();
   }, T);
 
-  it('90ba140a AC-B5: --json --wait prints the terminal job record', async () => {
+  it('90ba140a/2f998081 AC-B5: --json --wait prints the terminal job record', async () => {
     const code = await runReclusterCommand(['--wait', '--json', '--poll-ms', '5'], dbPath, false, deps({ sleep: serverSettles({ ok: true }) }));
     expect(code).toBe(0);
     const rec = JSON.parse(lines[lines.length - 1]!) as { state: string; finished_at: string };
@@ -145,7 +145,7 @@ describe('2f998081 AC-B5 recluster verb', () => {
     expect(typeof rec.finished_at).toBe('string');
   }, T);
 
-  it('2f998081 AC-B5: filter flags make a filtered job (request recorded); --dry-run on whole store enqueues nothing', async () => {
+  it('90ba140a/2f998081 AC-B5: filter flags make a filtered job (request recorded); --dry-run on whole store enqueues nothing', async () => {
     await runReclusterCommand(['--project-path', '/p', '--tag', 'a,b', '--importance-min', '3', '--threshold', '0.9'], dbPath, false, deps());
     const a = await openDb(dbPath);
     const job = (await readOpenReclusterJob(a))!;
@@ -221,13 +221,13 @@ describe('2f998081 AC-B5 recluster verb', () => {
     expect(n).toBe(0); // nothing was enqueued by any of them
   }, T);
 
-  it('2f998081 AC-B5: usage errors exit 1 (unknown flag, bad --timeout, missing db)', async () => {
+  it('90ba140a/2f998081 AC-B5: usage errors exit 1 (unknown flag, bad --timeout, missing db)', async () => {
     expect(await runReclusterCommand(['--bogus'], dbPath, false, deps())).toBe(1);
     expect(await runReclusterCommand(['--timeout', 'x'], dbPath, false, deps())).toBe(1);
     expect(await runReclusterCommand([], path.join(dir, 'nope.db'), false, deps())).toBe(1);
   }, T);
 
-  it('2f998081 AC-B5: runCli routes `recluster` and exits with the mapped code', async () => {
+  it('90ba140a/2f998081 AC-B5: runCli routes `recluster` and exits with the mapped code', async () => {
     vi.spyOn(console, 'log').mockImplementation(() => undefined);
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const exit = vi.spyOn(process, 'exit').mockImplementation(((c?: number) => { throw new Error(`exit:${c}`); }) as never);

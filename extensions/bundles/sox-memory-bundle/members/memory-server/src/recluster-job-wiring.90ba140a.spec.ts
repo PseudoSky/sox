@@ -63,8 +63,8 @@ afterEach(() => {
   for (const c of cleanups.splice(0)) c();
 });
 
-describe('90ba140a AC-B1 the MCP call returns a handle promptly', () => {
-  it('90ba140a AC-B1: filtered recluster resolves with a queued handle while the isolated child would never finish', async () => {
+describe('90ba140a/2f998081 AC-B1 the MCP call returns a handle promptly', () => {
+  it('90ba140a/2f998081 AC-B1: filtered recluster resolves with a queued handle while the isolated child would never finish', async () => {
     gatedMock.mockImplementation(() => new Promise(() => undefined));
     const dbPath = tmpStore();
     const t0 = Date.now();
@@ -81,7 +81,7 @@ describe('90ba140a AC-B1 the MCP call returns a handle promptly', () => {
     await closeCachedAdapter(dbPath);
   });
 
-  it('90ba140a AC-B1: whole-store recluster resolves with a queued handle without running the pass', async () => {
+  it('90ba140a/2f998081 AC-B1: whole-store recluster resolves with a queued handle without running the pass', async () => {
     gatedMock.mockImplementation(() => new Promise(() => undefined));
     const dbPath = tmpStore();
     const r = await curate(dbPath, { op: 'recluster' });
@@ -91,8 +91,8 @@ describe('90ba140a AC-B1 the MCP call returns a handle promptly', () => {
   });
 });
 
-describe('90ba140a AC-B3 the full pass is single-flight across servers', () => {
-  it('90ba140a AC-B3: the winning tick forks ONE full pass and settles the job completed with timestamps', async () => {
+describe('90ba140a/2f998081 AC-B3 the full pass is single-flight across servers', () => {
+  it('90ba140a/2f998081 AC-B3: the winning tick forks ONE full pass and settles the job completed with timestamps', async () => {
     const dbPath = tmpStore();
     const adapter = await getDb(dbPath);
     const { job_id } = await curate(dbPath, { op: 'recluster' }) as { job_id: string };
@@ -107,7 +107,7 @@ describe('90ba140a AC-B3 the full pass is single-flight across servers', () => {
     await closeCachedAdapter(dbPath);
   });
 
-  it('90ba140a AC-B3: a tick on a server that does not hold the lease runs incremental and never settles the job', async () => {
+  it('90ba140a/2f998081 AC-B3: a tick on a server that does not hold the lease runs incremental and never settles the job', async () => {
     const dbPath = tmpStore();
     const adapter = await getDb(dbPath);
     const { job_id, seq } = await curate(dbPath, { op: 'recluster' }) as { job_id: string; seq: number };
@@ -125,7 +125,7 @@ describe('90ba140a AC-B3 the full pass is single-flight across servers', () => {
     await closeCachedAdapter(dbPath);
   });
 
-  it('90ba140a AC-B3: a second request while the pass runs returns the running handle (joined)', async () => {
+  it('90ba140a/2f998081 AC-B3: a second request while the pass runs returns the running handle (joined)', async () => {
     const dbPath = tmpStore();
     const adapter = await getDb(dbPath);
     const first = await curate(dbPath, { op: 'recluster' }) as { job_id: string; seq: number };
@@ -138,8 +138,8 @@ describe('90ba140a AC-B3 the full pass is single-flight across servers', () => {
   });
 });
 
-describe('90ba140a AC-B4 degraded / failed outcomes surface through the settle path', () => {
-  it('90ba140a AC-B4: a nodeCap-degraded full pass settles degraded with reason and raises the ping alarm; ping carries the job', async () => {
+describe('90ba140a/2f998081 AC-B4 degraded / failed outcomes surface through the settle path', () => {
+  it('90ba140a/2f998081 AC-B4: a nodeCap-degraded full pass settles degraded with reason and raises the ping alarm; ping carries the job', async () => {
     const dbPath = tmpStore();
     const adapter = await getDb(dbPath);
     const { job_id } = await curate(dbPath, { op: 'recluster' }) as { job_id: string };
@@ -158,7 +158,7 @@ describe('90ba140a AC-B4 degraded / failed outcomes surface through the settle p
     await closeCachedAdapter(dbPath);
   });
 
-  it('90ba140a AC-B4: a failed child with retries left hands the job back WITH attempts and next_retry_at on the row', async () => {
+  it('90ba140a/2f998081 AC-B4: a failed child with retries left hands the job back WITH attempts and next_retry_at on the row', async () => {
     const dbPath = tmpStore();
     const adapter = await getDb(dbPath);
     const { job_id } = await curate(dbPath, { op: 'recluster' }) as { job_id: string };
@@ -174,8 +174,8 @@ describe('90ba140a AC-B4 degraded / failed outcomes surface through the settle p
   });
 });
 
-describe('90ba140a AC-B1 AC-B2 AC-B4 filtered job runs through the isolated child', () => {
-  it('90ba140a AC-B1: runReclusterSubsetJobOnDb claims, runs the child with subsetRecluster, settles completed with the result', async () => {
+describe('90ba140a/2f998081 AC-B1 AC-B2 AC-B4 filtered job runs through the isolated child', () => {
+  it('90ba140a/2f998081 AC-B1: runReclusterSubsetJobOnDb claims, runs the child with subsetRecluster, settles completed with the result', async () => {
     const dbPath = tmpStore();
     const adapter = await getDb(dbPath);
     const { job_id } = await curate(dbPath, { op: 'recluster', filters: { project_path: '/p' }, threshold: 0.9 }) as { job_id: string };
@@ -193,7 +193,7 @@ describe('90ba140a AC-B1 AC-B2 AC-B4 filtered job runs through the isolated chil
     await closeCachedAdapter(dbPath);
   });
 
-  it('90ba140a AC-B4: a failed filtered child settles failed — reported, not silent', async () => {
+  it('90ba140a/2f998081 AC-B4: a failed filtered child settles failed — reported, not silent', async () => {
     const dbPath = tmpStore();
     const adapter = await getDb(dbPath);
     const { job_id } = await curate(dbPath, { op: 'recluster', filters: { topic: 't' } }) as { job_id: string };
@@ -220,8 +220,8 @@ describe('90ba140a AC-C5 an orphaned job reports its effective state without any
   });
 });
 
-describe('90ba140a AC-B1 the request watcher starts a waiting job without waiting for the 5-minute tick', () => {
-  it('90ba140a AC-B1: pollReclusterRequestsOnce is a no-op with nothing waiting and starts a tick when a request waits', async () => {
+describe('90ba140a/2f998081 AC-B1 the request watcher starts a waiting job without waiting for the 5-minute tick', () => {
+  it('90ba140a/2f998081 AC-B1: pollReclusterRequestsOnce is a no-op with nothing waiting and starts a tick when a request waits', async () => {
     const dbPath = tmpStore();
     const adapter = await getDb(dbPath);
     expect(await pollReclusterRequestsOnce()).toBe(false);

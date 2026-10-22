@@ -87,8 +87,8 @@ const rowCount = async (a: StoreAdapter): Promise<number> =>
     `SELECT COUNT(*) AS c FROM organizer_queue WHERE json_extract(payload,'$.job.job_id') IS NOT NULL`,
   ))!.c;
 
-describe('90ba140a AC-B1 requests return a handle without running the pass', () => {
-  it('90ba140a AC-B1: a FILTERED recluster returns a queued job handle and never calls clusterSubset in the tool call', async () => {
+describe('90ba140a/2f998081 AC-B1 requests return a handle without running the pass', () => {
+  it('90ba140a/2f998081 AC-B1: a FILTERED recluster returns a queued job handle and never calls clusterSubset in the tool call', async () => {
     subsetSpy.mockImplementation(() => new Promise(() => undefined)); // would hang forever if called inline
     const res = (await Promise.race([
       memoryCurate(db, { op: 'recluster', filters: { project_path: '/p' } }),
@@ -102,7 +102,7 @@ describe('90ba140a AC-B1 requests return a handle without running the pass', () 
     expect(subsetSpy).not.toHaveBeenCalled();
   });
 
-  it('90ba140a AC-B1: filtered dry_run is deferred too and records persist:false', async () => {
+  it('90ba140a/2f998081 AC-B1: filtered dry_run is deferred too and records persist:false', async () => {
     const res = (await memoryCurate(db, { op: 'recluster', filters: { topic: 't' }, dry_run: true })) as Record<string, unknown>;
     expect(res['state']).toBe('queued');
     const job = await readReclusterJob(db, res['job_id'] as string);
@@ -110,7 +110,7 @@ describe('90ba140a AC-B1 requests return a handle without running the pass', () 
     expect(subsetSpy).not.toHaveBeenCalled();
   });
 
-  it('90ba140a AC-B1: whole-store recluster returns a queued handle; whole-store dry_run enqueues nothing', async () => {
+  it('90ba140a/2f998081 AC-B1: whole-store recluster returns a queued handle; whole-store dry_run enqueues nothing', async () => {
     const res = (await memoryCurate(db, { op: 'recluster' })) as Record<string, unknown>;
     expect(res['scope']).toBe('global');
     expect(res['state']).toBe('queued');
@@ -119,7 +119,7 @@ describe('90ba140a AC-B1 requests return a handle without running the pass', () 
     expect(await rowCount(db)).toBe(1);
   });
 
-  it('90ba140a AC-B1: unset subsetRecluster leaves runBatchEnrich unchanged; set runs only the subset pass', async () => {
+  it('90ba140a/2f998081 AC-B1: unset subsetRecluster leaves runBatchEnrich unchanged; set runs only the subset pass', async () => {
     const plain = await runBatchEnrich(db, { incrementalCluster: true });
     expect(plain.subset).toBeUndefined();
     expect(subsetSpy).not.toHaveBeenCalled();
@@ -134,8 +134,8 @@ describe('90ba140a AC-B1 requests return a handle without running the pass', () 
   });
 });
 
-describe('90ba140a AC-B2 job state survives the request and is observable', () => {
-  it('90ba140a AC-B2: queued -> running -> completed with timestamps, readable from a second connection and as latest', async () => {
+describe('90ba140a/2f998081 AC-B2 job state survives the request and is observable', () => {
+  it('90ba140a/2f998081 AC-B2: queued -> running -> completed with timestamps, readable from a second connection and as latest', async () => {
     const job = await enqueueReclusterJob(db, { reason: 't', nowMs: Date.parse('2026-10-15T10:00:00Z') });
     const observer = await second();
     expect((await readReclusterJob(observer, job.job_id))!.state).toBe('queued');
@@ -160,7 +160,7 @@ describe('90ba140a AC-B2 job state survives the request and is observable', () =
     expect((await readLatestReclusterJob(observer))!.job_id).toBe(job.job_id);
   });
 
-  it('90ba140a AC-B2: stored statuses map to the caller-facing states', () => {
+  it('90ba140a/2f998081 AC-B2: stored statuses map to the caller-facing states', () => {
     expect(reclusterJobState('pending')).toBe('queued');
     expect(reclusterJobState('running')).toBe('running');
     expect(reclusterJobState('completed')).toBe('completed');
@@ -168,7 +168,7 @@ describe('90ba140a AC-B2 job state survives the request and is observable', () =
     expect(reclusterJobState('failed')).toBe('failed');
   });
 
-  it('90ba140a AC-B2: recluster_status latest:true returns the store latest job; with no job it is E_NOT_FOUND', async () => {
+  it('90ba140a/2f998081 AC-B2: recluster_status latest:true returns the store latest job; with no job it is E_NOT_FOUND', async () => {
     expect(await memoryCurate(db, { op: 'recluster_status', latest: true })).toMatchObject({ code: 'E_NOT_FOUND' });
     const j = await enqueueReclusterJob(db, {});
     expect(await memoryCurate(db, { op: 'recluster_status', latest: true })).toMatchObject({
@@ -177,8 +177,8 @@ describe('90ba140a AC-B2 job state survives the request and is observable', () =
   });
 });
 
-describe('90ba140a AC-B3 single-flight is store-level', () => {
-  it('90ba140a AC-B3: a second request returns the open job handle and adds no row', async () => {
+describe('90ba140a/2f998081 AC-B3 single-flight is store-level', () => {
+  it('90ba140a/2f998081 AC-B3: a second request returns the open job handle and adds no row', async () => {
     const a = await enqueueReclusterJob(db, {});
     const b = await enqueueReclusterJob(db, {});
     expect(b).toMatchObject({ job_id: a.job_id, seq: a.seq, joined: true });
@@ -186,7 +186,7 @@ describe('90ba140a AC-B3 single-flight is store-level', () => {
     expect(await rowCount(db)).toBe(1);
   });
 
-  it('90ba140a AC-B3: concurrent requests from two independent connections yield exactly one job', async () => {
+  it('90ba140a/2f998081 AC-B3: concurrent requests from two independent connections yield exactly one job', async () => {
     const other = await second();
     const results = await Promise.all([
       enqueueReclusterJob(db, {}),
@@ -199,13 +199,13 @@ describe('90ba140a AC-B3 single-flight is store-level', () => {
     expect(await rowCount(db)).toBe(1);
   });
 
-  it('90ba140a AC-B3: a filtered request while a global job is open joins it (any scope)', async () => {
+  it('90ba140a/2f998081 AC-B3: a filtered request while a global job is open joins it (any scope)', async () => {
     const g = await enqueueReclusterJob(db, {});
     const s = await memoryCurate(db, { op: 'recluster', filters: { topic: 't' } });
     expect(s).toMatchObject({ job_id: g.job_id, joined: true, job_scope: 'global' });
   });
 
-  it('90ba140a AC-B3: two servers (owners) racing for the same job — exactly one claims, the loser is told held', async () => {
+  it('90ba140a/2f998081 AC-B3: two servers (owners) racing for the same job — exactly one claims, the loser is told held', async () => {
     const job = await enqueueReclusterJob(db, {});
     const other = await second();
     const opts = (owner: string) => ({ maxSeq: job.seq, owner, leaseMs: 60_000 });
@@ -222,13 +222,13 @@ describe('90ba140a AC-B3 single-flight is store-level', () => {
     expect((await readReclusterJob(db, job.job_id))!.state).toBe('running');
   });
 
-  it('90ba140a AC-B3: the owner re-claims its own running job (a tick that died between claim and settle)', async () => {
+  it('90ba140a/2f998081 AC-B3: the owner re-claims its own running job (a tick that died between claim and settle)', async () => {
     const job = await enqueueReclusterJob(db, {});
     await claimGlobalReclusterJobs(db, { maxSeq: job.seq, owner: 'a', leaseMs: 60_000 });
     expect(await claimGlobalReclusterJobs(db, { maxSeq: job.seq, owner: 'a', leaseMs: 60_000 })).toEqual({ proceed: true, claimed: 1 });
   });
 
-  it('90ba140a AC-B3: a dead owner (lease expired) is reaped to failed/owner_lost and a new request may start', async () => {
+  it('90ba140a/2f998081 AC-B3: a dead owner (lease expired) is reaped to failed/owner_lost and a new request may start', async () => {
     const t0 = Date.parse('2026-10-15T10:00:00Z');
     const job = await enqueueReclusterJob(db, { nowMs: t0 });
     await claimGlobalReclusterJobs(db, { maxSeq: job.seq, owner: 'dead', leaseMs: 1000, nowMs: t0 });
@@ -241,7 +241,7 @@ describe('90ba140a AC-B3 single-flight is store-level', () => {
     expect(next.job_id).not.toBe(job.job_id);
   });
 
-  it('90ba140a AC-B3: a retry backoff recorded on the row binds every server', async () => {
+  it('90ba140a/2f998081 AC-B3: a retry backoff recorded on the row binds every server', async () => {
     const t0 = Date.parse('2026-10-15T10:00:00Z');
     const job = await enqueueReclusterJob(db, { nowMs: t0 });
     await claimGlobalReclusterJobs(db, { maxSeq: job.seq, owner: 'a', leaseMs: 60_000, nowMs: t0 });
@@ -258,8 +258,8 @@ describe('90ba140a AC-B3 single-flight is store-level', () => {
   });
 });
 
-describe('90ba140a AC-B4 outcomes settle and are never silent', () => {
-  it('90ba140a AC-B4: degraded (nodeCap/budget) settles skipped -> state degraded with reason kind; failed settles failed/child_failed', async () => {
+describe('90ba140a/2f998081 AC-B4 outcomes settle and are never silent', () => {
+  it('90ba140a/2f998081 AC-B4: degraded (nodeCap/budget) settles skipped -> state degraded with reason kind; failed settles failed/child_failed', async () => {
     const a = await enqueueReclusterJob(db, {});
     await settleReclusterJobs(db, a.seq, { ok: false, skipped: true, reason: 'nodeCap: 20000 > 16000', kind: 'nodeCap' });
     expect(await readReclusterJob(db, a.job_id)).toMatchObject({ state: 'degraded', status: 'skipped', reason: 'nodeCap', skip_reason: 'nodeCap: 20000 > 16000' });
@@ -269,7 +269,7 @@ describe('90ba140a AC-B4 outcomes settle and are never silent', () => {
     expect(await readReclusterJob(db, b.job_id)).toMatchObject({ state: 'failed', reason: 'child_failed', error: 'timeout' });
   });
 
-  it('90ba140a AC-B4: the subset runner settles completed with a bounded result', async () => {
+  it('90ba140a/2f998081 AC-B4: the subset runner settles completed with a bounded result', async () => {
     const j = await enqueueReclusterJob(db, { scope: 'subset', subset: { filters: { topic: 't' }, persist: true } });
     const runIsolated = vi.fn().mockResolvedValue({
       ok: true,
@@ -286,7 +286,7 @@ describe('90ba140a AC-B4 outcomes settle and are never silent', () => {
     expect(q!.done_at).not.toBeNull();
   });
 
-  it('90ba140a AC-B4: subset degraded -> degraded/budget; child failure and thrown error -> failed; no job -> ran:false', async () => {
+  it('90ba140a/2f998081 AC-B4: subset degraded -> degraded/budget; child failure and thrown error -> failed; no job -> ran:false', async () => {
     expect(await runPendingSubsetReclusterJob(db, { runIsolated: vi.fn(), describeDegradation: () => '', owner: 'o', leaseMs: 1 })).toEqual({ ran: false });
 
     const j1 = await enqueueReclusterJob(db, { scope: 'subset', subset: { filters: { topic: 't' }, persist: true } });
@@ -306,7 +306,7 @@ describe('90ba140a AC-B4 outcomes settle and are never silent', () => {
     expect(await readReclusterJob(db, j3.job_id)).toMatchObject({ state: 'failed', error: 'boom' });
   });
 
-  it('90ba140a AC-B4: a refused fork (one-holder child still busy) hands the subset job back to pending instead of failing it', async () => {
+  it('90ba140a/2f998081 AC-B4: a refused fork (one-holder child still busy) hands the subset job back to pending instead of failing it', async () => {
     const j = await enqueueReclusterJob(db, { scope: 'subset', subset: { filters: { topic: 't' }, persist: true } });
     const out = await runPendingSubsetReclusterJob(db, {
       runIsolated: vi.fn().mockResolvedValue({ ok: false, code: 'holder_busy', error: 'previous enrich child still running (pid 1); not forking a second holder for this store' }),
@@ -321,7 +321,7 @@ describe('90ba140a AC-B4 outcomes settle and are never silent', () => {
     expect(again).toMatchObject({ ran: true, job_id: j.job_id, state: 'completed' });
   });
 
-  it('90ba140a AC-B2 AC-B3: while the isolated child runs the job is observably running and a second request joins it', async () => {
+  it('90ba140a/2f998081 AC-B2 AC-B3: while the isolated child runs the job is observably running and a second request joins it', async () => {
     const j = await enqueueReclusterJob(db, { scope: 'subset', subset: { filters: { topic: 't' }, persist: true } });
     let release!: (v: unknown) => void;
     const gate = new Promise((r) => (release = r));

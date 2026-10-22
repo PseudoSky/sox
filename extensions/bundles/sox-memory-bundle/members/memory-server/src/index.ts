@@ -199,6 +199,7 @@ import { endLivenessAfter, serverLivenessWatchdog, watchdogIntervalMs } from './
 // below, alongside the liveness watchdog.
 import { startDriverStallWatchdog } from './driver-stall-watchdog.js';
 import { computeShutdownSafetyNetMs } from './shutdown-margin.js';
+import { fireAndTrace } from './fire-and-trace.js';
 // ─── ADR-0003: content-addressed self-identity ───────────────────────────────
 //
 // The server's identity is `id` + the sha256 content address of its RUNNING
@@ -4397,7 +4398,7 @@ export async function pollReclusterRequestsOnce(): Promise<boolean> {
       if (await hasPendingReclusterRequest(adapter)) {
         // 90ba140a AC-C9: fire-and-forget, but never an unhandled rejection — a
         // tick that throws is traced and the next watcher poll retries.
-        runPeriodicEnrichPassGuarded().catch((err: unknown) => {
+        fireAndTrace(runPeriodicEnrichPassGuarded, (err: unknown) => {
           log.error('recluster.watch.tick_failed', {
             db_path: dbPath,
             error: err instanceof Error ? err.message : String(err),

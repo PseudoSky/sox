@@ -266,8 +266,8 @@ describe('90ba140a AC-C8 the job row and the latest pointer commit together', ()
   });
 });
 
-describe('90ba140a AC-B3 the claim refuses while another owner holds a live lease', () => {
-  it('90ba140a AC-B3: a pending row beside a live foreign lease (a pre-single-flight leftover) is not claimable', async () => {
+describe('90ba140a/2f998081 AC-B3 the claim refuses while another owner holds a live lease', () => {
+  it('90ba140a/2f998081 AC-B3: a pending row beside a live foreign lease (a pre-single-flight leftover) is not claimable', async () => {
     const a = await enqueueReclusterJob(db, {});
     await claimGlobalReclusterJobs(db, { maxSeq: a.seq, owner: 'a', leaseMs: 600_000 });
     const iso = new Date().toISOString();

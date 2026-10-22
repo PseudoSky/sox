@@ -29,6 +29,19 @@
  * store) is covered at the store-claim level in
  * recluster-job-background.90ba140a.spec.ts and the wiring spec, not here.
  *
+ * AC-B7 wording ("on a COPY of a store"): the copy test closes the seeded store cleanly,
+ * copies store.db plus its -wal/-shm sidecars to a second temp dir, and runs the whole
+ * job (enqueue through the tool, background child, completion) against the COPY; the
+ * original's community partition and job queue must be byte-for-byte the same rows
+ * afterwards. Shares the one scaffold/teardown; the copy dir is removed in afterAll.
+ * Red run (recorded 2026-10-21, worktree k-r1): fault seeded in this spec, the copy
+ * test's enqueue, status read and pass pointed at the ORIGINAL dbPath instead of copyPath.
+ * Command: npx nx test memory-server -- src/recluster-job-e2e.90ba140a.spec.ts
+ * Exit 1 (2 failed, 2 passed): `a recluster over a COPY of the store completes on the
+ * copy and leaves the original untouched` AssertionError: expected 'queued' to be
+ * 'completed'; the following test also failed because the original was polluted.
+ * Restored byte-identical (cmp) and re-run green: 4 passed, exit 0.
+ *
  * Item: 90ba140a / 2f998081 AC-B7 (also exercises AC-B1 prompt return, AC-B2
  * begin->complete states, AC-B3 single-flight on a real store; AC-C3
  * through-the-tool lens visibility and global-partition isolation).
@@ -124,10 +137,25 @@ beforeAll(async () => {
   adapter = await getDb(dbPath);
   await seed(adapter, N);
 }, T);
+let copyDir: string | undefined;
 afterAll(async () => {
   await closeCachedAdapter(dbPath);
+  if (copyDir) {
+    await closeCachedAdapter(path.join(copyDir, 'store.db'));
+    fs.rmSync(copyDir, { recursive: true, force: true });
+  }
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+/** The original's partition and queue as plain rows, for before/after equality. */
+async function snapshot(a: StoreAdapter): Promise<unknown> {
+  const communities = await a.executeAll(
+    `SELECT uid, t_invalid, json_extract(meta, '$.member_count') AS member_count
+       FROM node WHERE kind = 'community' ORDER BY uid`);
+  const members = await a.executeGet<{ n: number }>(`SELECT COUNT(*) AS n FROM edge WHERE rel = 'MEMBER_OF'`);
+  const queue = await a.executeAll(`SELECT seq, op, payload FROM organizer_queue ORDER BY seq`);
+  return { communities: communities.rows, member_of: members?.n, queue: queue.rows };
+}
 
 async function watchStates(jobId: string, stop: { v: boolean }): Promise<Array<{ state: string; at_ms: number }>> {
   const seen: Array<{ state: string; at_ms: number }> = [];
@@ -145,8 +173,8 @@ async function watchStates(jobId: string, stop: { v: boolean }): Promise<Array<{
   return seen;
 }
 
-describe('90ba140a AC-B7 a recluster begins and completes on a synthetic store', () => {
-  it(`90ba140a AC-B7: whole-store full pass over ${N} synthetic episodes runs in the isolated child: queued -> running -> completed`, async () => {
+describe('90ba140a/2f998081 AC-B7 a recluster begins and completes on a synthetic store', () => {
+  it(`90ba140a/2f998081 AC-B7: whole-store full pass over ${N} synthetic episodes runs in the isolated child: queued -> running -> completed`, async () => {
     const reqStart = performance.now();
     const req = parse(await handleToolCall('memory_curate', { db_path: dbPath, op: 'recluster' }));
     const requestMs = Math.round(performance.now() - reqStart);
@@ -181,7 +209,7 @@ describe('90ba140a AC-B7 a recluster begins and completes on a synthetic store',
     expect(states[states.length - 1]).toBe('completed');
   }, T);
 
-  it('90ba140a AC-B7: a FILTERED recluster runs in the isolated child and completes with a persisted lens', async () => {
+  it('90ba140a/2f998081 AC-B7: a FILTERED recluster runs in the isolated child and completes with a persisted lens', async () => {
     const globalBefore = parse(await handleToolCall('memory_stats', { db_path: dbPath }))['cluster_count'] as number;
     const reqStart = performance.now();
     const req = parse(await handleToolCall('memory_curate', {
@@ -225,7 +253,35 @@ describe('90ba140a AC-B7 a recluster begins and completes on a synthetic store',
     expect(parse(await handleToolCall('memory_stats', { db_path: dbPath }))['cluster_count']).toBe(globalBefore);
   }, T);
 
-  it('90ba140a AC-B3 AC-B7: once settled, a new request mints a fresh job (not joined to the finished one)', async () => {
+  it('90ba140a/2f998081 AC-B7: a recluster over a COPY of the store completes on the copy and leaves the original untouched', async () => {
+    // Close the seeded store cleanly (checkpoints/releases the lease), snapshot it, then copy
+    // store.db and every sidecar (-wal, -shm, ...) to a second temp dir.
+    const before = await snapshot(adapter);
+    await closeCachedAdapter(dbPath);
+    copyDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bl90ba140a-e2e-copy-'));
+    for (const f of fs.readdirSync(dir)) {
+      if (f === 'store.db' || f.startsWith('store.db-')) fs.copyFileSync(path.join(dir, f), path.join(copyDir, f));
+    }
+    const copyPath = path.join(copyDir, 'store.db');
+    expect(copyPath).not.toBe(dbPath);
+
+    const copyAdapter = await getDb(copyPath);
+    const req = parse(await handleToolCall('memory_curate', { db_path: copyPath, op: 'recluster' }));
+    expect(req).toMatchObject({ state: 'queued', joined: false });
+    const jobId = req['job_id'] as string;
+    await runEnrichPassOnDb(copyAdapter, copyPath, { acquireHealSlot: false });
+    const st = parse(await handleToolCall('memory_curate', { db_path: copyPath, op: 'recluster_status', job_id: jobId }));
+    expect(st['state']).toBe('completed');
+    expect((st['partition'] as { live_episodes: number }).live_episodes).toBe(N);
+
+    // The original is byte-for-byte the same rows and never saw the copy's job.
+    adapter = await getDb(dbPath);
+    expect(await snapshot(adapter)).toEqual(before);
+    const seen = await adapter.executeAll(`SELECT seq FROM organizer_queue WHERE payload LIKE ?`, [`%${jobId}%`]);
+    expect(seen.rows).toEqual([]);
+  }, T);
+
+  it('90ba140a/2f998081 AC-B3 AC-B7: once settled, a new request mints a fresh job (not joined to the finished one)', async () => {
     const again = parse(await handleToolCall('memory_curate', { db_path: dbPath, op: 'recluster' }));
     expect(again).toMatchObject({ joined: false, state: 'queued' });
     const joined = parse(await handleToolCall('memory_curate', { db_path: dbPath, op: 'recluster' }));
