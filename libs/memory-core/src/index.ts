@@ -349,14 +349,15 @@ export {
   calibrateThreshold, clusterStats, clusterStore, clusterSubset, dropSubsetLens,
   listSubsetLenses, materializeClusters, resolveDefaultThreshold,
   CLUSTER_THRESHOLD_CEILING, CLUSTER_THRESHOLD_FLOOR, CLUSTER_TARGET_MEAN_DEGREE,
-  CLUSTER_ELIGIBLE_SQL, CLUSTER_MIN_CONTENT_LENGTH, DEFAULT_CLUSTER_NODE_CAP
+  CLUSTER_ELIGIBLE_SQL, CLUSTER_MIN_CONTENT_LENGTH, DEFAULT_CLUSTER_NODE_CAP,
+  CLUSTER_LAST_FULL_PASS_KEY, readClusterPassLedger
 } from './cluster.js';
 export type {
   ClusterResult, ClusterStats, ClusterStoreOptions,
   ClusterStoreResult, ClusterSubsetOptions,
   ClusterSubsetResult, DropSubsetLensResult, MaterializeOptions,
   SubsetLensDescriptor, ThresholdCalibration, ThresholdCalibrationContext,
-  ClusterAdmissionStats, ClusterDegradation
+  ClusterAdmissionStats, ClusterDegradation, ClusterPassLedger, ClusterPassOutcome
 } from './cluster.js';
 
 // ── Cluster pipeline metrics (BL-496: time-to-community) ──────────────────────

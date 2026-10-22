@@ -258,6 +258,12 @@ export interface ClusterStoreResult {
   /** The τ the partition was actually produced at (post-calibration, post-guard). */
   effective_threshold?: number;
   /**
+   * K2 (64250247): largest cluster / candidates-with-vectors of the FINAL
+   * all-pairs run. Present on a full pass that ran the all-pairs step; it is the
+   * `largest_ratio` persisted in the {@link ClusterPassLedger}.
+   */
+  largest_cluster_ratio?: number;
+  /**
    * BL-496: the admission decisions this incremental pass made, which the
    * pre-fix code computed and then threw away at the `bestSim < threshold`
    * `continue` (previously cluster.ts:596). Without this, a caller could not
@@ -1212,6 +1218,182 @@ async function writeIncrementalWatermark(
 }
 
 /**
+ * K2 (64250247): the full-pass ledger.
+ *
+ * `sox_store_meta` key `cluster.last_full_pass` records what the last FULL pass
+ * did, so the next process (and the incremental path) can read it without
+ * having been the process that ran it. Production clustering runs in a forked
+ * child (BL-348); an in-memory record would die with it.
+ *
+ * Field semantics, split so a bad pass can never erase a good result:
+ *  - `at`, `duration_ms`, `outcome`, `detail`: the LATEST full-pass attempt.
+ *  - `tau`, `n`, `calibration_reason`, `largest_ratio`, `last_good_at`: the last
+ *    pass whose `outcome` was `'ok'`. A `degraded` or `failed` attempt leaves
+ *    them untouched (AC-L.4); they are `null` until a first good pass lands.
+ *
+ * `incrementalJoin` admits at `max(tau, CLUSTER_THRESHOLD_FLOOR)` (owner ruling:
+ * calibration also applies on the incremental path, never below the floor).
+ * Typed config only (ADR-0013): there is no env switch for any of this.
+ */
+export const CLUSTER_LAST_FULL_PASS_KEY = 'cluster.last_full_pass';
+
+export type ClusterPassOutcome = 'ok' | 'degraded' | 'failed';
+
+export interface ClusterPassLedger {
+  /** ISO time of the latest full-pass attempt. */
+  at: string;
+  /** Wall-clock duration of the latest attempt, ms. */
+  duration_ms: number;
+  /** How the latest attempt ended. */
+  outcome: ClusterPassOutcome;
+  /** Degradation reason or error message of the latest attempt, when not `'ok'`. */
+  detail: string | null;
+  /** Candidates (episodes) of the last good pass. */
+  n: number | null;
+  /** The τ the last good partition was produced at (post-calibration, post-guard). */
+  tau: number | null;
+  /** Why that τ: calibration reason, `'explicit'` (caller override), or `'guard-retry'`. */
+  calibration_reason: string | null;
+  /** Largest-cluster ratio of the last good pass. */
+  largest_ratio: number | null;
+  /** ISO time of the last good pass. */
+  last_good_at: string | null;
+}
+
+interface ClusterPassAttempt {
+  outcome: ClusterPassOutcome;
+  at: string;
+  durationMs: number;
+  detail?: string | undefined;
+  /** Required for `'ok'`; ignored otherwise. */
+  good?: { n: number; tau: number; calibrationReason: string; largestRatio: number };
+}
+
+/** Read the ledger, or `null` when absent or unreadable (unreadable is traced, never silent). */
+export async function readClusterPassLedger(
+  adapter: Pick<StoreAdapter, 'executeGet'>,
+): Promise<ClusterPassLedger | null> {
+  const row = await adapter.executeGet<{ value: string }>(
+    `SELECT value FROM sox_store_meta WHERE key = ?`,
+    [CLUSTER_LAST_FULL_PASS_KEY],
+  );
+  if (!row) return null;
+  let parsed: Partial<ClusterPassLedger>;
+  try {
+    parsed = JSON.parse(row.value) as Partial<ClusterPassLedger>;
+  } catch (err) {
+    log.warn('cluster.ledger.unreadable', {
+      key: CLUSTER_LAST_FULL_PASS_KEY,
+      error: err instanceof Error ? err.message : String(err),
+    });
+    return null;
+  }
+  if (
+    typeof parsed.at !== 'string' ||
+    typeof parsed.duration_ms !== 'number' ||
+    (parsed.outcome !== 'ok' && parsed.outcome !== 'degraded' && parsed.outcome !== 'failed')
+  ) {
+    log.warn('cluster.ledger.malformed', { key: CLUSTER_LAST_FULL_PASS_KEY });
+    return null;
+  }
+  const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+  const str = (v: unknown): string | null => (typeof v === 'string' ? v : null);
+  return {
+    at: parsed.at,
+    duration_ms: parsed.duration_ms,
+    outcome: parsed.outcome,
+    detail: str(parsed.detail),
+    n: num(parsed.n),
+    tau: num(parsed.tau),
+    calibration_reason: str(parsed.calibration_reason),
+    largest_ratio: num(parsed.largest_ratio),
+    last_good_at: str(parsed.last_good_at),
+  };
+}
+
+/**
+ * Record one full-pass attempt. Read-merge-write in ONE transaction so a good
+ * pass replaces the good fields and a bad pass cannot touch them.
+ */
+async function recordClusterPassLedger(adapter: StoreAdapter, attempt: ClusterPassAttempt): Promise<void> {
+  await adapter.transaction(async (tx) => {
+    const prior = await readClusterPassLedger(tx);
+    const base: ClusterPassLedger = prior ?? {
+      at: attempt.at,
+      duration_ms: attempt.durationMs,
+      outcome: attempt.outcome,
+      detail: null,
+      n: null,
+      tau: null,
+      calibration_reason: null,
+      largest_ratio: null,
+      last_good_at: null,
+    };
+    const next: ClusterPassLedger = {
+      ...base,
+      at: attempt.at,
+      duration_ms: attempt.durationMs,
+      outcome: attempt.outcome,
+      detail: attempt.outcome === 'ok' ? null : (attempt.detail ?? null),
+      ...(attempt.outcome === 'ok' && attempt.good
+        ? {
+            n: attempt.good.n,
+            tau: attempt.good.tau,
+            calibration_reason: attempt.good.calibrationReason,
+            largest_ratio: attempt.good.largestRatio,
+            last_good_at: attempt.at,
+          }
+        : {}),
+    };
+    await tx.executeRun(
+      `INSERT INTO sox_store_meta (key, value) VALUES (?, ?)
+       ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+      [CLUSTER_LAST_FULL_PASS_KEY, JSON.stringify(next)],
+    );
+  });
+}
+
+/**
+ * Ledger write that never takes the pass down with it. The partition (or the
+ * original failure) is the pass's real outcome; a ledger that could not be
+ * written leaves the incremental path on the previous ledger tau or the floor,
+ * which is safe. It is traced, not swallowed.
+ */
+async function recordClusterPassLedgerSafe(adapter: StoreAdapter, attempt: ClusterPassAttempt): Promise<void> {
+  try {
+    await recordClusterPassLedger(adapter, attempt);
+  } catch (err) {
+    log.error('cluster.ledger.write_failed', {
+      key: CLUSTER_LAST_FULL_PASS_KEY,
+      outcome: attempt.outcome,
+      error: err instanceof Error ? err.message : String(err),
+    });
+  }
+}
+
+/**
+ * The τ the incremental path admits at: the ledger's last good tau, clamped to
+ * the floor from below; with no good pass on record, the un-calibrated default.
+ */
+async function resolveLedgerThreshold(adapter: StoreAdapter): Promise<number> {
+  let ledger: ClusterPassLedger | null;
+  try {
+    ledger = await readClusterPassLedger(adapter);
+  } catch (err) {
+    // A store without `sox_store_meta` (a hand-built schema) has no ledger by
+    // definition; an unreadable ledger must not stop incremental clustering.
+    // Both fall back to the un-calibrated default, and the cause is traced.
+    log.warn('cluster.ledger.read_failed', {
+      key: CLUSTER_LAST_FULL_PASS_KEY,
+      error: err instanceof Error ? err.message : String(err),
+    });
+    return resolveDefaultThreshold();
+  }
+  if (ledger?.tau == null) return resolveDefaultThreshold();
+  return Math.max(ledger.tau, CLUSTER_THRESHOLD_FLOOR);
+}
+
+/**
  * Pure clustering core shared by `clusterStore` (global) and `clusterSubset`
  * (filtered): fetch vectors for the given episodes, run the degenerate-guarded
  * connected-components pass, and return cluster descriptors. NO DB writes —
@@ -1238,10 +1420,17 @@ async function computeClusters(
     // local-neighborhood join against existing communities (createGraphBackend
     // has already run in the caller — clusterStore/clusterSubset — before
     // selectEpisodes, so `node`/`edge` are guaranteed to exist here).
+    // K2 (64250247): the incremental path admits at the LEDGER tau — the τ the
+    // last good full pass actually partitioned at — never below the floor. An
+    // explicit `opts.threshold` stays an absolute override. Subset lenses
+    // (salt !== '') keep the un-calibrated default: the ledger describes the
+    // GLOBAL partition only.
+    const incrementalThreshold =
+      opts.threshold ?? (salt === '' ? await resolveLedgerThreshold(adapter) : threshold);
     const { joined, candidate_count, admission } = await incrementalJoin(
       adapter,
       episodes,
-      threshold,
+      incrementalThreshold,
       salt,
       opts.storeKey ?? DEFAULT_STORE_KEY,
     );
@@ -1317,6 +1506,7 @@ async function computeClusters(
   let currentThreshold = passThreshold;
   let attempts = 0;
   let clusters: ClusterResult[] = [];
+  let finalRatio = 0;
 
   while (attempts < 4) {
     // Deadline: checked BEFORE every (re)run of the all-pairs pass (see
@@ -1355,6 +1545,7 @@ async function computeClusters(
     lastPassMs = now() - passStartedAt;
     const maxClusterSize = Math.max(...Array.from(groups.values()).map((g) => g.length), 0);
     const ratio = maxClusterSize / candidateRowids.length;
+    finalRatio = ratio;
 
     if (ratio <= 0.5 || attempts === 3) {
       clusters = buildClusterResults(groups, rowidToVec, rowidToEp, salt);
@@ -1373,6 +1564,7 @@ async function computeClusters(
     ...(calibration ? { calibration } : {}),
     guard_retries: attempts,
     effective_threshold: currentThreshold,
+    largest_cluster_ratio: finalRatio,
   };
 }
 
@@ -1421,20 +1613,69 @@ export async function clusterStore(
       episodes = await selectEpisodes(adapter);
     },
     async () => {
-      const result = await computeClusters(adapter, episodes, {
-        threshold: opts.threshold,
-        nodeCap: opts.nodeCap,
-        incrementalOnly: opts.incrementalOnly,
-        pass: decision,
-        budgetMs: opts.budgetMs,
-        now: opts.now,
-        storeKey,
-      });
-
-      if (result.clusters.length > 0) {
-        await adapter.transaction(async () => {
-          await materializeClusters(adapter, result.clusters, { scope: 'global', storeKey });
+      const passStartedAt = new Date().toISOString();
+      const passStartedMs = performance.now();
+      let result: ClusterStoreResult;
+      try {
+        result = await computeClusters(adapter, episodes, {
+          threshold: opts.threshold,
+          nodeCap: opts.nodeCap,
+          incrementalOnly: opts.incrementalOnly,
+          pass: decision,
+          budgetMs: opts.budgetMs,
+          now: opts.now,
+          storeKey,
         });
+
+        if (result.clusters.length > 0) {
+          await adapter.transaction(async () => {
+            await materializeClusters(adapter, result.clusters, { scope: 'global', storeKey });
+          });
+        }
+      } catch (err) {
+        // K2 (AC-L.4): a failed FULL pass is recorded and leaves the last good
+        // tau alone. An incremental tick that throws is not a full pass.
+        if (decision.mode === 'full') {
+          await recordClusterPassLedgerSafe(adapter, {
+            outcome: 'failed',
+            at: passStartedAt,
+            durationMs: performance.now() - passStartedMs,
+            detail: err instanceof Error ? err.message : String(err),
+          });
+        }
+        throw err;
+      }
+
+      // K2: ledger the pass. A requested full pass that was refused (nodeCap) or
+      // aborted (budget) is `degraded`; a completed one that computed a τ is
+      // `ok`. A pass with fewer than two vectored candidates computed nothing
+      // and records nothing.
+      const requestedFull = decision.mode === 'full' || decision.degraded !== undefined;
+      if (requestedFull) {
+        const durationMs = performance.now() - passStartedMs;
+        if (result.degraded) {
+          await recordClusterPassLedgerSafe(adapter, {
+            outcome: 'degraded',
+            at: passStartedAt,
+            durationMs,
+            detail: result.degraded.reason,
+          });
+        } else if (result.full_pass && result.effective_threshold !== undefined) {
+          await recordClusterPassLedgerSafe(adapter, {
+            outcome: 'ok',
+            at: passStartedAt,
+            durationMs,
+            good: {
+              n: episodes.length,
+              tau: result.effective_threshold,
+              calibrationReason:
+                (result.guard_retries ?? 0) > 0
+                  ? 'guard-retry'
+                  : (result.calibration?.reason ?? 'explicit'),
+              largestRatio: result.largest_cluster_ratio ?? 0,
+            },
+          });
+        }
       }
 
       // A budget-aborted pass computed and wrote nothing: it is not a completed
