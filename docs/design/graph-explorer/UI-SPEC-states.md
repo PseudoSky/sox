@@ -16,8 +16,11 @@ export interface GraphStoreState {
   activeSourceId: SourceId | null;
   seqCounter: number;                         // monotonically increasing request seq (client-assigned)
   // ---- merged graph (the only copy of window data) ----
-  nodes: Record<NodeId, StoredNode>;          // StoredNode = WireNode & { seq: number; owners: RootKey[]; lastTouched: number }
-  edges: Record<EdgeId, StoredEdge>;          // WireEdge & { seq: number; owners: RootKey[] }
+  nodes: Record<NodeId, StoredNode>;          // StoredNode = WireNode (incl. communityId, validTo) & { seq: number; owners: RootKey[]; lastTouched: number }
+  edges: Record<EdgeId, StoredEdge>;          // WireEdge (incl. props, createdAt) & { seq: number; owners: RootKey[]; hidden?: boolean }
+  /** externalEdges from getCommunityMembers, kept per expanded community; attached to `edges` only while their target meta-node is visible. */
+  externalEdges: Record<NodeId, Array<WireEdge & { seq: number }>>;
+  edgesBetweenTruncated: boolean;              // any getEdgesBetween response had truncated=true
   stubs: Record<string /* anchor|direction */, FrontierStub & { seq: number; root: RootKey }>;
   roots: Record<RootKey, RootRecord>;         // what was asked, to allow refetch + reconcile
   expansions: Record<NodeId /* community */, { memberIds: NodeId[]; next?: Cursor; hidMeta: NodeId; seq: number }>;
@@ -30,8 +33,12 @@ export interface GraphStoreState {
   // ---- view ----
   view: 'graph' | 'table'; inspectorOpen: boolean; railOpen: boolean;
   camera: CameraState; lod: LodLevel;
-  // ---- live ----
-  live: { state: LiveState; staleSince?: number; staleRoots: number; lastWatermark: string | null; retryAttempt: number };
+  // ---- live / status slices (defined by G-6, written by G-10 and store actions, rendered by G-9 in src/panels/status) ----
+  connection: { state: LiveState; stale: boolean; staleSince?: number; staleRoots: number; lastWatermark: string | null;
+                retryAttempt: number; retryInMs?: number; refreshing: boolean; reconnectRequested: number /* counter G-10 observes */ };
+  banners: Banner[];                                  // composed by store actions (truncated/clamped/evicted/stale-roots/offline/...)
+  announcements: Array<{ id: string; text: string; politeness: 'polite' | 'assertive'; at: number }>;
+  layoutEngine: LayoutEngine;                         // injected: NoopLayoutEngine default, G-8 worker impl, spy in tests
   // ---- errors surfaced to banners ----
   errors: Record<string /* scope */, UiError>;       // 'sources'|'overview'|'root:<key>'|'socket'
 }
@@ -44,8 +51,8 @@ export interface RootRecord {
 
 Actions (all pure reducers except `*Async`, which call the client): `setSource`, `mergeWindow(win, root, seq)`,
 `reconcileRoot(key, win, seq)`, `expandCommunity(id)`, `collapseCommunity(id)`, `expandNeighbourhood(id, opts)`,
-`pageStub(stub)`, `select`, `hover`, `focus`, `pin`, `toggleKind`, `toggleRel`, `resetFilters`,
-`setCamera`, `setView`, `setLive`, `evictLru`.
+`pageStub(stub)`, `revealEdgesBetween`, `select`, `selectEdge`, `hover`, `focus`, `pin`, `toggleKind`, `toggleRel`, `resetFilters`,
+`setCamera`, `setView`, `setConnection`, `pushBanner`, `dismissBanner`, `announce`, `evictLru`.
 
 ### Selectors (memoised, `src/state/selectors.ts`)
 
@@ -58,7 +65,8 @@ Actions (all pure reducers except `*Async`, which call the client): `setSource`,
 | `selectExpandedCommunities` | `NodeId[]` | for URL + CommunityOverview |
 | `selectCanExpand(id)` | `{can: boolean; reason?: 'cap'\|'unsupported'\|'leaf'}` | leaf = `degree === 0` or no stub and degree <= shown neighbours |
 | `selectLod` | `LodLevel` | `lodFor(camera.ratio, visibleCount)` |
-| `selectHulls` | `RenderHull[]` | one per expanded community with >= 3 members |
+| `selectHulls` | `RenderHull[]` | grouped by `WireNode.communityId` over **all** visible nodes (not only those loaded via `getCommunityMembers`); >= 3 visible members => hull; nodes without `communityId` get none |
+| `selectExpiredIds` | `Set<NodeId>` | nodes whose `validTo` is in the past (temporal sources); drawn dimmed with a hollow centre (`RenderNode.expired`) |
 | `selectTruncationNotice` | `{truncated, clamped?, hiddenAnchors}` | |
 
 ### mergeWindow semantics (G-6, AC-UI38)
@@ -71,8 +79,17 @@ Actions (all pure reducers except `*Async`, which call the client): `setSource`,
   with the same `nodeId=anchor` and params.
 * `expandCommunity(id)`: fetch `getCommunityMembers` (limit 200, paged by `next`); on first page mark the meta-node
   hidden (kept in store as `hidMeta`), insert members, drop aggregated edges incident to the meta-node (they are
-  retained in `edges` under `hidden` and restored on collapse). Collapse removes members that have no other
-  owner/expansion and are not selected/pinned, and restores the meta-node at its saved position.
+  retained in `edges` with `hidden:true` and restored on collapse). The response's `externalEdges` (aggregated
+  edges from a member to a community meta-node not in `nodes`) are stored under `externalEdges[id]` and
+  **attached to `edges` iff the target meta-node is currently visible**; they are detached when that target is
+  expanded, re-attached when it collapses again, and removed with the community's own collapse. This keeps edges
+  between members and still-collapsed communities while `edges` stays strictly induced. Collapse removes members
+  that have no other owner/expansion and are not selected/pinned, and restores the meta-node at its saved position.
+* `revealEdgesBetween` (after every merge that adds nodes): `fromIds` = ids new in this merge, `toIds` = ids already
+  visible and not in the same response; chunk each side to <= `MAX_IDS_PER_EDGE_QUERY` (200), call
+  `getEdgesBetween` (max 3 in flight, honouring active `rels`), merge returned edges idempotently by edge id with
+  the request's `seq`; `EdgeSet.truncated` sets `edgesBetweenTruncated` and a banner note ("Some edges between
+  loaded nodes are not shown"). Skipped when either side is empty.
 * Visible-cap guard (limits in UI-SPEC §7): before an expansion would exceed `VISIBLE_SOFT_CAP`, the least
   recently touched expansion is auto-collapsed (`evictLru`) and announced with an Undo; above `VISIBLE_HARD_CAP`
   the expansion is refused with a banner.
@@ -92,7 +109,7 @@ triggers a re-render of `GraphCanvas` for camera or hover changes: `GraphCanvas`
 * Switching source: abort every in-flight request (shared `AbortController` per source epoch), clear graph
   state, reset filters, fetch `getSchema` + first `getOverview` page in parallel; results tagged with the old
   epoch are discarded (AC-UI43).
-* First paint: `getOverview(limit=200)`; if `capabilities.communities` is false the same call returns the top
+* First paint: `getOverview(limit=200)` (`kinds` only when a kind is hidden and the source has no communities); if `capabilities.communities` is false the same call returns the top
   nodes by importance with `truncated:true` and the UI labels the view "Top nodes" instead of "Communities".
 * Search pick: `getNeighbourhood(nodeId, depth=1, direction='both', maxNodes=DEFAULT_MAX_NODES)`; if the hit is
   a meta-node use `getCommunityMembers`.
@@ -128,24 +145,26 @@ Legend: L loading, E empty, X error, T truncated/windowed, D disconnected/live.
 | SourcePicker | skeleton button, `aria-busy` | "No graph sources configured" + docs link | inline error row with `code`, `message`, Retry (retryable only) | n/a | per-source badge: `ready` (green dot + text), `idle` (hollow dot + "idle - opens on use"), `unavailable` (warning icon + `code`) |
 | GraphCanvas | centered spinner + "Loading overview"; canvas not mounted until first window | "This source has no nodes" (nodeCount 0) or "Everything is filtered out - Reset filters" | full-area error card for overview failure: structured details (below) + Retry; renderer failure: message + "Switch to table view" | banner "Showing N of M nodes" + per-anchor "+N more" stubs; clamp banner "Requested X, limited to Y" | stale ribbon on canvas edge, graph stays interactive |
 | SearchBox | spinner in input after debounce | "No matches for 'q'" (live region) | inline error under input with code + Retry | "Showing first 20 - refine your search" when `next` present | disabled with tooltip when offline and request fails |
-| NodeInspector | skeleton from `preview` (label/kind shown immediately) | "Select a node" placeholder | error card with code/message/Retry; `E_NOT_FOUND` -> "This node no longer exists" and clears selection | `contentTruncated` -> "Content truncated at 64 KiB" | read-only snapshot with "may be out of date" tag |
+| NodeInspector | skeleton from `preview` (label/kind immediately; community line from `communityId`) | "Select a node" placeholder | error card with code/message/Retry; `E_NOT_FOUND` -> "This node no longer exists" and clears selection | `contentTruncated` -> "Content truncated at 64 KiB" | read-only snapshot with "may be out of date" tag |
 | NeighborhoodExpander | button spinner, `aria-busy` | disabled "No more neighbours" when leaf | inline error with code; `E_SOURCE_TIMEOUT` offers "Retry with fewer nodes" (maxNodes halved, min 50) | shows `hiddenCount` per stub and per-rel counts | disabled while offline |
 | FilterPanel | skeleton rows | "No kinds reported" | error row + Retry (schema) | n/a | n/a |
 | CommunityOverview | skeleton rows | hidden if unsupported; "No communities" | error row | "Load more (N of total)" | n/a |
 | Legend | skeleton | hidden | falls back to client-derived palette from kinds present | n/a | n/a |
-| LiveStatus | "Connecting..." | n/a | "Unauthorized - enter token" / "Live updates unavailable" | n/a | "Reconnecting in 4 s (attempt 3)" with "Retry now"; "Manual refresh only" when watermark null |
+| LiveStatus (view of `connection`) | "Connecting..." | n/a | "Unauthorized - enter token" / "Live updates unavailable" | n/a | "Reconnecting in 4 s (attempt 3)" with "Retry now"; "Manual refresh only" when watermark null |
 | NodeTableView | skeleton rows | "No nodes in view" | error row | footer "Showing loaded N nodes. Browse all of kind X" | n/a |
 
 ### Structured error presentation
 
-Every `UiError` renders through one `<ErrorDetails error retry>` component: headline by code, then
-`code` (monospace), `message`, `sourceId`, canonical `status`, and `retryable`. Behaviour by code:
+Every `UiError` renders through one `<ErrorDetails error retry>` component (G-9, `src/panels/status/`): headline by
+code, then `code` (monospace, = `details.domainCode`), `message`, `sourceId`, `hint` (when the server sent one),
+canonical `status`, and `retryable`. The client builds `UiError` from `ApiErrorBody { code, message, details }`
+(components spec §2); there is no message-prefix parsing. Behaviour by code:
 
 | Code | Headline | Action |
 |---|---|---|
 | `E_BAD_REQUEST` | "The request was rejected" | none (bug) - "Copy details" |
 | `E_NOT_FOUND` | "Not found" | source: refresh sources; node: drop from selection/URL |
-| `E_UNAUTHORIZED` | "Access token required" | opens `TokenGate` dialog; token kept in `sessionStorage`, sent as Bearer by the client middleware and as WS subprotocol |
+| `E_UNAUTHORIZED` | "Access token required" | opens `TokenGate` (G-6); token kept in `sessionStorage`, sent as `Authorization: Bearer` and as the `bearer.<token>` WS subprotocol; a rejected token (HTTP 401 / WS close 4401) clears it and re-opens the dialog with "Token rejected" |
 | `E_FORBIDDEN_HOST` | "This host name is not allowed" | none; page-level blocking error (misconfiguration) |
 | `E_METHOD_NOT_ALLOWED` | "Unexpected method" | none (bug) |
 | `E_SOURCE_UNAVAILABLE` | "Source cannot be opened right now" | auto-retry w/ backoff then manual Retry |
@@ -197,18 +216,29 @@ jitter; user-initiated Retry resets the count.
 Search focus rule: `/` focuses the input and selects its text; `Esc` in the input clears it, a second `Esc`
 returns focus to the canvas (or table).
 
-## 6. Live updates (G-10)
+## 6. Live updates (G-10: `src/live/**`, no components)
 
-* `src/live/socket.ts`: opens `WS /api/v1/events` (token via `Sec-WebSocket-Protocol`), sends
-  `subscribe{sourceId}` for the active source after `hello`, `unsubscribe` on switch, `ping` every 25 s.
-* Reconnect: delays 1 s, 2 s, 4 s ... capped 30 s with jitter; on reopen resubscribe, then refetch roots.
+G-10 is a socket client plus reconcile logic that **writes** the store slices `connection`, `banners` and
+`announcements`; every status component (G-9, `src/panels/status/**`) renders those slices and never touches the
+socket, so G-9 is tested with a fake store and G-10 with a fake socket.
+
+* `src/live/socket.ts`: opens `WS /api/v1/events`. When a token is set it offers subprotocols
+  `["graph-explorer.v1", "bearer.<token>"]`; the token is never put in the URL (there is no `?token=`). After
+  `hello` it sends `subscribe{sourceId}` for the active source, `unsubscribe` on switch, `ping` every 25 s.
+  Close code **4401** sets `connection.state = 'unauthorized'` and the store re-opens `TokenGate`; no reconnect
+  loop until a new token is entered.
+* Reconnect: delays 1 s, 2 s, 4 s ... capped 30 s with jitter; sets `connection.stale = true` (G-9 renders the
+  banner); on reopen resubscribe, then refetch roots. Incrementing `connection.reconnectRequested` (the "Retry now"
+  action) triggers an immediate attempt.
 * `source-changed{watermark}`: if equal to `windowMeta.watermark` ignore; else schedule a refetch of roots in
   priority order (overview, selected node's root, then up to 10 most recently used) with concurrency 2,
-  debounced 500 ms; roots beyond the limit increment `staleRoots`. Refetch uses `reconcileRoot` and
-  `LayoutEngine.place` only (never `layoutAll`) when new nodes < 10% of loaded; otherwise new nodes are still
-  placed incrementally and a "Re-layout" button is offered.
-* `source-health`: updates SourcePicker badges; `unavailable` for the active source shows the error card but
-  keeps the last graph visible and dimmed.
-* A polite `LiveAnnouncer` message ("Graph updated: 3 nodes added, 1 removed") at most once per 5 s.
-* Sources with `watermark === null`: LiveStatus reads "Manual refresh only" with a Refresh button
-  (refetches roots the same way).
+  debounced 500 ms; roots beyond the limit increment `connection.staleRoots`. Refetch uses `reconcileRoot` and
+  `store.layoutEngine.place` only (never `layoutAll`) when new nodes < 10% of loaded (AC-UI31; a spy implementing
+  G-6's `LayoutEngine` is injected through the store); otherwise new nodes are still placed incrementally and a
+  "Re-layout" action is offered. New nodes also trigger `revealEdgesBetween` (section 1).
+* `source-health`: updates SourcePicker data; `unavailable` for the active source writes an error banner but keeps
+  the last graph visible and dimmed.
+* Announcements: reconcile pushes "Graph updated: 3 nodes added, 1 removed" (`politeness: 'polite'`) at most once
+  per 5 s (throttled in the store action); `LiveAnnouncer` (G-9) only renders.
+* Sources with `watermark === null`: LiveStatus reads "Manual refresh only" with a Refresh button (refetches roots
+  the same way).

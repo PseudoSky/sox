@@ -2,13 +2,15 @@
 
 Part of [`UI-SPEC.md`](./UI-SPEC.md). Wire types are imported from `@adhd/sox-graph-source/wire` (type-only) —
 never redefined here. Directory ownership follows ITEMS.md write scopes:
-`src/api/**`, `src/state/**`, `src/app/**` = G-6; `src/canvas/**` = G-8; `src/panels/**` = G-9; `src/live/**` = G-10.
+`src/api/**`, `src/state/**` (incl. `layout-engine.ts`), `src/app/**` (incl. `TokenGate`, theme) = G-6; `src/canvas/**`
+(incl. `src/canvas/layout/**`, the `LayoutEngine` implementation) = G-8; `src/panels/**` (incl. every status component
+under `src/panels/status/**`) = G-9; `src/live/**` (no components) = G-10.
 
 ```ts
 import type {
   SourceInfo, GraphSchema, GraphWindow, NodeDetail, NodePage, SearchPage, SearchHit, WireNode, WireEdge,
   FrontierStub, KindInfo, RelInfo, StyleHint, NodeId, EdgeId, SourceId, Cursor, ErrorCode, SourceHealth,
-  ServerEvent, ClientControl, PropValue,
+  ServerEvent, ClientControl, PropValue, EdgeSet, ApiErrorBody, DomainErrorDetails,
 } from '@adhd/sox-graph-source/wire';
 ```
 
@@ -17,14 +19,14 @@ import type {
 ```
 <GraphExplorerApp>                         src/app      (G-6)
  ├─ <UrlStateBridge/>                      src/app      (G-6)  URL <-> store, no DOM
- ├─ <QueryClientProvider>/<ThemeProvider>/<TokenGate>
+ ├─ <QueryClientProvider>/<ThemeProvider>/<TokenGate/>   (TokenGate, theme: src/app, G-6)
  ├─ <AppHeader>
  │   ├─ <SourcePicker/>                    src/panels   (G-9)
  │   ├─ <SearchBox/>                       src/panels   (G-9)
  │   ├─ <ViewToggle/>  (graph | table)     src/panels   (G-9)
  │   ├─ <ThemeToggle/>                     src/panels   (G-9)
- │   └─ <LiveStatus/>                      src/live     (G-10)
- ├─ <BannerStack/>  (connection, truncation, clamp, stale) src/live + src/panels
+ │   └─ <LiveStatus/>                      src/panels/status (G-9; renders store `connection`, written by G-10)
+ ├─ <BannerStack/>  (offline, truncation, clamp, stale)   src/panels/status (G-9)
  ├─ <LeftRail>
  │   ├─ <FilterPanel/>                     src/panels   (G-9)
  │   ├─ <CommunityOverview/>               src/panels   (G-9)
@@ -37,8 +39,10 @@ import type {
  │   └─ <NodeTableView/>  (non-canvas)     src/panels   (G-9)
  ├─ <NodeInspector>                        src/panels   (G-9)
  │   └─ <NeighborhoodExpander/>            src/panels   (G-9)
- ├─ <StatusBar/>                           src/panels   (G-9)
- └─ <LiveAnnouncer/>  (aria-live)          src/live     (G-10)
+ ├─ <StatusBar/>                           src/panels/status (G-9)
+ ├─ <LiveAnnouncer/>  (aria-live)          src/panels/status (G-9; renders store `announcements`)
+ └─ <ErrorDetails/>   (shared)             src/panels/status (G-9)
+ (G-10 `src/live/**` contains no components: socket client + reconcile only, writing `connection`/`banners`/`announcements`)
 ```
 
 ## 2. Props interfaces
@@ -104,8 +108,12 @@ export interface NodeInspectorProps {
   /** The in-window WireNode (instant paint before detail arrives). */
   preview: WireNode | null;
   query: { status: 'idle' | 'loading' | 'error' | 'success'; data?: NodeDetail; error?: UiError };
+  /** Label of `preview.communityId` / `detail.node.communityId` when that meta-node is loaded; else the raw id is shown. */
+  community?: { id: NodeId; label: string; expanded: boolean };
+  /** Edge selected on the canvas/table; shows rel, weight, `createdAt` and `props` (no edge-detail operation exists). */
+  selectedEdge?: WireEdge | null;
   styleBook: StyleBook;
-  onNavigate(id: NodeId): void;             // related[] links
+  onNavigate(id: NodeId): void;             // related[] links and the community link
   onExpand(id: NodeId, opts: ExpandOptions): void;
   onCollapse(id: NodeId): void;
   onClose(): void;
@@ -172,7 +180,7 @@ export interface LegendProps {
 
 // ---------- LiveStatus ----------
 export type LiveState = 'connecting' | 'live' | 'reconnecting' | 'offline' | 'unsupported' | 'unauthorized';
-export interface LiveStatusProps {
+export interface LiveStatusProps {            // pure view of store.connection; no socket access
   state: LiveState;
   sourceWatermarkNull: boolean;             // no push for this source
   staleSince?: number;                      // epoch ms
@@ -180,8 +188,21 @@ export interface LiveStatusProps {
   retryInMs?: number;
   refreshing: boolean;
   onRefresh(): void;
-  onReconnectNow(): void;
+  onReconnectNow(): void;                   // dispatches a store action that G-10's socket client observes
 }
+
+export interface BannerStackProps { banners: readonly Banner[]; onDismiss(id: string): void; onAction(id: string, action: string): void }
+export interface Banner {
+  id: string;
+  kind: 'offline' | 'unauthorized' | 'source-unavailable' | 'truncated' | 'clamped' | 'stale-roots' | 'evicted' | 'info';
+  severity: 'error' | 'warning' | 'info';
+  text: string;                             // already composed, e.g. "Requested 5,000, limited to 2,000"
+  actions?: Array<{ id: string; label: string }>;     // e.g. 'refresh', 'undo', 'reset-filters'
+  dismissible: boolean;
+}
+export interface LiveAnnouncerProps { announcements: readonly { id: string; text: string; politeness: 'polite' | 'assertive' }[] }
+export interface StatusBarProps { shown: number; loaded: number; storeTotal?: number; truncatedAnchors: number; lod: LodLevel; renderer: string }
+export interface ErrorDetailsProps { error: UiError; onRetry?(): void; onAction?(action: 'token' | 'reload' | 'copy' | 'smaller-window'): void }
 
 // ---------- NodeTableView ----------
 export interface NodeTableViewProps {
@@ -207,8 +228,16 @@ export interface UiError {
   status?: number;                          // canonical HTTP status
   sourceId?: SourceId;
   operationId?: string;
-  detailsFrom: 'details' | 'message-prefix' | 'transport';  // how the client recovered the domain code
+  hint?: string;                            // DomainErrorDetails.hint
 }
+/**
+ * Normalisation (src/api/errors.ts): non-2xx body = ApiErrorBody { code, message, details? }.
+ *   details present  -> code = details.domainCode, retryable = details.retryable, sourceId, hint from details.
+ *   details absent   -> framework-level failure (e.g. malformed query): code = 'E_BAD_REQUEST' for 400, 'E_UNAUTHORIZED' 401,
+ *                       'E_FORBIDDEN_HOST' 403, 'E_NOT_FOUND' 404, 'E_METHOD_NOT_ALLOWED' 405, else 'E_INTERNAL'; retryable=false.
+ *   no HTTP response -> 'E_NETWORK' (retryable); AbortError -> 'E_ABORTED'; body fails shape check -> 'E_SCHEMA_MISMATCH'.
+ * There is no message-prefix parsing.
+ */
 export interface StyleBook {
   node(kind: string): { colorSlot: number; shape: NodeShape; sizeBy: NonNullable<StyleHint['sizeBy']> };
   rel(rel: string): { colorSlot: number; dashed: boolean };
@@ -231,6 +260,7 @@ export interface RenderNode {
   label: string | null;            // null = LOD says hide (adapter never decides)
   meta: boolean;                   // ring + count badge
   state: 'default' | 'selected' | 'neighbor' | 'dimmed' | 'match' | 'focused';
+  expired: boolean;                // WireNode.validTo is in the past: drawn at alpha 0.45 with a hollow centre
   pinned: boolean;
 }
 export interface RenderEdge {
@@ -279,6 +309,11 @@ export interface ThemeTokens { bg: string; text: string; edge: string; focus: st
 
 ### LayoutEngine (separate from the renderer; both adapters share it)
 
+The **interface**, a `NoopLayoutEngine` and the `XY` type live in `src/state/layout-engine.ts` (G-6). The store
+holds an injected `layoutEngine` (default `NoopLayoutEngine` until G-8 provides the worker implementation in
+`src/canvas/layout/**`). G-10's reconcile code and its tests depend only on the interface: AC-UI31 injects a spy
+implementing it, so G-10 does not depend on G-8.
+
 ```ts
 export interface LayoutEngine {
   /** Place only `incoming`; every id in `pinned` has displacement 0. Resolves with positions for incoming. */
@@ -296,24 +331,48 @@ Server-provided `WireNode.x/y` are used as seeds when present. The pure function
 
 ## 4. Data-fetching hooks (1:1 with generated client operations)
 
-All calls go through `api.GET(path, ...)` from the single `openapi-fetch` factory in `src/api/client.ts`; the
-factory unwraps apigen's `{result}` envelope and normalises errors to `UiError`. Path = `/api/v1/graph/<operationId>`.
-Array params (`rels`, `kinds`) use the serializer `form`/explode:true (`rels=a&rels=b`); the exact style is
-confirmed by G-1b (Contract gaps C-9). Retry/backoff and abort are in the factory middleware, not in hooks.
+All calls go through the single `openapi-fetch` factory in `src/api/client.ts`. No code builds a URL or an
+operation name: every hook calls `client.GET(OPS.<fn>, { params: { query: ... } })` where `OPS` is the typed map
+in `src/api/ops.ts` (API-CONTRACT B0a):
 
-| Hook (src/api/hooks.ts, G-6) | operationId | Params (exact names) | Cache policy |
+```ts
+export const OPS = { listSources: '<paths key>', /* ... all 9 ... */ } as const satisfies Record<GraphApiFn, keyof paths>;
+```
+
+The literal keys come from the generated `schema.d.ts` (G-1b records the exact `operationId`/path strings in
+`SPIKE-apigen.md`; this spec deliberately does not assume them, so a rename fails `typecheck`, not runtime).
+The client sets `querySerializer: { array: { style: 'form', explode: true } }` (repeated keys: `rels=a&rels=b`;
+or the comma-joined fallback of AC-G78 if G-1b forces it) and a middleware that (1) adds
+`Authorization: Bearer <token>` from `sessionStorage` when present, (2) unwraps success bodies from apigen's
+`{ result }` envelope, (3) turns every non-2xx into a `UiError` (components spec §2 normalisation), (4) applies the
+retry policy. Error bodies are `ApiErrorBody`, not wrapped in `{ result }`.
+
+| Hook (src/api/hooks.ts, G-6) | Operation (`OPS` key) | Params (exact names) | Cache policy |
 |---|---|---|---|
 | `useSources()` | `listSources` | none | staleTime 5 s; refetch on window focus; never opens a store |
 | `useSchema(sourceId)` | `getSchema` | `sourceId` | key includes source `watermark`; staleTime 60 s |
-| `useOverviewPages(sourceId, limit=200)` | `getOverview` | `sourceId, limit, cursor` | infinite query (cursor = `GraphWindow.next`); merged to store as root `{kind:'overview'}` |
+| `useOverviewPages(sourceId, {kinds?, limit=200})` | `getOverview` | `sourceId, kinds, limit, cursor` | infinite query (cursor = `GraphWindow.next`); merged to store as root `overview`; `kinds` sent only when a kind is hidden AND the source reports no communities (it is ignored by the server otherwise) |
 | `fetchNeighbourhood(sourceId, nodeId, o: ExpandOptions & {cursor?})` (imperative via `queryClient.fetchQuery`) | `getNeighbourhood` | `sourceId, nodeId, depth, direction, rels, kinds, maxNodes, maxPerNode, cursor` | gcTime 0 (result lives in the store); abort on supersede |
-| `fetchCommunityMembers(sourceId, nodeId, cursor?)` (imperative) | `getCommunityMembers` | `sourceId, nodeId, limit=200, cursor` | same |
+| `fetchCommunityMembers(sourceId, nodeId, cursor?)` (imperative) | `getCommunityMembers` | `sourceId, nodeId, limit=200, cursor` | same; response also carries `externalEdges` |
+| `fetchEdgesBetween(sourceId, fromIds, toIds, rels?)` (imperative, chunked) | `getEdgesBetween` | `sourceId, fromIds, toIds, rels` | gcTime 0; each side <= `MAX_IDS_PER_EDGE_QUERY` (200): the hook splits larger sets into chunks (cross product of chunks, max 3 in flight); result `EdgeSet.truncated` is merged as a "some edges not shown" flag |
 | `useNode(sourceId, nodeId)` | `getNode` | `sourceId, nodeId` | staleTime Infinity, invalidated by `source-changed` for the selected node |
 | `useNodeList(sourceId, kind)` | `listNodes` | `sourceId, kind, limit=100, cursor` | infinite; table "browse" mode only |
 | `useSearch(sourceId, q, kinds)` | `searchNodes` | `sourceId, q, kinds, limit=20, cursor` | enabled iff `q.trim().length >= 2` and `capabilities.search`; staleTime 30 s; keepPreviousData |
 
-Exactly eight operations (matching API-CONTRACT B0); a test enumerates `Object.keys(ops)` against the B0 list
-(AC-UI36). WebSocket `/api/v1/events` is not an apigen operation and is owned by `src/live/socket.ts`.
+Exactly **nine** operations (matching API-CONTRACT B0: `listSources`, `getSchema`, `getOverview`, `getNode`,
+`getNeighbourhood`, `getCommunityMembers`, `getEdgesBetween`, `listNodes`, `searchNodes`); a test enumerates
+`Object.keys(OPS)` against the B0 list (AC-UI36). `SourceCapabilities` has three flags (`search`, `communities`,
+`temporal`); there is no property filter and the UI renders none. The WebSocket `/api/v1/events` is not an apigen
+operation and is owned by `src/live/socket.ts` (G-10).
+
+### Authentication (G-6 `TokenGate`; WS half in G-10)
+
+Static app and `/_meta/health` need no token; `/api/v1/**` and the WebSocket do when the server has `auth_token`.
+First `E_UNAUTHORIZED` (401) opens `TokenGate` (modal Radix Dialog, password input, "Connect"); the token is stored
+in `sessionStorage` only (never `localStorage`, never the URL) and added by the client middleware as
+`Authorization: Bearer <token>`. The WebSocket offers subprotocols `["graph-explorer.v1", "bearer.<token>"]`; the
+token is never placed in the URL (there is no `?token=`). A wrong token is HTTP 401 / WS close code **4401**; both
+re-open `TokenGate` with "Token rejected" and clear the stored token. No cookies are used.
 
 ## 5. URL state
 

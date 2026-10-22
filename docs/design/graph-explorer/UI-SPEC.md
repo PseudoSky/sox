@@ -1,6 +1,8 @@
 # Graph Explorer — UI Spec (React)
 
-**Status:** Proposed (spec only; no code), 2026-10-22. Author: ui-designer. Plan branch `plan/graph-ui`.
+**Status:** Proposed (spec only; no code), 2026-10-22; amended for the contract gap resolutions (ARCHITECTURE §6a,
+AC-UIH6): nine operations, typed path keys, `communityId`/`validTo`/edge `props`, `details.domainCode` errors,
+subprotocol-only WS token, status components in G-9. Author: ui-designer. Plan branch `plan/graph-ui`.
 **Inputs:** [`ARCHITECTURE.md`](./ARCHITECTURE.md), [`API-CONTRACT.md`](./API-CONTRACT.md), [`ITEMS.md`](./ITEMS.md).
 **Split files:** [`UI-SPEC-components.md`](./UI-SPEC-components.md) (component tree, props, `RendererAdapter`,
 `LayoutEngine`, hooks, URL state) · [`UI-SPEC-states.md`](./UI-SPEC-states.md) (store, selectors, merge, LOD,
@@ -14,7 +16,8 @@ A read-only explorer over any registered `GraphSource` (memory, backlog, code gr
 
 1. **Overview first, expand on demand.** First paint is the community overview; nothing loads the whole graph.
 2. **One data path.** Every request goes through the generated `openapi-fetch` client (`src/api/client.ts`);
-   components never call `fetch`. Hooks map 1:1 to operationIds (components spec §4).
+   components never call `fetch`. Hooks call `client.GET(OPS.<fn>)` through the typed `OPS` map (`src/api/ops.ts`),
+   one hook per each of the **nine** operations (components spec §4); no code writes a URL or an operation name.
 3. **Renderer is replaceable.** Sigma.js v4 + graphology + `@react-sigma/core` is the default; Cytoscape.js + fcose
    is the fallback chosen by G-0. Only `src/canvas/adapter/*` imports either library (`RendererAdapter`).
 4. **Canvas is supplementary, the table is equivalent.** Every capability reachable on the canvas is reachable in
@@ -137,7 +140,9 @@ See components spec §1 for the tree with owning directories and §2 for exact p
 `UrlStateBridge`, `SourcePicker`, `SearchBox`, `ViewToggle`, `ThemeToggle`, `LiveStatus`, `BannerStack`,
 `FilterPanel`, `CommunityOverview`, `Legend`, `GraphCanvas` (+ `StubAffordances`, `NodeTooltip`,
 `CanvasKeyboardLayer`), `RendererAdapter`/`LayoutEngine` (interfaces), `NodeTableView`, `NodeInspector`,
-`NeighborhoodExpander`, `StatusBar`, `LiveAnnouncer`, `ErrorDetails`, `TokenGate`.
+`NeighborhoodExpander`, `StatusBar`, `LiveAnnouncer`, `ErrorDetails`, `TokenGate`. Ownership: shell and `TokenGate` G-6;
+canvas, adapter, layout implementation G-8; panels and all status components (`src/panels/status/**`) G-9; `src/live/**`
+(no components) G-10.
 
 ## 5. Visual language
 
@@ -204,15 +209,22 @@ Colour = rel's palette slot at 55% alpha over `--gx-edge`; width `1` (regular) o
 (aggregated); aggregated edges between meta-nodes are straight with the weight shown on hover. Direction: arrowheads
 at LOD >= 2 and fewer than 500 edges. Dash style by rel (`stylebook.rel().dashed`, rels with index >= 6 in the
 schema ordering) only where `capabilities.edgeDash` (cytoscape); WebGL sigma relies on colour + hover label +
-legend, and that is acceptable because edge rel is also text in the inspector and table.
+legend, and that is acceptable because edge rel is also text in the inspector and table. A selected edge shows rel,
+`weight`, `createdAt` and its display `props` (<= 8 keys) in the inspector; there is no edge-detail operation.
 
 ### Communities
 
-Expanded communities with >= 3 members draw a **hull**: `polygonHull` of member positions padded 14 px, fill
+Hulls are grouped by `WireNode.communityId` over every visible node (whichever operation loaded it); a community with
+>= 3 visible members draws a **hull**: `polygonHull` of member positions padded 14 px, fill
 `slot` colour at 8% alpha, 1.5 px stroke at 60%; label at the centroid ("Auth - 1,204 members"). Hull slot =
 `fnv1a(communityId) % 12`; hulls are labelled, so colour is not the sole channel. Hulls are drawn in an overlay 2D
 canvas below the WebGL layer (adapter capability `hulls`); where unsupported, members show a leading community chip
 in the tooltip instead.
+
+### Temporal nodes
+
+When `capabilities.temporal` is true, a node whose `validTo` is in the past is drawn at alpha 0.45 with a hollow
+centre (`RenderNode.expired`) and its inspector shows "Valid until <date>" as text (not colour alone).
 
 ### Motion and theme
 
@@ -271,26 +283,29 @@ All limits are named constants in `src/state/limits.ts` (single source; tests im
 ## 8. Testing plan
 
 Vitest + React Testing Library + `msw` (HTTP) in jsdom; the renderer is always `MockRendererAdapter` and the socket a
-`FakeSocket`; `LayoutEngine` is a `StubLayoutEngine` (synchronous, seeded) except in the pure layout tests.
+`FakeSocket`; `LayoutEngine` is a spy/`StubLayoutEngine` injected through the store (interface in
+`src/state/layout-engine.ts`) except in the pure layout tests.
 Playwright is only used for the shared e2e (G-12) and the real-renderer/fps/axe checks.
 
 | Component / module | Unit/RTL tests (vitest) | Playwright |
 |---|---|---|
-| `src/api/client.ts` | msw table over every `ErrorCode` (domain code from `details`, then `E_*:` prefix fallback), `{result}` unwrap, retry only retryable with fake timers, abort, token header; `rg` test: no `fetch(` elsewhere | - |
-| hooks (`src/api/hooks.ts`) | one test per hook asserting exact operationId + param names; `Object.keys(ops)` equals B0 list | - |
-| store / `mergeWindow` | idempotence, order independence via seq, stub replace, expand/collapse round trip, LRU eviction, reconcile removal, ghost selection | - |
+| `src/api/client.ts` | msw table over every `ErrorCode` (body `{code, message, details:{domainCode, retryable, sourceId?, hint?}}` -> `UiError`; body without `details` -> status-derived code; no prefix parsing), success `{result}` unwrap, retry only retryable with fake timers, abort, `Authorization: Bearer` from `sessionStorage`; `rg` test: no `fetch(` elsewhere | - |
+| hooks (`src/api/hooks.ts`, `ops.ts`) | one test per hook asserting the `OPS` key + exact param names (incl. `getOverview.kinds`, `getEdgesBetween` chunking <= 200 ids per side); `Object.keys(OPS)` equals the 9 B0 operations; typecheck proves `OPS satisfies Record<GraphApiFn, keyof paths>` | - |
+| `TokenGate` | opens on `E_UNAUTHORIZED`, stores token in `sessionStorage` only, clears and re-opens with "Token rejected" on a second 401 | - |
+| store / `mergeWindow` | idempotence, order independence via seq, stub replace, expand/collapse round trip, `externalEdges` attach iff target meta-node visible (and re-attach on re-collapse), `revealEdgesBetween` chunking and idempotence, LRU eviction, reconcile removal, ghost selection | - |
 | `url.ts` / `UrlStateBridge` | parse/serialize round trip, unknown params preserved, invalid dropped, restore order, `E_NOT_FOUND` pruning | reload restores selection/filters |
 | `lodFor`, `labelReducer`, `mergePositions` | tables (every level boundary), budget <= 150 at all zooms, displacement 0 for pinned | - |
 | `GraphCanvas` | renders deltas to mock adapter; select/hover/expand/collapse/stub events; render-count on hover; reduced motion; keyboard layer using mock `nearestInDirection` | real sigma: fps trace on 5k, WebGL2 absent path |
 | `RendererAdapter` contract | `runRendererAdapterContract(makeAdapter)` shared suite (apply idempotence, destroy idempotence, camera round trip, events) run on the mock in vitest | the same suite on the real sigma adapter (and cytoscape if chosen) |
 | `SourcePicker` | ready/idle/unavailable rendering, selection, retry | - |
 | `SearchBox` | debounce (fake timers), min length, combobox keys, no-results, error, pick | `/` shortcut focus |
-| `NodeInspector` | every `props` key incl. nested rendered, truncated content, related navigation, error/not-found, ghost node | axe |
+| `NodeInspector` | every `props` key incl. nested rendered, truncated content, related navigation, community line from `communityId`, selected-edge `props`/`createdAt`, `validTo` text, error/not-found, ghost node | axe |
 | `NeighborhoodExpander` | param building (`depth`,`direction`,`rels`,`kinds`,`maxNodes`), timeout retry halves maxNodes | - |
 | `FilterPanel` | toggles update request params exactly, URL reflection, reset, solo | - |
 | `CommunityOverview` | rank order, load more with cursor, toggle expand | - |
 | `Legend` | same style-book function as canvas (snapshot of slots/shapes), dims absent entries | - |
-| `LiveStatus` / `src/live` | FakeSocket: hello/subscribe/resubscribe, source-changed refetch, backoff caps, stale banner, null watermark, announcer throttling, no `layoutAll` spy | WS reconnect against the real service |
+| `src/live/**` (G-10, no components) | `FakeSocket` + fake timers: hello/subscribe/resubscribe, source-changed refetch via `reconcileRoot`, backoff caps, writes `connection.stale`, subprotocols `["graph-explorer.v1","bearer.<token>"]` and no token in the URL, close 4401 handling; an injected `LayoutEngine` spy asserts `place` called and `layoutAll` never | WS reconnect against the real service |
+| status components (`StatusBar`, `BannerStack`, `LiveAnnouncer`, `LiveStatus`, `ErrorDetails`; G-9, `src/panels/status/**`) | rendered from a fake store (`connection`, `banners[]`, `announcements`), no socket: stale banner, retry-in countdown, null-watermark manual refresh, announcer throttling, every error code | axe |
 | `NodeTableView` | virtual rows, sort, grid keys, expand, browse via `listNodes` | axe |
 | palette (`styleBook`) | culori: each slot >= 3:1 vs bg both themes, min pair distance, shape uniqueness | - |
 | a11y | `jest-axe` on each component in each state of the states table: 0 serious/critical | `@axe-core/playwright` on whole page, 0 serious/critical |
@@ -341,75 +356,97 @@ an item has no AC covering the area, that is flagged in section 11 (G-1).
 | AC-UI27 | Legend entries derive from the same `StyleBook` as the canvas (identical slot and shape per kind/rel). | G-9 |
 | AC-UI28 | Palette test: all 12 slots >= 3:1 against `--gx-bg` in both themes; `(colorSlot, shape)` unique across slots; token text pairs meet 4.5:1. | G-9 |
 
-### Live (G-10)
+### Live (G-10, `src/live/**`)
 
 | ID | Criterion | Maps to |
 |---|---|---|
 | AC-UI29 | On `source-changed` with a new watermark, the root windows are refetched via `reconcileRoot`; selection and every existing node position are unchanged (fake socket). | G-10 AC-G49 |
-| AC-UI30 | On socket loss a stale banner appears and reconnect delays are 1, 2, 4 ... capped 30 s; after reopen the client re-sends `subscribe` and refetches. | G-10 AC-G50 |
-| AC-UI31 | An update adding < 10% new nodes calls `LayoutEngine.place` and never `layoutAll` (spy). | G-10 AC-G51 |
-| AC-UI32 | A source with `watermark: null` shows "Manual refresh only" and the Refresh button refetches the roots. | G-10 |
-| AC-UI33 | `LiveAnnouncer` emits at most one live-update message per 5 s (fake timers). | G-10 |
-| AC-UI34 | The stale banner persists while disconnected and is removed only after `hello` plus a completed refetch. | G-10 AC-G50 |
-| AC-UI35 | `E_UNAUTHORIZED` opens `TokenGate`; after a token is entered the HTTP client sends `Authorization: Bearer` and the socket passes it as a subprotocol. | G-10 / G-6 |
+| AC-UI30 | On socket loss the client sets `connection.stale = true` and reconnect delays are 1, 2, 4 ... capped 30 s; after reopen it re-sends `subscribe` and refetches. | G-10 AC-G50 |
+| AC-UI31 | An update adding < 10% new nodes calls `place` and never `layoutAll` on a `LayoutEngine` spy injected through the store. | G-10 AC-G51 |
 
-### Client, state and shell (G-6 scope; see section 11 G-1)
+### Status surfaces (G-9, `src/panels/status/**`; rendered from store slices written by G-10)
 
 | ID | Criterion | Maps to |
 |---|---|---|
-| AC-UI22 | `serializeUrl(parseUrl(u))` is idempotent; reload restores source, selection, filters, expansions, view, camera. | G-6 (G-9 for filter/selection params) |
-| AC-UI36 | Each hook calls exactly one generated operation with the exact param names; `Object.keys(ops)` equals the B0 operation list (8). | G-6 AC-G38 |
-| AC-UI37 | An `rg` test finds no `fetch(`/`XMLHttpRequest` outside `src/api/client.ts`. | G-6 AC-G38 |
+| AC-UI32 | A source with `watermark: null` shows "Manual refresh only" and the Refresh button refetches the roots. | G-9 AC-G46 |
+| AC-UI33 | `LiveAnnouncer` renders `announcements` politely and the store action emits at most one live-update message per 5 s (fake timers). | G-9 AC-G46 |
+| AC-UI34 | The stale banner is shown while `connection.stale` is true and removed only after the store records `hello` plus a completed refetch (fake store events, no socket). | G-9 AC-G46, G-10 AC-G50 |
+
+### Client, state and shell (G-6)
+
+| ID | Criterion | Maps to |
+|---|---|---|
+| AC-UI22 | `serializeUrl(parseUrl(u))` is idempotent; reload restores source, selection, filters, expansions, view, camera. | G-6 AC-G38 (shell), G-9 AC-G47 (filter params) |
+| AC-UI35 | `E_UNAUTHORIZED` opens `TokenGate`; after a token is entered the HTTP client sends `Authorization: Bearer` and the token lives only in `sessionStorage`. (The WebSocket `bearer.<token>` subprotocol half is AC-G84 in G-10.) | G-6 AC-G82, G-10 AC-G50 |
+| AC-UI36 | Each hook calls exactly one generated operation via `client.GET(OPS.<fn>)` with the exact param names; `Object.keys(OPS)` equals the **9** B0 operations; `OPS satisfies Record<GraphApiFn, keyof paths>` compiles. | G-6 AC-G38, AC-G82 |
+| AC-UI37 | An `rg` test finds no `fetch(`/`XMLHttpRequest` outside `src/api/client.ts` and no hand-written `/api/` path literal outside `src/api/ops.ts`. | G-6 AC-G38 |
 | AC-UI38 | `mergeWindow` is idempotent and order independent (same set of `(win, seq)` in any order yields deep-equal state). | G-6 AC-G40 |
-| AC-UI39 | A window with `truncated` or `clamped` shows the banner naming requested and applied `maxNodes`. | G-6 (G-9 banner) |
-| AC-UI40 | Only `retryable` codes and `E_NETWORK` retry (500 ms * 2^n, cap 8 s, max 3, fake timers); others never retry. | G-6 AC-G39 |
+| AC-UI39 | A window with `truncated` or `clamped` makes the store expose a banner (`banners[]`) naming requested and applied `maxNodes`; G-9 renders it. | G-6 AC-G40 (data), G-9 AC-G46 (render) |
+| AC-UI40 | Only `retryable` codes (from `details.retryable`) and `E_NETWORK` retry (500 ms * 2^n, cap 8 s, max 3, fake timers); others never retry. Error bodies map via `details.domainCode`; a body without `details` maps from the HTTP status. | G-6 AC-G39 |
 | AC-UI41 | Missing WebGL2 shows a visible message and switches to table view. | G-6 AC-G74 |
-| AC-UI42 | Theme toggle cycles light/dark/system, persists, and does not trigger layout or fetch. | G-6 |
-| AC-UI43 | Switching source aborts in-flight requests and no response tagged with the old epoch changes state; <= 3 concurrent window requests. | G-6 |
-| AC-UI44 | Stable `data-testid`s exist: `source-picker`, `search-input`, `graph-canvas`, `node-inspector`, `filter-panel`, `community-overview`, `legend`, `live-status`, `node-table`, `status-bar`, `error-details`, `stub-<anchor>`. | G-12 (supports AC-G59) |
-| AC-UI46 | Shared e2e (Playwright, G-12): load overview, expand a community, search, select, filter, switch to table, reload from URL; 0 console errors and only loopback requests. | G-12 AC-G59 (consumes G-8/9/10) |
+| AC-UI42 | Theme toggle cycles light/dark/system, persists, and does not trigger layout or fetch. | G-6 AC-G37 |
+| AC-UI43 | Switching source aborts in-flight requests and no response tagged with the old epoch changes state; <= 3 concurrent window requests. | G-6 AC-G40 |
+| AC-UI47 | `getCommunityMembers.externalEdges` are attached iff their target meta-node is visible, detached when that target expands, re-attached when it collapses again. | G-6 AC-G83 |
+| AC-UI48 | After a merge that adds nodes the store calls `getEdgesBetween(new, visible)` in chunks of <= 200 ids per side and merges the result idempotently; `EdgeSet.truncated` sets a visible note. | G-6 AC-G83 |
+
+### Shared e2e and test ids (G-12 consumes G-8/9/10)
+
+| ID | Criterion | Maps to |
+|---|---|---|
+| AC-UI44 | Stable `data-testid`s exist: `source-picker`, `search-input`, `graph-canvas`, `node-inspector`, `filter-panel`, `community-overview`, `legend`, `live-status`, `node-table`, `status-bar`, `error-details`, `stub-<anchor>`. | G-12 AC-G59 |
+| AC-UI46 | Shared e2e (Playwright): load overview, expand a community, search, select, filter, switch to table, reload from URL; 0 console errors and only loopback requests. | G-12 AC-G59 |
+
+### Contract-gap ACs added with the amendment (owners are proposals; ITEMS.md currently lists AC-UI1..46 only)
+
+| ID | Criterion | Owner |
+|---|---|---|
+| AC-UI49 | Hulls are built from `WireNode.communityId` over all visible nodes (a node loaded by search gets its hull); nodes with a past `validTo` are drawn expired (`RenderNode.expired`). | G-8 |
+| AC-UI50 | NodeInspector shows the community line (link when the meta-node is loaded), `validTo` text, and for a selected edge its rel, `weight`, `createdAt` and `props`. | G-9 |
 
 ## 10. Handoff ACs
 
-ITEMS.md assigns no AC to the `UI-SPEC.md` handoff that gates G-8, G-9 and G-10; these are proposed for the
-architect to add to ITEMS.md.
+These are the G-7 ACs in ITEMS.md (the architect added them there; they are reproduced for traceability).
 
 | ID | Criterion |
 |---|---|
 | AC-UIH1 | `UI-SPEC.md` and the two split files exist in `docs/design/graph-explorer/` and contain: layout wireframes, component tree with TypeScript props, store model, hooks table, state tables, interaction/keyboard tables, visual language, accessibility, budgets, test plan, AC list, contract gaps. |
-| AC-UIH2 | Every operationId in API-CONTRACT.md B0 (`listSources`, `getSchema`, `getOverview`, `getNode`, `getNeighbourhood`, `getCommunityMembers`, `listNodes`, `searchNodes`) appears in the hooks table. |
+| AC-UIH2 | Every operation of API-CONTRACT.md B0 (**9**: `listSources`, `getSchema`, `getOverview`, `getNode`, `getNeighbourhood`, `getCommunityMembers`, `getEdgesBetween`, `listNodes`, `searchNodes`) appears in the hooks table. |
 | AC-UIH3 | Every AC id of G-8 (AC-G41..44, AC-G75), G-9 (AC-G45..48) and G-10 (AC-G49..51) is cited in the Maps-to column of at least one AC-UI. |
 | AC-UIH4 | Each third-party package named in section 2 has a recorded `npm view` result. |
-| AC-UIH5 | Contract gaps are listed in section 11 and `API-CONTRACT.md`, `ARCHITECTURE.md`, `ITEMS.md` are unmodified by the handoff commit (`git diff --name-only <base>..HEAD` shows none of them). |
+| AC-UIH5 | Contract gaps are listed in section 11 and the handoff commit did not modify `API-CONTRACT.md`, `ARCHITECTURE.md`, `ITEMS.md`. |
+| AC-UIH6 | The three UI-SPEC files are amended for the gap resolutions: 9-operation hooks table incl. `getEdgesBetween` and `getOverview.kinds`; typed `OPS` path keys (no `/api/v1/graph/<operationId>` string); `communityId`, `validTo`, `WireEdge.props`/`createdAt`, `externalEdges` consumed; `propertyFilter` removed; `details.domainCode` error normalisation; subprotocol-only WS token (`bearer.<token>`, close 4401, no `?token=`); status components owned by G-9 under `src/panels/status/**`; `LayoutEngine` interface in `src/state/layout-engine.ts` (G-6) tested through an injected spy. |
 
 ## 11. Contract gaps for the architect
 
-Nothing here was edited in the contract. Items marked blocker prevent a faithful implementation of an AC above.
+All eleven gaps raised in the first revision were closed by the architect (ARCHITECTURE §6a, API-CONTRACT.md,
+ITEMS.md G-7) and are reflected in this spec:
 
-| # | Gap | Need | Severity |
-|---|---|---|---|
-| C-1 | `communityMembers` returns members and intra-community edges, but after the meta-node is removed the edges between the members and **other still-collapsed meta-nodes** are lost (the client drops the meta-node's aggregated edges). | `getCommunityMembers` to include aggregated edges (`aggregated:true`, `weight`) from the returned members to other community meta-nodes, or a `collapsed` param. | Blocker for correct expand (AC-UI4/5) |
-| C-2 | `GraphWindow.edges` contains only edges inside the returned `nodes`, so expanding a node never reveals edges between its new neighbours and **already-visible nodes outside that window**. | Either include edges from window nodes to a caller-provided known set, or a `getEdgesAmong(sourceId, nodeIds[])` operation (POST/array-size limits then apply). | High |
-| C-3 | `WireNode` has no community membership, so hulls for nodes loaded by neighbourhood/search cannot be drawn and the inspector cannot say which community a node belongs to without `related`. | Optional `communityId?: NodeId` on `WireNode` (or guaranteed `related` entry with a stable label). | Medium (hulls limited to nodes loaded via `getCommunityMembers`) |
-| C-4 | The operationId string and path format are not stated (`getOverview` vs `graph_getOverview`; `/api/v1/graph/<fn>` is assumed). | G-1b records the generated operationIds and path template; hooks table uses function names until then. | High (AC-UI36) |
-| C-5 | Error detail transport is unresolved (G-1b: structured details vs `E_*:` prefix). The client normaliser supports both (`UiError.detailsFrom`). | Confirm the shape of `ApiError.details` (field names) so the msw fixtures match. | Medium |
-| C-6 | `getOverview` has no `kinds` filter, so for sources without communities the top-N fallback cannot honour the FilterPanel on first paint. | Optional `kinds?: string[]` on `getOverview`. | Low |
-| C-7 | `capabilities.propertyFilter` exists but no operation accepts property predicates. | Either an operation (e.g. `searchNodes` with `prop`/`value`) or drop the flag; the UI does not render a property filter in v1. | Low |
-| C-8 | Edges are not inspectable: `WireEdge` has no `props` and there is no edge detail operation (supersession edges, validity). | `props?` on `WireEdge` or `getEdge`. Edge selection shows rel/weight only in v1. | Low |
-| C-9 | Array query-param serialisation (`rels`, `kinds`) for the GET operations is not specified (repeat key vs comma). | G-1b confirms and the client's `querySerializer` follows it; spike evidence recorded. | Medium |
-| C-10 | `NodeDetail`/`WireNode` have no temporal fields on `WireNode`, so the temporal capability can only be shown in the inspector, not as canvas dimming of expired nodes. | Optional `validTo?` on `WireNode`. | Low |
-| C-11 | Auth for a non-loopback bind: WS token transport is defined (`Sec-WebSocket-Protocol` or `?token=`) but the HTTP bearer flow for the browser (no cookie) is only implied; the SPA is served unauthenticated. | Confirm the static app is served without a token and the SPA prompts (`TokenGate`, `sessionStorage`). Assumed here. | Medium |
+| # | Resolution (contract) | Where consumed in this spec |
+|---|---|---|
+| C-1 | `GraphWindow.externalEdges` on `getCommunityMembers` | states §1 `mergeWindow`, AC-UI47 |
+| C-2 | 9th operation `getEdgesBetween(sourceId, fromIds[], toIds[], rels?)`, <= 200 ids per side | components §4, states §1 `revealEdgesBetween`, AC-UI48 |
+| C-3 | `WireNode.communityId` | hulls (section 5, `selectHulls`), inspector, AC-UI49/50 |
+| C-4 | Typed path keys; `OPS satisfies Record<GraphApiFn, keyof paths>` | components §4, AC-UI36/37 |
+| C-5 | Error body `{code, message, details:{domainCode, retryable, sourceId?, hint?}}` | components §2 `UiError`, states §4, AC-UI40 |
+| C-6 | `getOverview(sourceId, kinds?, limit?, cursor?)` | components §4, states §2 |
+| C-7 | `propertyFilter` removed | components §4 (no property filter rendered) |
+| C-8 | `WireEdge.props`, `createdAt` | section 5 edge encoding, AC-UI50 |
+| C-9 | Repeated-key array serialisation (fallback in AC-G78) | components §4 |
+| C-10 | `WireNode.validTo` | section 5 temporal nodes, AC-UI49 |
+| C-11 | Static app without token; `Authorization: Bearer`; WS `bearer.<token>` subprotocol; no `?token=` | components §4 Authentication, states §6, AC-UI35 |
 
-### Item-structure gaps (ITEMS.md)
+Item-structure resolutions applied: AC-UI22/35-43 on G-6 (hooks, URL state, shell, `TokenGate`, `LayoutEngine`
+interface file); status components (`StatusBar`, `BannerStack`, `LiveAnnouncer`, `LiveStatus`, `ErrorDetails`) on G-9 under
+`src/panels/status/**`; G-10 has no components and uses an injected `LayoutEngine` spy.
 
-* **G-1:** `src/api/**`, `src/state/**` and the shell (`src/app/**`, `UrlStateBridge`) belong to G-6's write scope by
-  exclusion, but G-6's ACs (AC-G37..40, 68, 74) do not cover hooks, URL state, banners or the shell. AC-UI22, 36-43 are
-  therefore mapped to G-6 and need the architect to attach them to G-6.
-* **G-2:** `StatusBar`, `BannerStack` and `LiveAnnouncer` straddle `src/panels` and `src/live`; this spec places
-  `LiveAnnouncer` and live banners in `src/live` (G-10) and the rest in `src/panels` (G-9).
-* **G-3:** `LayoutEngine` (worker) lives in `src/canvas/layout/**` (G-8); G-10's AC-G51 spies on it across the
-  directory boundary, so G-10 depends on the `LayoutEngine` interface (components spec §3) existing first (it does:
-  G-6 ships the interface file, G-8 the implementation).
+**Open points for the architect (new):**
+
+1. ITEMS.md assigns AC-UI1..46 to items but not AC-UI47..50 (added by this amendment); proposed owners are in section 9.
+2. G-1b must still record the exact generated `operationId`/path strings and the array-parameter behaviour (AC-G77/G-78);
+   this spec is independent of the answer because of the `OPS` typing.
+3. `getEdgesBetween` has no `maxPerNode`/budget interplay with the visible-node caps: the client's soft/hard caps (section 7)
+   bound the `toIds` set, so the cross product of 200-id chunks is acceptable, but the server's `HARD_MAX_PAGE` (500) truncation
+   means dense windows will often show the "some edges not shown" note.
 
 ## 12. Deviations and decisions to confirm
 
