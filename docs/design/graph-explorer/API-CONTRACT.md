@@ -14,25 +14,43 @@ single source of truth; apigen extracts a JSON-Schema operation descriptor and p
 MCP, CLI, JSON Schema, an OpenAPI document and `ts-types` (type declarations only).
 Safe operations (all-primitive params) become `GET /<prefix>/<namespace>/<fn>?...`; operations with
 object params become `POST` with a `{data:{...}}` body; responses are wrapped `{ "result": ... }`.
-apigen's `ctx` first-parameter convention injects a per-process context (`createClient()` in the apigen
-package record) — this is how the `GraphSource` registry reaches the functions without the browser
-supplying it (precedent: `entrypoint/backlog/src/server.ts` `buildBacklogApigenPackage(ctx)` in the sister repo).
+**Owner decision (2026-10-22, verbatim):** *"apigen-cli serve <path to client ts> + using standard openapi client on the ui is approved"*. Consequences:
 
-Therefore the contract is **`libs/graph-source/src/api/graph-api.ts`** (section B0 below, normative), plus the
-shared data types in `wire.ts` (section A). Everything else is generated from it:
+- The contract is **the "client ts"**: `extensions/services/graph-explorer/src/client.ts` — a plain TypeScript module whose
+  exported functions (section B0, normative) are the API. There is no `ctx` parameter: the module owns a lazily
+  built, module-level source registry (built from the service's typed config, injected by the host as
+  `SOX_CONFIG_*`, ADR-0013 D5) and is loaded **only inside the apigen child process** that `apigen-cli serve`
+  starts (so the stores are touched by exactly one process).
+- The service runs `apigen-cli serve --source <path to client.ts> --port <ephemeral loopback port>` as a child
+  process (how, and the packaging of `client.ts` + apigen at install time, are pinned by spike G-1b against the
+  installed `@adhd/apigen-cli` 0.2.14). **Facts read from `entrypoint/apigen-cli/src/lib/commands/serve.ts`:**
+  `serve` takes `--source <path>` (repeatable), a required `--port`, and `--mount <ns=plugin>`; it has **no
+  host, route-prefix or OpenAPI flag**; the front **always binds `127.0.0.1`** (`front.listen(opts.port, '127.0.0.1')`,
+  line 1514); each `.ts` source is run as a child `apigen run --type api-fastify --namespace <file stem> --opt port=<free>`
+  with `--use health`; the front proxies path-preservingly and serves merged `GET /_meta/health`; route =
+  `/<namespace>/<file-stem kebab>/<op kebab>` (the file segment is always present). Consequences: OpenAPI is
+  produced by the generate step (below), not by `serve`; route shape is whatever apigen projects and the client
+  never hand-builds it (B0a); apigen's front is never publicly reachable, so the service puts **its own** listener
+  in front for the things apigen cannot cover (see ARCHITECTURE D5): the Host-header allowlist, the
+  405-for-non-GET rule, the `/api` mount and static assets.
+- **Owner decision (2026-10-22, verbatim):** *"It doesn't need auth or websockets"*. There is no authentication, no token, no
+  WebSocket and no push channel. The service is loopback-bound and read-only by design; freshness is
+  request/response only (manual Refresh + optional refetch on window focus, ARCHITECTURE D7).
+- The UI uses the **standard OpenAPI client**: `openapi-typescript` generates `schema.d.ts` from the committed
+  `openapi.json`, and `openapi-fetch` calls it. No apigen fetch-client emitter is needed or built (OD-0 resolved).
+  Evidence that none exists, for the record: `packages/apigen/*`, `codegen/`, `plugins/`, `tools/` — targets are mcp,
+  api-fastify/express, cli-output, jsonschema, openapi, `ts-types` (declarations only), py-flask/py-grpc/java-javalin, ir-cache.
 
 | Artifact | Generator (pinned exact versions) | Committed? |
 |---|---|---|
-| HTTP routes (server) | `@adhd/apigen-plugin-api-fastify` `run()` over the extracted descriptor — no hand-written router | n/a (runtime) |
-| OpenAPI 3.1 `openapi.json` | `extract()` (`@adhd/apigen-core-client` 0.3.6) -> `toOpenApi(descriptor, opts)` (`@adhd/apigen-codegen-openapi` 0.2.7; pure, offline, deterministic) | **yes**, `libs/graph-source/src/api/generated/openapi.json` |
-| Baked descriptor (runtime) | `npx @adhd/apigen-cli generate --source libs/graph-source/src/api/graph-api.ts --type ir-cache --opt cache=artifact` (`@adhd/apigen-plugin-ir-cache`) — lets the bundled service start without the TypeScript compiler or the `.ts` source (backlog precedent: `writeBakedIrArtifact`, `EXPECTED_EXTRACTOR_VERSION`) | **yes**, `generated/ir-cache.json` |
-| Typed browser client | `openapi-typescript` (types from `openapi.json`) + `openapi-fetch` (generic, MIT). **Verified 2026-10-21: no apigen package emits a fetch client** — searched `packages/apigen/*`, `codegen/`, `plugins/` (targets: mcp, api-fastify/express, cli-output, jsonschema, openapi, ts-types = declarations only, py-flask/py-grpc/java-javalin, ir-cache; batch/health/logger/tracing mounts/layers). `ts-types` is not used (it would have no consumer). The browser has no hand-written per-endpoint fetch code. | schema `.d.ts` **yes** |
+| HTTP routes (server) | `apigen-cli serve --source <client.ts> --port <loopback>` (child process of the service) | n/a (runtime) |
+| OpenAPI 3.1 `openapi.json` | `extract()` (`@adhd/apigen-core-client` 0.3.6) -> `toOpenApi(descriptor, opts)` (`@adhd/apigen-codegen-openapi` 0.2.7; pure, offline, deterministic) run by `nx run graph-explorer:generate` | **yes**, `extensions/services/graph-explorer/src/generated/openapi.json` |
+| Typed browser client | `openapi-typescript` over `openapi.json` -> `schema.d.ts`; runtime `openapi-fetch` (standard, MIT) | schema `.d.ts` **yes** (`apps/graph-explorer-web/src/api/generated/schema.d.ts`) |
 
 Generated output is **committed** (not build-time) because: apigen is a pre-1.0 sister-repo tool and a build
 must not depend on its availability/version drift; generated diffs are reviewable evidence that a contract
-change was intentional; the drift gate (AC-G66) makes staleness a hard failure. The live-event WebSocket
-channel is outside apigen (it is not request/response); its message types are the hand-written, type-only
-`ServerEvent`/`ClientControl` below.
+change was intentional; the drift gate (AC-G66) makes staleness a hard failure. Responses are plain
+request/response; there is no event channel.
 
 Safety property that falls out of apigen: **every operation takes primitives only, so every route is a
 `GET`; the generated OpenAPI must contain zero non-GET methods** (AC-G67). A write operation cannot be added
@@ -192,8 +210,7 @@ export interface EdgeSet { edges: WireEdge[]; truncated: boolean }
 export type ErrorCode =
   | 'E_BAD_REQUEST'        // malformed/invalid params (not retryable)
   | 'E_NOT_FOUND'          // unknown source or node
-  | 'E_UNAUTHORIZED'       // missing/invalid bearer token
-  | 'E_FORBIDDEN_HOST'     // Host/Origin not allowlisted
+  | 'E_FORBIDDEN_HOST'     // Host header not allowlisted (DNS-rebinding defence, not authentication)
   | 'E_METHOD_NOT_ALLOWED' // any non-GET
   | 'E_SOURCE_UNAVAILABLE' // store/CLI cannot be opened right now (retryable)
   | 'E_SOURCE_BUSY'        // store lease/busy; retry later (retryable)
@@ -214,57 +231,43 @@ export interface DomainErrorDetails {
 }
 /** The complete JSON body of any non-2xx response from an apigen operation. */
 export interface ApiErrorBody {
-  code: 'invalid_argument' | 'unauthenticated' | 'permission_denied' | 'not_found' | 'internal';
+  code: 'invalid_argument' | 'permission_denied' | 'not_found' | 'internal';
   message: string;
   details?: DomainErrorDetails;              // absent only for framework-level failures (e.g. malformed query)
 }
-
-// ---------- Live events (WS) ----------
-export type ServerEvent =
-  | { type: 'hello'; apiVersion: typeof API_VERSION; sources: SourceInfo[] }
-  | { type: 'source-changed'; sourceId: SourceId; watermark: string }
-  | { type: 'source-health'; sourceId: SourceId; health: SourceHealth }
-  | { type: 'pong'; t: number };
-export type ClientControl =                  // control messages only; there is no data-mutating message
-  | { type: 'subscribe'; sourceId: SourceId }
-  | { type: 'unsubscribe'; sourceId: SourceId }
-  | { type: 'ping'; t: number };
 ```
 
-### B0. The API (apigen source) — `libs/graph-source/src/api/graph-api.ts`
+### B0. The API (the client ts) — `extensions/services/graph-explorer/src/client.ts`
 
 Normative. Every parameter is a primitive or array of primitives (so apigen classifies each operation as
-safe => `GET`); every return type is a `wire.ts` type. The first `ctx` parameter is injected by apigen
-(not part of the HTTP schema); `GraphApiCtx` is supplied by the package's `createClient()` in the service.
-The service mounts the routes at `routePrefix=/api/v1`, namespace `graph`, i.e. `GET /api/v1/graph/<fn>?...`;
-responses are apigen's `{ "result": <return type> }`.
+safe => `GET`); every return type is a `wire.ts` type. There is no injected context: `client.ts` builds its
+source registry lazily from typed config. The public URL of an operation is `/api` + the path apigen projects
+(B0a); responses are apigen's `{ "result": <return type> }`.
 
 ```typescript
 import type {
   SourceInfo, GraphSchema, GraphWindow, NodeDetail, NodePage, SearchPage, EdgeSet,
 } from './wire';
 
-/** Injected by apigen at dispatch; invisible to clients. */
-export interface GraphApiCtx { readonly sources: ReadonlyMap<string, import('../contract/graph-source').GraphSource>; readonly signal: AbortSignal }
 
-export async function listSources(ctx: GraphApiCtx): Promise<SourceInfo[]>;            // never opens a store
-export async function getSchema(ctx: GraphApiCtx, sourceId: string): Promise<GraphSchema>;
-export async function getOverview(ctx: GraphApiCtx, sourceId: string, kinds?: string[], limit?: number, cursor?: string): Promise<GraphWindow>;
-export async function getNode(ctx: GraphApiCtx, sourceId: string, nodeId: string): Promise<NodeDetail>;
+export async function listSources(probeIds?: string[]): Promise<SourceInfo[]>; // never opens a store unless probeIds names a source, which then gets a cheap watermark probe
+export async function getSchema(sourceId: string): Promise<GraphSchema>;
+export async function getOverview(sourceId: string, kinds?: string[], limit?: number, cursor?: string): Promise<GraphWindow>;
+export async function getNode(sourceId: string, nodeId: string): Promise<NodeDetail>;
 export async function getNeighbourhood(
-  ctx: GraphApiCtx, sourceId: string, nodeId: string,
+  sourceId: string, nodeId: string,
   depth?: 1 | 2 | 3, direction?: 'in' | 'out' | 'both', rels?: string[], kinds?: string[],
   maxNodes?: number, maxPerNode?: number, cursor?: string,
 ): Promise<GraphWindow>;
-export async function getCommunityMembers(ctx: GraphApiCtx, sourceId: string, nodeId: string, limit?: number, cursor?: string): Promise<GraphWindow>; // includes externalEdges
+export async function getCommunityMembers(sourceId: string, nodeId: string, limit?: number, cursor?: string): Promise<GraphWindow>; // includes externalEdges
 /**
  * Plain (non-aggregated) live edges between two id sets, in either direction, for revealing edges between a
  * window's new nodes and nodes already on screen. Max MAX_IDS_PER_EDGE_QUERY ids per side (client chunks);
  * result capped at HARD_MAX_PAGE edges with `truncated`. Ids not in the source are ignored.
  */
-export async function getEdgesBetween(ctx: GraphApiCtx, sourceId: string, fromIds: string[], toIds: string[], rels?: string[]): Promise<EdgeSet>;
-export async function listNodes(ctx: GraphApiCtx, sourceId: string, kind?: string, limit?: number, cursor?: string): Promise<NodePage>;
-export async function searchNodes(ctx: GraphApiCtx, sourceId: string, q: string, kinds?: string[], limit?: number, cursor?: string): Promise<SearchPage>;
+export async function getEdgesBetween(sourceId: string, fromIds: string[], toIds: string[], rels?: string[]): Promise<EdgeSet>;
+export async function listNodes(sourceId: string, kind?: string, limit?: number, cursor?: string): Promise<NodePage>;
+export async function searchNodes(sourceId: string, q: string, kinds?: string[], limit?: number, cursor?: string): Promise<SearchPage>;
 ```
 
 Semantics: `getOverview` returns community meta-nodes + aggregated
@@ -275,17 +278,16 @@ importance desc, degree desc, id asc, reporting exactly what it omitted as `stub
 `HARD_MAX_NODES` and the clamp is reported in `GraphWindow.clamped`; `searchNodes` needs `q.length >= 2`,
 `limit` <= 50; `listNodes` is keyset-paged.
 
-Other routes (not part of the apigen source): `GET /_meta/health` (apigen health mount; opens no store),
+Other routes (not part of the client ts; served by the service's own listener): `GET /_meta/health` (aggregates apigen's merged `/_meta/health`; opens no store),
 static `GET /` and `/assets/*`
-(hashed, `Cache-Control: immutable`, SPA fallback to `index.html`), and `WS /api/v1/events` carrying
-`ServerEvent`/`ClientControl`.
+(hashed, `Cache-Control: immutable`, SPA fallback to `index.html`). There is no WebSocket route.
 
-Error mapping. apigen has five canonical error codes (`invalid_argument` 400, `unauthenticated` 401,
+Error mapping. apigen has five canonical error codes (`invalid_argument` 400, `unauthenticated` 401 — unused here,
 `permission_denied` 403, `not_found` 404, `internal` 500 — `@adhd/apigen-base-errors`). The `ErrorCode` union
 above is the **domain** code; `GraphSourceError.code` maps to a canonical code, and the domain code +
 `retryable` travel in `ApiErrorBody.details` (`DomainErrorDetails`). Verified by reading
 `/Users/nix/dev/node/adhd/packages/apigen/apigen-base-errors/src/lib/errors.ts` (`ApiError.details?: unknown`,
-`toJSON()`) and `apigen-plugin-api-fastify/src/lib/run.ts:95-115` (HTTP body = `err.toJSON()`); G-1b's
+`toJSON()`) and `apigen-plugin-api-fastify/src/lib/run.ts:95-115` (HTTP body = `err.toJSON()`; `serve` runs this plugin per source); G-1b's
 integration test (AC-G69) confirms it end-to-end. Use the structural `isApiError` (never `instanceof`; the
 packages bundle private copies).
 
@@ -293,12 +295,11 @@ packages bundle private copies).
 |---|---|---|
 | `E_BAD_REQUEST` | `invalid_argument` | no |
 | `E_NOT_FOUND` | `not_found` | no |
-| `E_UNAUTHORIZED` | `unauthenticated` | no |
 | `E_FORBIDDEN_HOST` | `permission_denied` | no |
 | `E_UNSUPPORTED` | `invalid_argument` | no |
 | `E_SOURCE_UNAVAILABLE`, `E_SOURCE_BUSY`, `E_SOURCE_TIMEOUT`, `E_INTERNAL` | `internal` | yes / yes / yes / no |
 
-`E_METHOD_NOT_ALLOWED` is produced by the front gate (not apigen) for any non-GET to `/api/**`; its body is
+`E_METHOD_NOT_ALLOWED` and `E_FORBIDDEN_HOST` are produced by the service's own listener (not apigen) for any non-GET to `/api/**` and any disallowed `Host` header; its body is
 the same `ApiErrorBody` with canonical `invalid_argument` -> HTTP 405 (the gate sets the status explicitly).
 Client-only codes (`E_NETWORK`, `E_ABORTED`, `E_SCHEMA_MISMATCH`) never appear on the wire.
 
@@ -309,15 +310,14 @@ Client-only codes (`E_NETWORK`, `E_ABORTED`, `E_SCHEMA_MISMATCH`) never appear o
   literal checked by the compiler against `paths` in the generated schema. A const `OPS` map in
   `src/api/ops.ts` is typed `satisfies Record<GraphApiFn, keyof paths>`, so a rename or format change in
   apigen fails `typecheck`, not runtime. UI-SPEC's assumed `/api/v1/graph/<operationId>` is therefore
-  superseded by "whatever `openapi.json` `paths` says".
+  superseded by "the public mount `/api` + whatever `openapi.json` `paths` says".
 - **What apigen emits (read from source):** `operationId` is `op.id` (`codegen/openapi/src/lib/to-openapi.ts:136`);
-  the served route is `routePrefix + plan.http.route` (`apigen-plugin-api-fastify/src/lib/run.ts:187-188`) from
+  the served route is `plan.http.route` (`apigen-plugin-api-fastify/src/lib/run.ts:187-188`; `serve` adds no prefix) from
   `buildOpPlan()`/`project()`, "byte-identical to the OpenAPI spec's `paths`" (`route-projection.ts` header);
   synthesized ids have the form `<kebab namespace>/<kebab fn>` (`route-projection.ts` `operationFor`).
 - **Not confirmable by reading (apigen's own docs disagree):** the plugin README shows camelCase routes
   (`GET /api/getUser?id=abc`) while `to-openapi.ts`'s doc comment shows kebab-case
-  (`/transform/humanize/humanize-bytes`). Expected for this contract: `operationId = graph/get-neighbourhood`
-  style and path `/api/v1/graph/get-neighbourhood` (kebab) — **G-1b must run the pinned generators and record
+  (`/transform/humanize/humanize-bytes`). Expected for this contract (from `serve.ts`'s documented route shape): `operationId = <namespace>/<file>/<op>`-style and public path `/api/<namespace>/<file-stem>/get-neighbourhood` (kebab, file segment always present) — **G-1b must run the pinned generators and record
   the exact `operationId` and path for all 9 operations in `SPIKE-apigen.md` (AC-G77)**; nothing else in the
   plan depends on the answer thanks to the rule above.
 - **Array query parameters (`rels`, `kinds`, `fromIds`, `toIds`):** contract = OpenAPI default
@@ -330,19 +330,12 @@ Client-only codes (`E_NETWORK`, `E_ABORTED`, `E_SCHEMA_MISMATCH`) never appear o
   (`rels: string`), forbid commas in rel/kind/id values at the adapter, and change the client serializer; the
   `ops.ts` typing makes the change mechanical. Ids are `uid` strings (no commas, `|` or `&`; adapter test).
 
-### B0b. Authentication flow (browser)
+### B0b. No authentication (owner decision 2026-10-22)
 
-- Loopback bind with empty `auth_token`: no token; defended by Host/Origin gate (ARCHITECTURE D5).
-- `auth_token` set (mandatory for non-loopback): the **static app (`/`, `/assets/*`) and `/_meta/health`
-  are served without a token** (they contain no graph data; health returns only `{ "status": "ok" }`).
-  Every `/api/v1/**` request and the WebSocket require the token.
-- SPA flow: first `listSources` call returns 401 `E_UNAUTHORIZED` -> `TokenGate` dialog -> the token is held in
-  `sessionStorage` (tab-scoped, never `localStorage`, never in the URL), added by an `openapi-fetch` middleware as
-  `Authorization: Bearer <token>`. WebSocket: browsers cannot set headers, so the client offers subprotocols
-  `["graph-explorer.v1", "bearer.<token>"]`; the server authenticates from the second, selects
-  `graph-explorer.v1`, and never logs subprotocol values. **`?token=` is rejected by the server** (query strings
-  leak via logs/Referer) — this removes the earlier draft's second option. A wrong token => 401 on HTTP, close
-  code 4401 on WS. No cookies are ever set, so CSRF does not apply.
+There is no token, bearer header, login dialog, cookie or WebSocket subprotocol, and no `auth_token`/`bind_address`
+config. The listener binds `127.0.0.1` only. The `Host` header allowlist (`127.0.0.1:<port>`, `localhost:<port>`; else
+403 `E_FORBIDDEN_HOST`) is a DNS-rebinding defence, not authentication. No CORS headers are sent (same-origin app).
+Read-only is structural: the contract has no write operation and the listener answers 405 to any non-GET.
 
 ---
 
@@ -383,7 +376,7 @@ export interface GraphSource {
   edgesBetween(q: { fromIds: readonly NodeId[]; toIds: readonly NodeId[]; rels?: readonly string[]; signal: AbortSignal }): Promise<EdgeSet>;
   listNodes(q: { kind?: string; limit: number; cursor?: Cursor; signal: AbortSignal }): Promise<NodePage>;
   search(q: { text: string; kinds?: readonly string[]; limit: number; cursor?: Cursor; signal: AbortSignal }): Promise<SearchPage>;
-  /** Cheap change marker (O(1)/O(log n)); MUST NOT scan. null => source cannot tell (client polls via refetch). */
+  /** Cheap change marker (O(1)/O(log n)); MUST NOT scan. null => source cannot tell (Refresh always refetches). */
   watermark(signal: AbortSignal): Promise<string | null>;
   /** Release any held connection/process/lease. Idempotent. Called on idle and on shutdown. */
   close(): Promise<void>;
