@@ -135,5 +135,6 @@ function main() {
 }
 
 if (process.argv[1] && import.meta.url === `file://${process.argv[1]}`) {
-  process.exit(main());
+  // exitCode, not process.exit(): see check-suite-tree-state.mjs (pipe truncation on Node 20).
+  process.exitCode = main();
 }

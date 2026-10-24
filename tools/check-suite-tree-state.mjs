@@ -380,5 +380,7 @@ function main() {
 }
 
 if (process.argv[1] && import.meta.url === `file://${process.argv[1]}`) {
-  process.exit(main());
+  // exitCode, not process.exit(): process.exit() can truncate buffered stdout on a
+  // pipe (Node 20 cut --json output at 8192 bytes, breaking guard BL-28f22e8d/BL-456).
+  process.exitCode = main();
 }
