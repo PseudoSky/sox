@@ -40,7 +40,7 @@ Three divergent definitions of the *same* agent exist today:
 |---|---|---|---|
 | `extensions/agents/researcher/researcher.md` | **opencode**: `name`, `description`, `mode: all`, `temperature: 0.4`, `permission: {…}` | `tools.search.*`, `tools["memory-server"].*` | `entrypoint` in `extension.json` |
 | `extensions/agents/researcher/researcher-claude.md` | **claude**: `name`, `description`, `tools: Read, Bash, …, mcp__search__*, mcp__memory-server__*, mcp__backlog__*`, `model: sonnet`, `version: v1.0.1` | `mcp__search__*`, `mcp__memory-server__*` + an extra "Resolve names from your ACTUAL tool list" block | **orphan** — referenced by nothing (`rg researcher-claude` → 0 hits outside this dir) |
-| `~/dev/ai/claude-agents/categories/10-research-analysis/researcher.md` | **claude**: same as above but fully-expanded tool names (`mcp__search__agent_browser_search_mcp_source_search`, …) | same expanded names | referenced by `extension.json` `install.source` |
+| `~/dev/ai/claude-agents/categories/10-research-analysis/researcher.md` | **claude**: same as above but fully-expanded tool names (`mcp__search__stealth_search`, …) | same expanded names | referenced by `extension.json` `install.source` |
 
 Concrete divergences measured (2026-08-29):
 
@@ -50,7 +50,7 @@ Concrete divergences measured (2026-08-29):
    - codex: **no frontmatter at all** — `[agents.<name>]` in TOML `config.toml`
 2. **Prose tool-naming** — the "Tool naming — read this before your first call"
    section hardcodes `tools.search.agent_search` (opencode) vs
-   `mcp__search__agent_browser_search_mcp_source_search` (claude), and the two
+   `mcp__search__stealth_search` (claude), and the two
    files also diverge on the memory fallback path (`docs/research/fallback/` vs
    `.research-fallback/`).
 3. **`extension.json` self-contradiction** — `install.source` points at the
@@ -335,11 +335,11 @@ a host-prefixed tool. Instead the renderer maps **logical** tool references to
      prefixes; built-ins by codex's own tool names.
    This is the analogue of the existing `McpConfig.keyPath()` per-host builder.
 3. **Server-specific prefix (data, not host code).** The concrete server key —
-   e.g. claude's `agent_browser_search_mcp_source` for the search server, or
+   e.g. claude's `search` for the search server, or
    `memory-server` — is **not derivable from (host, logicalName)**. It is the
    MCP server's own registration identity, supplied as **data**: the manifest's
    per-host override (`render.<host>.toolMap`). Never a hardcoded string in the
-   host module — hardcoding `agent_browser_search_mcp_source` there would
+   host module — hardcoding `search` there would
    reintroduce exactly the baked-in host-specific name this spec removes.
 
    For determinism, the override is the **sole render-time source**: the renderer

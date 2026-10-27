@@ -103,7 +103,7 @@
         "mcp__backlog__*"
       ],
       "toolMap": {
-        "search": "agent_browser_search_mcp_source",
+        "search": "search",
         "memory-server": "memory-server",
         "backlog": "backlog"
       }

@@ -245,7 +245,7 @@ Three host shapes, one source:
 (`SEARCH(...)`, `memory_recall(...)`), never a host-prefixed callable. Put shared metadata in
 `agent`; put host-divergent fields (`tools`, `model`, `version`, `permission`) in `render.<host>`.
 Concrete MCP server keys that a host module can't derive (e.g. claude's
-`agent_browser_search_mcp_source`) go in `render.<host>.toolMap`.
+`search`) go in `render.<host>.toolMap`.
 
 **Validate** — `soxe validate <dir>/extension.json` renders the agent for **every** host in
 `install.hosts` and fails if any renderer throws or produces an empty artifact.

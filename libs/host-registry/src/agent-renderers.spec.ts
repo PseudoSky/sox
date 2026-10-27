@@ -58,7 +58,7 @@ describe('claude renderer', () => {
   it('honours override tools + toolMap server key', () => {
     const r = agentRenderers.claude.render(researcherIr, prose, {
       tools: ['Read', 'Bash', 'mcp__search__*'],
-      toolMap: { search: 'agent_browser_search_mcp_source' },
+      toolMap: { search: 'stealth-search' },
       version: 'v1.0.1',
     });
     const content = (r as { content: string }).content;

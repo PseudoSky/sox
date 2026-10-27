@@ -113,7 +113,7 @@
       "toolMap": {
         "memory-server": "memory-server",
         "gitnexus": "gitnexus",
-        "search": "agent_browser_search_mcp_source"
+        "search": "search"
       }
     },
     "opencode": {
