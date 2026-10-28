@@ -20,7 +20,7 @@
  * client.ts so that the `--source` token isolates it from its siblings), so the four scenarios run concurrently and pay one
  * startup, not four. afterAll group-kills and `reapBySource`s every instance, then asserts nothing is left.
  *
- * Red records (seeded faults, failing assertion quoted): SPIKE-apigen.md section "Test teeth" (rows G-launch-1 .. G-launch-4).
+ * Red records (seeded faults, failing assertion quoted): SPIKE-apigen.md section "Test teeth" (rows G-launch-1 .. G-launch-3).
  *
  * Light risk map:
  *   AC-G65(c) shape    -> a second front or run child per instance; the launcher not the group leader; the apigen child detached.

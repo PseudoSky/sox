@@ -6,7 +6,7 @@ the standard OpenAPI client on the UI; no auth, no websockets). This spike confi
 contract text must follow. Every number below was measured in this checkout (Darwin 24, Node v24.11.1) on 2026-10-28.
 
 Executable evidence lives in `extensions/services/graph-explorer/test/served.e2e.spec.ts` (real serve process) and
-`test/generate.spec.ts`; the harness scripts used for the process-shape experiment are embedded at the end.
+`test/generate.spec.ts`; the process-shape evidence for (c) is the committed `test/process-shape.e2e.spec.ts`; the original harness scripts are kept at the end for the record.
 
 ## (a) Invocation and loopback-only binding
 
@@ -84,7 +84,7 @@ Process shape (`ps -o pid,ppid,pgid` from the harness): exactly three processes 
 67159 ppid 67073 pgid 67071      apigen run --type api-fastify --source <client> --namespace served-client --opt port=53175 --opt host=127.0.0.1 --use health
 ```
 
-Termination evidence (harness embedded below; raw output of the run quoted here):
+Termination evidence (first measured with the harness embedded below, now asserted by the committed `extensions/services/graph-explorer/test/process-shape.e2e.spec.ts` against the fixture launcher `test/fixtures/orphan-launcher.fixture.cjs`, each test cited `000454e5 AC-G65(c)`):
 
 | scenario | result |
 |---|---|
@@ -231,6 +231,13 @@ else in the pipeline failed). Totals are from vitest's summary of the same run; 
 | G-served-1 | `served.e2e.spec.ts` | `src/runtime.ts`: `LIST_SEPARATOR = ','` -> `';'` (same run as G-client-2) | "getNeighbourhood rels (two values) arrives split exactly as the direct call splits it": `AssertionError: expected [ 'A,B' ] to deeply equal [ 'A', 'B' ]`; "201 ids on a side is a 400 E_BAD_REQUEST from the server layer": `AssertionError: expected 200 to be 400` | 10 failed, 93 passed |
 | G-served-2 | `served.e2e.spec.ts` | `src/client.ts`: append the tenth export `ping` (same run as G-generate-3) | "the nine generated paths, re-rooted at the fixture namespace, are exactly the routes the front serves": `AssertionError: expected [ 'get-community-members', …(9) ] to deeply equal [ 'get-community-members', …(8) ]` (extra `"ping"`) | 5 failed, 98 passed |
 | G-served-3 | `served.e2e.spec.ts` | `src/client.ts`: `getNeighbourhood(... maxNodes: number = 400, ...)` -> `maxNodes?: number,` (drops the literal default apigen needs to coerce a query number) | "numeric options are coerced from the query string (defaults make them plain numbers) and an out-of-range depth is rejected": `AssertionError: expected undefined to deeply equal { requestedMaxNodes: 5000, …(1) }`; the other served-route tests fail with `AssertionError: expected 400 to be 200` | 14 failed (client, generate and served files), rest passed |
+| G-launch-1 | `process-shape.e2e.spec.ts` | `orphan-launcher.fixture.cjs`: `process.on('SIGTERM', stop);` -> `process.on('SIGTERM', () => {});` | "one front + one run child per instance; SIGTERM to the launcher leaves zero processes": `Error: timed out after 20000 ms waiting for zero processes after SIGTERM; processes: [{"pid":9740,"ppid":6487,"pgid":9740,...` | 1 failed, 106 passed |
+| G-launch-2 | `process-shape.e2e.spec.ts` | `orphan-launcher.fixture.cjs`: apigen child `detached: false` -> `detached: true` (child leaves the launcher's group) | all four scenarios fail the shape check, e.g. "kill -9 of the launcher orphans exactly ...": `AssertionError: expected 4370 to be 4006 // Object.is equality` (serve pgid != launcher pgid) | 4 failed |
+| G-launch-3 | `process-shape.e2e.spec.ts` | `libs/host-runtime/src/reaper.ts`: `reapBySource` -> `reapByIdentity(identityToken(source) + '.x', opts)` | "after kill -9, reapBySource(<client.ts>) clears the orphans and names them": `AssertionError: expected false to be true` | 1 failed, 106 passed |
+
+The three G-launch rows ran under `npx nx test graph-explorer` (exit 1 each; clean run exit 0, 5 files, 107 tests). The group-kill and
+kill -9 hazard scenarios are caught by G-launch-2's shape assertions; a deliberately weaker-than-asserted launcher (a child that
+does not orphan on `kill -9`) is not seeded because it needs a different CLI, not a one-edit fault.
 
 The only seeded fault that the e2e file did not catch at first was the tenth export (the file requested routes by name
 only); G-served-2 is the assertion added for it. The test-only changes (AST scan of `process.env`, the ts-morph export
