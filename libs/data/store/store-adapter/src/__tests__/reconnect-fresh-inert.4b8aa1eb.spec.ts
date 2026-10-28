@@ -25,18 +25,39 @@
  * Gap statement (S): none — the race is a same-process timer/handle interaction
  * and is fully observable in process.
  *
- * RED runs (recorded; `npx nx test store-adapter -- reconnect-fresh-inert`, tree @73766855
- * for AC1/AC2, @e4c42a10 for M2):
- *  - AC1: `expect(poisonEvents).toEqual([])` received
- *         [["store_adapter.turso.connection.poisoned", { error: "connection 2 is closed" }]]
- *  - AC2: `expect(internals(fresh)._idleFlushTimer).toBeNull()` received a live Timeout
- *  - M2 (op on the discarded `fresh` after the survivor released the shared handle):
- *         ETursoDriverWorkerExited: connection 10 is closed
- *  - m3 (which adapter persisted) / m5 / m6 are test-strength changes, proven by seeded
- *    faults: removing `transferDeepVerifyMembership(fresh, this)` from `_reconnectBody`
- *    fails the AC1 test (`integrityInserts.fresh` > 0); removing any one of the
- *    `_performIdleFlushBody`, heartbeat-body, `_checkWalCapAndFlush`,
- *    `_recoverReplacedWalIfNeeded` guards fails the in-flight test (all now killed).
+ * Timing: the idle-window assertion (AC1) runs on a virtual clock (`vi.useFakeTimers`
+ * for setTimeout/setInterval/Date only; driver I/O stays real) via `advanceUntil`, so the
+ * idle windows are exact in virtual time and host load cannot shrink them. The remaining
+ * real-time waits (`waitUntil`: adapter released, 2 s) poll a CONDITION with a generous
+ * ceiling; they assert nothing about duration.
+ *
+ * Seeded-fault records. Each fault was applied to the current `turso-adapter.ts`, run with
+ * `npx nx test store-adapter -- reconnect-fresh-inert` (exit 1), the failing ASSERTION
+ * captured, and the file restored with `git restore`:
+ *  - drop `fresh._discardAfterAdoption(this)` in `_reconnectBody`:
+ *      AC1  AssertionError: expected [ 'connection 3 is closed', …(1) ] to deeply equal []
+ *      AC2  AssertionError: expected { Object (_idleTimeout, _idlePrev, ...) } to be null
+ *      M2 (op on `fresh`)  ETursoDriverWorkerExited: connection 15 is closed
+ *  - drop `transferDeepVerifyMembership(fresh, this)` (m3):
+ *      AC1  AssertionError: expected 0 to be greater than 0   (`integrityInserts.survivor`)
+ *  - drop the `if (this._discarded) return;` guard in, one at a time:
+ *      `_armIdleFlush`                AssertionError: expected { Object (_idleTimeout, _idlePrev, ...) } to be null
+ *      `_checkWalCapAndFlush`         AssertionError: expected "executeAll" to not be called at all, but actually been called 1 times
+ *      `_armWalOwnershipHeartbeat`    AssertionError: expected { Object (_idleTimeout, _idlePrev, ...) } to be null
+ *      `_recoverReplacedWalIfNeeded`  AssertionError: expected true to be false // Object.is equality
+ *  - `db` back to a one-shot copy (the pre-forwarding `this.db = survivor.db` in `_trackOp` /
+ *    `_ensureHealthy`, and a getter that returns the copy):
+ *      mid-op swap   ETursoDriverWorkerExited: connection 15 is closed
+ *      unwrap()      AssertionError: expected DriverConnectionImpl{ …(4) } to be DriverConnectionImpl{ …(4) } // Object.is equality
+ *  - `_discardAfterAdoption` stops setting `_survivor` (no delegation):
+ *      M2 (op on `fresh`)  ETursoDriverWorkerExited: connection 10 is closed
+ *      unwrap()            AssertionError: expected DriverConnectionImpl{ …(4) } not to be DriverConnectionImpl{ …(4) } // Object.is equality
+ *
+ * Not red under the one-shot-copy fault: the `transaction()` test. `_ensureHealthy` re-copied
+ * the handle after the survivor's check, so a swap between the check and BEGIN was already
+ * followed; that test pins the end-to-end behavior (BEGIN, tx handle, COMMIT and 5 concurrent
+ * writers on the post-swap handle; no poison event) and is killed by the two faults above that
+ * remove delegation/latching, not by the copy fault. The copy fault is killed by the mid-op test.
  */
 import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -107,6 +128,12 @@ const hasTurso = (() => {
 const tursoDescribe = hasTurso ? describe : describe.skip;
 
 const IDLE_MS = 120;
+/** Real timer functions captured before any fake clock is installed (see `advanceUntil`). */
+const realSetTimeout = globalThis.setTimeout;
+/** Only the clock sources the adapter's idle logic reads are faked; the driver's I/O stays real. */
+const FAKE_CLOCK: NonNullable<Parameters<typeof vi.useFakeTimers>[0]> = {
+  toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'],
+};
 /** Any existing file: deep-verify only `existsSync`s the verifier entry before forking. */
 const VERIFIER_ENTRY = fileURLToPath(import.meta.url);
 
@@ -141,6 +168,7 @@ afterAll(() => {
   rmSync(tmpDir, { recursive: true, force: true });
 });
 afterEach(() => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
 });
 
@@ -153,6 +181,43 @@ async function waitUntil(predicate: () => Promise<boolean> | boolean, timeoutMs:
   while (!(await predicate())) {
     if (Date.now() > deadline) throw new Error(`timed out after ${timeoutMs}ms waiting for: ${label}`);
     await new Promise((r) => setTimeout(r, 25));
+  }
+}
+
+/**
+ * Virtual-clock wait. Advances the fake clock in `stepMs` increments until `predicate`
+ * holds; between steps it yields real time so the (real) driver I/O can settle. The
+ * bound is VIRTUAL time, so a loaded host cannot turn the idle-window assertions into
+ * a race: the adapter's idle timers fire after exactly `idle_window_ms` of virtual time
+ * regardless of how slowly the I/O between them progresses.
+ */
+/** Rejects after `ms` of REAL time, so a wedged driver call cannot hang the suite on a virtual clock. */
+function bounded<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const t = realSetTimeout(() => reject(new Error(`no settle within ${ms}ms real time: ${label}`)), ms);
+    promise.then(
+      (v) => {
+        clearTimeout(t);
+        resolve(v);
+      },
+      (e: unknown) => {
+        clearTimeout(t);
+        reject(e instanceof Error ? e : new Error(String(e)));
+      },
+    );
+  });
+}
+
+async function advanceUntil(
+  predicate: () => Promise<boolean> | boolean,
+  maxVirtualMs: number,
+  label: string,
+  stepMs = 20,
+): Promise<void> {
+  for (let elapsed = 0; !(await bounded(Promise.resolve(predicate()), 5_000, label)); elapsed += stepMs) {
+    if (elapsed >= maxVirtualMs) throw new Error(`virtual clock advanced ${maxVirtualMs}ms without: ${label}`);
+    await vi.advanceTimersByTimeAsync(stepMs);
+    await new Promise<void>((r) => realSetTimeout(r, 2));
   }
 }
 
@@ -206,6 +271,10 @@ tursoDescribe('4b8aa1eb — a reconnect\'s discarded `fresh` adapter is inert af
     const errors = vi.spyOn(log, 'error');
     const { a, freshes } = await releasedOwnerWithDeepOwed('ac1');
     const pingErrors: string[] = [];
+    // Virtual clock from here on: the idle windows, the busy-ping cadence and the fake
+    // verifier's result delay all elapse in virtual time (`advanceUntil`), so no
+    // wall-clock margin decides the outcome.
+    vi.useFakeTimers(FAKE_CLOCK);
     // The survivor is busy (the memory-server shape): it never idles, so its OWN
     // idle flush never masks a foreign close of its connection.
     const ping = setInterval(() => {
@@ -213,20 +282,30 @@ tursoDescribe('4b8aa1eb — a reconnect\'s discarded `fresh` adapter is inert af
         pingErrors.push(err instanceof Error ? err.message : String(err));
       });
     }, 20);
+    // A wait that fails (a poisoned survivor can wedge the verifier) must not mask the
+    // diagnostic assertions below: record it, assert on the poison evidence first, then rethrow.
+    let waitFailure: Error | undefined;
     try {
       // First ping reconnects (release path) and schedules the owed deep verify.
-      await waitUntil(() => harness.forks > 0, 5_000, 'deep verifier forked');
+      await advanceUntil(() => harness.forks > 0, 5_000, 'deep verifier forked');
       expect(freshes.length).toBeGreaterThan(0);
       // Run for several idle windows, past the fake verifier's result.
-      await waitUntil(async () => (await readDeepVerifyState(a))?.status === 'ok', 8_000, 'deep verify recorded ok');
-      await _activeDeepVerifyForTest(a.config.dbPath ?? '')?.done;
+      await advanceUntil(async () => (await readDeepVerifyState(a))?.status === 'ok', 8_000, 'deep verify recorded ok');
+      // Several MORE idle windows of virtual time with the survivor still pinging.
+      await vi.advanceTimersByTimeAsync(IDLE_MS * 4);
+      await bounded(Promise.resolve(_activeDeepVerifyForTest(a.config.dbPath ?? '')?.done), 5_000, 'deep verify done');
+    } catch (err) {
+      waitFailure = err instanceof Error ? err : new Error(String(err));
+      log.warn('test.reconnect_fresh_inert.wait_failed', { error: waitFailure.message });
     } finally {
       clearInterval(ping);
+      vi.useRealTimers();
     }
 
     expect(pingErrors).toEqual([]);
     const poisonEvents = errors.mock.calls.filter(([event]) => event === 'store_adapter.turso.connection.poisoned');
     expect(poisonEvents).toEqual([]);
+    if (waitFailure !== undefined) throw waitFailure;
     expect(a.connectionHealth).toBe('healthy');
     // AC3: the integrity result persisted after the deep pass is the deep one.
     const persisted = await readIntegrityResult(a);
@@ -399,7 +478,6 @@ tursoDescribe('4b8aa1eb — a reconnect\'s discarded `fresh` adapter is inert af
       internals(a)._poisoned = true;
       await a.executeGet('SELECT 1 AS x');
       expect(internals(a).db).not.toBe(oldHandle); // precondition: the handle really swapped
-      expect(internals(fresh).db).toBe(internals(a).db); // forwards, not a copy
 
       gateOpen();
       const finalHandle = await op;

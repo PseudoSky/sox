@@ -12,15 +12,28 @@
  *               check while idle for the rest of the process).
  *  - m4:        after a repair with a deep verify owed, the outcome is persisted
  *               through `fresh` instead of the survivor (membership not transferred).
+ *  - M2:        `fresh` serves ops/`unwrap()` from a stale copy of the survivor's handle
+ *               after the survivor swaps it (or does not delegate to the survivor at all).
  * Tier S (real adapter and driver, temp store; only `fork` is replaced). Gap: none.
  *
- * RED runs (recorded; commands `npx nx test store-adapter -- repair-reopen-fresh-inert`):
- *  - idle, against a1ca7d8a^ (no latch):
+ * Timing: the idle-window test runs on a virtual clock (setTimeout/setInterval/Date faked,
+ * installed BEFORE the reopen so `fresh`'s self-armed idle timer is virtual; driver I/O stays
+ * real). The m4 test's `waitUntil` polls conditions (fork happened, state 'ok') with generous
+ * ceilings and asserts nothing about duration.
+ *
+ * Seeded-fault records (applied to the current `turso-adapter.ts`, `npx nx test store-adapter --
+ * repair-reopen-fresh-inert` exit 1, failing assertion captured, file restored with `git restore`):
+ *  - idle: drop the repair path's `fresh._discardAfterAdoption(this)`:
  *      AssertionError: expected [ 'connection 2 is closed' ] to deeply equal []
- *  - M1, against e4c42a10 (latch without heartbeat re-arm):
+ *      and M2: AssertionError: expected null to be TursoAdapterImpl{ …(52) } // Object.is equality
+ *  - M1: drop the repair path's `this._armWalOwnershipHeartbeat()`:
  *      AssertionError: expected null not to be null   (`_walOwnershipHeartbeatTimer`)
- *  - m4, against e4c42a10 (no membership transfer in the repair path):
+ *  - m4: drop the repair path's `transferDeepVerifyMembership(fresh, this)`:
  *      AssertionError: expected 0 to be greater than 0   (survivor upserts; the write went through `fresh`)
+ *  - M2: `db` back to a one-shot copy:
+ *      AssertionError: expected DriverConnectionImpl{ …(4) } to be DriverConnectionImpl{ …(4) } // Object.is equality
+ *  - M2: `_discardAfterAdoption` stops setting `_survivor`:
+ *      AssertionError: expected null to be TursoAdapterImpl{ …(52) } // Object.is equality
  */
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -86,6 +99,10 @@ const hasTurso = (() => {
 const tursoDescribe = hasTurso ? describe : describe.skip;
 
 const IDLE_MS = 100;
+const realSetTimeout = globalThis.setTimeout;
+const FAKE_CLOCK: NonNullable<Parameters<typeof vi.useFakeTimers>[0]> = {
+  toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'],
+};
 const VERIFIER_ENTRY = fileURLToPath(import.meta.url);
 type OpenReal = (...args: unknown[]) => Promise<TursoAdapterImpl>;
 interface Internals {
@@ -105,6 +122,7 @@ afterAll(() => {
   rmSync(tmpDir, { recursive: true, force: true });
 });
 afterEach(() => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
 });
 
@@ -151,20 +169,37 @@ tursoDescribe('4b8aa1eb AC2 — the repair reopen\'s discarded `fresh` adapter',
     const { freshes } = recordFreshes(a);
     const errors = vi.spyOn(log, 'error');
 
-    await a.withConnectionClosedForRepair(async () => undefined);
-    expect(freshes).toHaveLength(1);
-
-    // Keep the survivor busy past several idle windows so ITS idle flush can
-    // never mask a foreign release of its connection.
+    // The fake clock is installed BEFORE the reopen: the discarded `fresh` self-arms its
+    // idle flush inside `_openReal()`, and that timer must live on the virtual clock for
+    // the idle window below to be measured in virtual time. Real time is only yielded so
+    // the driver I/O can settle, so host load cannot shrink or stretch the window.
+    vi.useFakeTimers(FAKE_CLOCK);
     const failures: string[] = [];
-    const deadline = Date.now() + IDLE_MS * 5;
-    while (Date.now() < deadline) {
-      try {
-        await a.executeGet('SELECT 1 AS x');
-      } catch (err) {
-        failures.push(err instanceof Error ? err.message : String(err));
+    try {
+      let repaired = false;
+      const repair = a.withConnectionClosedForRepair(async () => undefined).finally(() => {
+        repaired = true;
+      });
+      while (!repaired) {
+        await vi.advanceTimersByTimeAsync(5);
+        await new Promise<void>((r) => realSetTimeout(r, 2));
       }
-      await new Promise((r) => setTimeout(r, 15));
+      await repair;
+      expect(freshes).toHaveLength(1);
+
+      // Keep the survivor busy past several idle windows so ITS idle flush can never
+      // mask a foreign release of its connection.
+      for (let virtual = 0; virtual < IDLE_MS * 5; virtual += 15) {
+        try {
+          await a.executeGet('SELECT 1 AS x');
+        } catch (err) {
+          failures.push(err instanceof Error ? err.message : String(err));
+        }
+        await vi.advanceTimersByTimeAsync(15);
+        await new Promise<void>((r) => realSetTimeout(r, 2));
+      }
+    } finally {
+      vi.useRealTimers();
     }
     expect(failures).toEqual([]);
     expect(errors.mock.calls.filter(([e]) => e === 'store_adapter.turso.connection.poisoned')).toEqual([]);
