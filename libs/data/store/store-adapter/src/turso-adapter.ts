@@ -539,8 +539,25 @@ export class TursoAdapterImpl implements TursoAdapter {
     return this._capabilities;
   }
 
-  private db: TursoDriverConnection;
+  private _db: TursoDriverConnection;
   private closed = false;
+
+  /**
+   * (4b8aa1eb M2) The live driver handle. On a discarded instance this is a
+   * FORWARDING accessor to the survivor's `db`, never a copy: the survivor swaps
+   * its handle on every poison reconnect (`_reconnectBody`), release reconnect
+   * and repair reopen, and a snapshot taken at op start would leave the rest of a
+   * multi-statement op (transaction BEGIN..COMMIT, multi-await starter writes) on
+   * the closed old handle (`connection N is closed` -> survivor poison). Every
+   * read therefore resolves the survivor's CURRENT handle.
+   */
+  private get db(): TursoDriverConnection {
+    return this._survivor !== null ? this._survivor.db : this._db;
+  }
+
+  private set db(handle: TursoDriverConnection) {
+    this._db = handle;
+  }
 
   /** (SPEC-CONN-RECYCLE) The exact `opts` argument `connect()` received —
    *  frozen, captured verbatim (never reconstructed field-by-field from
@@ -1923,10 +1940,9 @@ export class TursoAdapterImpl implements TursoAdapter {
     if (this._survivor !== null) {
       const survivor = this._survivor;
       return survivor._trackOp(
-        async () => {
-          this.db = survivor.db;
-          return fn();
-        },
+        // `this.db` forwards to `survivor.db` live (see the `db` accessor), so
+        // `fn` always sees the survivor's current handle, even across a swap.
+        () => fn(),
         isWrite,
         opLabel,
       );
@@ -2169,10 +2185,9 @@ export class TursoAdapterImpl implements TursoAdapter {
    */
   private async _ensureHealthy(): Promise<void> {
     // (4b8aa1eb M2) A discarded instance never reconnects itself: health is the
-    // survivor's, and `this.db` follows the survivor's current handle.
+    // survivor's, and `this.db` forwards to the survivor's current handle.
     if (this._survivor !== null) {
       await this._survivor._ensureHealthy();
-      this.db = this._survivor.db;
       return;
     }
     // (5ee20d65, TUR-D correction) A release that has reached the driver-close
@@ -2434,7 +2449,7 @@ export class TursoAdapterImpl implements TursoAdapter {
     config: AdapterConfig & { type: 'turso' },
     capabilities: AdapterCapabilities,
   ) {
-    this.db = db;
+    this._db = db;
     this.config = config;
     this._capabilities = capabilities;
   }
@@ -3865,6 +3880,7 @@ export class TursoAdapterImpl implements TursoAdapter {
           "first (e.g. `await adapter.executeGet('SELECT 1')`), then call unwrap().",
       );
     }
+    // (4b8aa1eb M2) `db` forwards to the survivor's current handle on a discarded instance.
     return this.db;
   }
 

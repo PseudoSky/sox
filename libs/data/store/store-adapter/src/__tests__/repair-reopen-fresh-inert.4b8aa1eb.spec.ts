@@ -89,6 +89,9 @@ const IDLE_MS = 100;
 const VERIFIER_ENTRY = fileURLToPath(import.meta.url);
 type OpenReal = (...args: unknown[]) => Promise<TursoAdapterImpl>;
 interface Internals {
+  db: unknown;
+  _poisoned: boolean;
+  _survivor: TursoAdapterImpl | null;
   _walOwnershipHeartbeatEnabled: boolean;
   _walOwnershipHeartbeatTimer: ReturnType<typeof setTimeout> | null;
 }
@@ -204,6 +207,44 @@ tursoDescribe('4b8aa1eb AC2 — the repair reopen\'s discarded `fresh` adapter',
       // member; it must be the survivor, not the adapter the repair discarded.
       expect(upserts.survivor).toBeGreaterThan(0);
       expect(upserts.fresh).toBe(0);
+    } finally {
+      await a.close();
+    }
+  }, 30_000);
+
+  it('4b8aa1eb AC2 (M2): after a repair reopen, ops/handle/unwrap on the discarded `fresh` are the survivor\'s, across a later handle swap', async () => {
+    const a = await TursoAdapterImpl.connect({ dbPath: tempDb('m2-repair') });
+    try {
+      await a.exec('CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT)');
+      const { freshes } = recordFreshes(a);
+      await a.withConnectionClosedForRepair(async () => undefined);
+      expect(freshes).toHaveLength(1);
+      const fresh = freshes[0]!;
+
+      // The repair path latched `fresh` onto the survivor.
+      expect(internals(fresh)._survivor).toBe(a);
+      expect(internals(fresh).db).toBe(internals(a).db);
+      expect(fresh.unwrap()).toBe(a.unwrap());
+
+      // An op issued on `fresh` is served on the survivor's handle.
+      await fresh.executeRun('INSERT INTO t (v) VALUES (?)', ['via-fresh']);
+      expect((await a.executeGet<{ v: string }>('SELECT v FROM t'))?.v).toBe('via-fresh');
+
+      // A later survivor handle swap is followed by `fresh` (forwarding, not a copy).
+      const before = internals(a).db;
+      internals(a)._poisoned = true;
+      await a.executeGet('SELECT 1 AS x');
+      expect(internals(a).db).not.toBe(before);
+      expect(internals(fresh).db).toBe(internals(a).db);
+      expect(fresh.unwrap()).toBe(a.unwrap());
+      await fresh.executeRun('INSERT INTO t (v) VALUES (?)', ['after-swap']);
+
+      // Neither a release nor a close of `fresh` may touch the shared handle.
+      expect(await fresh.releaseIdleConnection()).toBe(false);
+      await fresh.close();
+      const { rows } = await a.executeAll<{ v: string }>('SELECT v FROM t ORDER BY v');
+      expect(rows.map((r) => r.v)).toEqual(['after-swap', 'via-fresh']);
+      expect(a.connectionHealth).toBe('healthy');
     } finally {
       await a.close();
     }

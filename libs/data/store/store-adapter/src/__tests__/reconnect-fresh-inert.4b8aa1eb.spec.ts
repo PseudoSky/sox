@@ -128,6 +128,8 @@ interface Internals {
   _recoverReplacedWalIfNeeded(): Promise<void>;
   _effectiveWalCapBytes(): number;
   db: unknown;
+  _ensureHealthy(): Promise<void>;
+  _trackOp<T>(fn: () => Promise<T>, isWrite?: boolean, opLabel?: string): Promise<T>;
 }
 const internals = (a: TursoAdapterImpl): Internals => a as unknown as Internals;
 
@@ -360,5 +362,114 @@ tursoDescribe('4b8aa1eb — a reconnect\'s discarded `fresh` adapter is inert af
     }
     expect(leaseCount()).toBe(0);
     expect(markerCount()).toBe(0);
+  }, 30_000);
+
+  // ── 4b8aa1eb M2 (forwarding handle) ──────────────────────────────────────────
+  // The discarded `fresh`'s `db` must FORWARD to the survivor's current handle on
+  // every read. A copy taken when an op starts goes stale the moment the survivor
+  // swaps its handle (poison reconnect / repair reopen), and the rest of a
+  // multi-statement op then runs on the closed old handle.
+
+  it('4b8aa1eb M2: a survivor handle swap in the middle of an op on `fresh` is followed by the op\'s later statements', async () => {
+    const errors = vi.spyOn(log, 'error');
+    const { a, freshes } = await releasedOwnerWithDeepOwed('m2-swap-mid-op');
+    try {
+      await a.executeGet('SELECT 1 AS x'); // reconnect -> adopts `fresh`
+      const fresh = freshes[freshes.length - 1]!;
+      const oldHandle = internals(a).db;
+      let gateOpen!: () => void;
+      const gate = new Promise<void>((r) => (gateOpen = r));
+      let entered!: () => void;
+      const inside = new Promise<void>((r) => (entered = r));
+
+      // A multi-statement op on the DISCARDED instance: statement 1, then a pause
+      // (during which the survivor swaps its handle), then statement 2 on `fresh.db`.
+      const op = internals(fresh)._trackOp(async () => {
+        const first = internals(fresh).db as { exec(sql: string): Promise<void> };
+        await first.exec('INSERT INTO t (v) VALUES (\'mid-1\')');
+        entered();
+        await gate;
+        const second = internals(fresh).db as { exec(sql: string): Promise<void> };
+        await second.exec('INSERT INTO t (v) VALUES (\'mid-2\')');
+        return internals(fresh).db;
+      }, true, 'test.multi_statement');
+
+      await inside;
+      // The survivor recycles its handle while the op is paused (poison reconnect).
+      internals(a)._poisoned = true;
+      await a.executeGet('SELECT 1 AS x');
+      expect(internals(a).db).not.toBe(oldHandle); // precondition: the handle really swapped
+      expect(internals(fresh).db).toBe(internals(a).db); // forwards, not a copy
+
+      gateOpen();
+      const finalHandle = await op;
+      expect(finalHandle).toBe(internals(a).db);
+      const { rows } = await a.executeAll<{ v: string }>("SELECT v FROM t WHERE v LIKE 'mid-%' ORDER BY v");
+      expect(rows.map((r) => r.v)).toEqual(['mid-1', 'mid-2']);
+      expect(errors.mock.calls.filter(([e]) => e === 'store_adapter.turso.connection.poisoned')).toEqual([]);
+    } finally {
+      await a.close();
+    }
+  }, 30_000);
+
+  it('4b8aa1eb M2: `transaction()` on `fresh` BEGINs, runs and COMMITs on the survivor\'s current handle when it swaps between health check and BEGIN', async () => {
+    const errors = vi.spyOn(log, 'error');
+    const { a, freshes } = await releasedOwnerWithDeepOwed('m2-swap-tx');
+    try {
+      await a.executeGet('SELECT 1 AS x'); // reconnect -> adopts `fresh`
+      const fresh = freshes[freshes.length - 1]!;
+
+      // `fresh.transaction()` enters the survivor's tracked window (health check #1),
+      // then `_runTransaction` re-checks health (#2) before BEGIN. Swap the survivor's
+      // handle right after #2: BEGIN, the tx handle and COMMIT must all use the new one.
+      const survivor = internals(a);
+      const realEnsure = survivor._ensureHealthy.bind(a);
+      let calls = 0;
+      let armed = false;
+      vi.spyOn(a as unknown as { _ensureHealthy(): Promise<void> }, '_ensureHealthy').mockImplementation(async () => {
+        await realEnsure();
+        if (!armed) return;
+        calls++;
+        if (calls === 2) {
+          survivor._poisoned = true;
+          await realEnsure(); // real poison reconnect: swaps `a.db`, closes the old handle
+        }
+      });
+      const oldHandle = survivor.db;
+      armed = true;
+      const concurrent = Array.from({ length: 5 }, (_, i) =>
+        fresh.executeRun('INSERT INTO t (v) VALUES (?)', [`conc-${i}`]),
+      );
+      await fresh.transaction(async (tx) => {
+        await tx.executeRun('INSERT INTO t (v) VALUES (?)', ['tx-1']);
+        await tx.executeRun('INSERT INTO t (v) VALUES (?)', ['tx-2']);
+      });
+      armed = false;
+      await Promise.all(concurrent);
+      expect(survivor.db).not.toBe(oldHandle); // precondition: the swap really happened
+      expect(internals(fresh).db).toBe(survivor.db);
+      const { rows } = await a.executeAll<{ v: string }>("SELECT v FROM t WHERE v LIKE 'tx-%' OR v LIKE 'conc-%' ORDER BY v");
+      expect(rows.map((r) => r.v)).toEqual(['conc-0', 'conc-1', 'conc-2', 'conc-3', 'conc-4', 'tx-1', 'tx-2']);
+      expect(errors.mock.calls.filter(([e]) => e === 'store_adapter.turso.connection.poisoned')).toEqual([]);
+      expect(a.connectionHealth).toBe('healthy');
+    } finally {
+      await a.close();
+    }
+  }, 30_000);
+
+  it('4b8aa1eb M2: `unwrap()` on the discarded `fresh` returns the survivor\'s CURRENT handle', async () => {
+    const { a, freshes } = await releasedOwnerWithDeepOwed('m2-unwrap');
+    try {
+      await a.executeGet('SELECT 1 AS x'); // reconnect -> adopts `fresh`
+      const fresh = freshes[freshes.length - 1]!;
+      expect(fresh.unwrap()).toBe(a.unwrap());
+      const before = a.unwrap();
+      internals(a)._poisoned = true;
+      await a.executeGet('SELECT 1 AS x'); // survivor swaps its handle
+      expect(a.unwrap()).not.toBe(before);
+      expect(fresh.unwrap()).toBe(a.unwrap());
+    } finally {
+      await a.close();
+    }
   }, 30_000);
 });
