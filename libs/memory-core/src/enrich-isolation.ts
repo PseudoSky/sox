@@ -31,11 +31,11 @@ import type { EnrichRequest, EnrichResponse } from './enrich-process-host.js';
 import {
   forkChild,
   _recordChildTelemetry,
+  log as substrateLog,
   type ChildTelemetrySnapshot,
   type ChildTelemetryRecord,
+  type InitTelemetryOptions,
 } from '@adhd/sox-telemetry';
-import type { InitTelemetryOptions } from '@adhd/sox-telemetry';
-import { log as substrateLog } from '@adhd/sox-telemetry';
 import { log } from './telemetry.js';
 
 export interface EnrichIsolatedOk {
@@ -296,7 +296,30 @@ export function idleSkipResult(): BatchEnrichResult {
 function emitJoinBatchToLiveLog(dbPath: string, result: BatchEnrichResult): void {
   const batch = result.cluster_join_batch;
   if (batch === undefined) return;
-  substrateLog.info('cluster.join.batch', { store_key: dbPath, ...batch });
+  // `db_path`, not `store_key`: the child's own `cluster.join.batch` carries the
+  // cluster store key, and this parent only knows the file it forked against.
+  substrateLog.info('cluster.join.batch', { db_path: dbPath, ...batch });
+}
+
+/**
+ * Parent-side hooks. `onChildLost` fires when a pass's child was lost without
+ * reporting its own outcome (killed on timeout, or died by signal / bare exit),
+ * i.e. exactly the cases where the child's `catch` never ran and its ledger row
+ * (`recordClusterPassKilled`) was never updated. Fire-and-trace: a throwing or
+ * rejecting hook is logged and never affects the result.
+ */
+export interface EnrichIsolationHooks {
+  onChildLost?: (info: EnrichChildLostInfo) => void | Promise<void>;
+}
+export interface EnrichChildLostInfo {
+  dbPath: string;
+  /** The request was a full clustering pass (`incrementalCluster === false`). */
+  fullPass: boolean;
+  /** `Date.now()` when the parent started the pass. */
+  startedAtMs: number;
+  cause: 'timeout' | 'crash';
+  /** `timeout`, `signal:<SIG>` or `exit:<code>`. */
+  detail: string;
 }
 
 let _nextId = 1;
@@ -319,6 +342,7 @@ export async function runEnrichIsolated(
   opts: BatchEnrichOptions,
   timeoutMs = 120_000,
   childTelemetry: InitTelemetryOptions = { service: 'memory-core', role: 'harness', logSink: 'file' },
+  hooks: EnrichIsolationHooks = {},
 ): Promise<EnrichIsolatedResult> {
   const startedAt = Date.now();
   const prior = liveChildrenByDb.get(dbPath);
@@ -347,6 +371,26 @@ export async function runEnrichIsolated(
     let ackedTelemetry: ChildTelemetrySnapshot | null = null;
     let spawnRecord: ChildTelemetryRecord | null = null;
     let timeoutTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const notifyLost = (cause: EnrichChildLostInfo['cause'], detail: string): void => {
+      const hook = hooks.onChildLost;
+      if (!hook) return;
+      const info: EnrichChildLostInfo = {
+        dbPath,
+        fullPass: opts.incrementalCluster === false,
+        startedAtMs: startedAt,
+        cause,
+        detail,
+      };
+      void Promise.resolve()
+        .then(() => hook(info))
+        .catch((err: unknown) => {
+          log.error('enrich.child.lost_hook_failed', {
+            db_path: dbPath,
+            error: err instanceof Error ? err.message : String(err),
+          });
+        });
+    };
 
     const settle = (r: EnrichIsolatedResult): void => {
       if (settled) return;
@@ -395,6 +439,7 @@ export async function runEnrichIsolated(
       log.warn('enrich.child.timeout', { id, db_path: dbPath, pid: child.pid ?? 0, timeout_ms: timeoutMs });
       terminateEnrichChild(child);
       settle({ ok: false, error: 'timeout' });
+      notifyLost('timeout', 'timeout');
     }, timeoutMs);
     if (timeoutTimer.unref) timeoutTimer.unref();
 
@@ -410,8 +455,18 @@ export async function runEnrichIsolated(
       }
       if (msg.id !== id) return;
       if ('result' in msg) {
-        emitJoinBatchToLiveLog(dbPath, msg.result);
+        // Settle FIRST: the live-log re-emit is observability, and a throwing
+        // sink or a malformed result must not leave the promise pending.
         settle({ ok: true, result: msg.result, child_telemetry: ackedTelemetry });
+        try {
+          emitJoinBatchToLiveLog(dbPath, msg.result);
+        } catch (err) {
+          log.error('enrich.child.join_batch_emit_failed', {
+            id,
+            db_path: dbPath,
+            error: err instanceof Error ? err.message : String(err),
+          });
+        }
       }
       else if ('error' in msg) settle({ ok: false, error: msg.error });
     });
@@ -435,7 +490,9 @@ export async function runEnrichIsolated(
       // Only a problem if we never got a message — a clean exit(0) after the
       // message already resolved this promise is the normal successful path.
       if (settled) return;
-      settle({ ok: false, error: signal ? `signal:${signal}` : `exit:${code ?? 'null'}` });
+      const detail = signal ? `signal:${signal}` : `exit:${code ?? 'null'}`;
+      settle({ ok: false, error: detail });
+      notifyLost('crash', detail);
     });
 
     child.send(req);
@@ -453,6 +510,7 @@ export async function runEnrichIsolatedGated(
   gate: { hasOpenTriggers: boolean; fingerprint: string },
   timeoutMs = 120_000,
   childTelemetry?: InitTelemetryOptions,
+  hooks?: EnrichIsolationHooks,
 ): Promise<EnrichIsolatedResult & { idle_skip?: true }> {
   const state = getIdleEnrichGate(dbPath);
   if (shouldSkipIdleEnrichFork(state, gate)) {
@@ -464,7 +522,7 @@ export async function runEnrichIsolatedGated(
     });
     return { ok: true, result: idleSkipResult(), child_telemetry: null, idle_skip: true };
   }
-  const outcome = await runEnrichIsolated(dbPath, opts, timeoutMs, childTelemetry);
+  const outcome = await runEnrichIsolated(dbPath, opts, timeoutMs, childTelemetry, hooks);
   if (outcome.ok && isIdleBatchResult(outcome.result) && !gate.hasOpenTriggers) {
     advanceIdleEnrichGate(state, { kind: 'idle-pass', fingerprint: gate.fingerprint });
   } else {

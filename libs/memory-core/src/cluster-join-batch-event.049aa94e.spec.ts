@@ -36,18 +36,21 @@
  *     (AC2 test 1 and AC1 test 5, `expected 0 to be 1`).
  *   - `duration_ms` fixed at 0 is caught by the injected-clock test (`expected 0 to be 40`).
  *
- * Light risk map:
- *  - one event per join batch with the three fields .... 049aa94e AC2 tests 1, 2
- *  - episodes_joined reuses incremental_joined ......... 049aa94e AC2 test 2
- *  - the event reaches the substrate (live) sink ....... 049aa94e AC1 tests 3, 4
- *  - a pass that never ran the join emits nothing ...... 049aa94e AC1 test 5
+ * Light risk map (tests are named by their `049aa94e AC<n>` title; numbering by position is not used):
+ *  - one event per join batch with the three fields .... AC2 'emits exactly one cluster.join.batch'
+ *  - episodes_joined reuses incremental_joined ......... AC2 'is the existing incremental_joined'
+ *  - duration is end-minus-start of the pass clock ..... AC2 'difference of exactly two reads'
+ *  - the event reaches the substrate (live) sink ....... AC1 'parent re-emits the child join batch'
+ *  - the live event names the file, not a store key .... AC1 'parent re-emits' (db_path, no store_key)
+ *  - a pass that never ran the join emits nothing ...... AC1 'no join batch'
+ *  - emit failure never breaks the isolation contract .. r2-I tests (sink throws; malformed result)
  */
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import type { StoreAdapter } from '@adhd/sox-store-adapter';
-import { initTelemetry, _resetTelemetryForTest as _resetSubstrateForTest } from '@adhd/sox-telemetry';
+import { initTelemetry, log as substrateLog, _resetTelemetryForTest as _resetSubstrateForTest } from '@adhd/sox-telemetry';
 import { openDb } from './db.js';
 import { memoryWrite } from './write.js';
 import { clusterStore } from './cluster.js';
@@ -74,6 +77,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   _setEnrichHostForkResolverForTest(null);
   _resetSubstrateForTest();
   _resetTelemetryForTest();
@@ -143,13 +147,22 @@ describe('049aa94e AC2: one structured join event per incremental batch', () => 
     await adapter.close();
   });
 
-  it('049aa94e AC2: duration_ms is the join wall time on the pass clock', async () => {
+  it('049aa94e AC2: duration_ms is the difference of exactly two reads of the pass clock (start, end)', async () => {
     const adapter = await openDb(path.join(tmpDir('mem-join-db-'), 't.db'));
     await seedCommunity(adapter);
     await writeAll(adapter, [GROUP_A_NEW]);
-    let t = 1000;
-    const result = await clusterStore(adapter, { incrementalOnly: true, now: () => (t += 40) });
-    expect(result.incremental_join?.duration_ms).toBe(40);
+    // A call-count clock: read k returns 1000 + 100 * k^2, so the difference of
+    // reads (1, 2) is 300, of (2, 3) is 500, of (0, 1) is 100. A duration that
+    // is not exactly end-minus-start of the first two reads cannot equal 300,
+    // and a third read anywhere on the incremental path is caught by `reads`.
+    let reads = 0;
+    const clock = (): number => {
+      reads++;
+      return 1000 + 100 * reads * reads;
+    };
+    const result = await clusterStore(adapter, { incrementalOnly: true, now: clock });
+    expect(reads).toBe(2);
+    expect(result.incremental_join?.duration_ms).toBe(300);
     await adapter.close();
   });
 
@@ -204,9 +217,12 @@ describe('049aa94e AC1: the event reaches the live-service (substrate) sink', ()
     const lines = files.flatMap((f) => readLines(path.join(subDir, f)));
     const events = lines.filter((l) => l['event'] === 'cluster.join.batch');
     expect(events).toHaveLength(1);
+    // The parent knows the file it forked against, not the cluster store key.
+    expect(events[0]).not.toHaveProperty('store_key');
     expect(events[0]).toMatchObject({
       service: 'memory-server',
       role: 'live-service',
+      db_path: expect.stringContaining('x.db'),
       episodes_joined: 3,
       communities_touched: 2,
       duration_ms: 17,
@@ -239,5 +255,42 @@ describe('049aa94e AC1: the event reaches the live-service (substrate) sink', ()
       duration_ms: expect.any(Number),
     });
     await adapter.close();
+  });
+});
+
+describe('049aa94e r2-I: the live-log re-emit can never break the isolation contract', () => {
+  it('049aa94e AC1: a throwing substrate sink still resolves ok:true with the child result (never hangs, never rejects)', async () => {
+    const modulePath = makeJoinChild(tmpDir('mem-join-child-'), true);
+    _setEnrichHostForkResolverForTest(() => ({ modulePath, execArgv: [] }));
+    vi.spyOn(substrateLog, 'info').mockImplementation(() => {
+      throw new Error('injected: sink down');
+    });
+    const out = await runEnrichIsolated(path.join(tmpDir('mem-join-db-'), 'x.db'), { incrementalCluster: true }, 4_000);
+    expect(out.ok).toBe(true);
+    if (out.ok) expect(out.result.cluster_join_batch).toEqual({ episodes_joined: 3, communities_touched: 2, duration_ms: 17 });
+    await _flushTelemetryForTest();
+    const traced = readLines(currentLogFilePath()).filter((l) => l['event'] === 'enrich.child.join_batch_emit_failed');
+    expect(traced).toHaveLength(1);
+    expect(String(traced[0]?.['error'])).toContain('injected: sink down');
+  });
+
+  it('049aa94e AC1: a malformed child result (null) still settles ok:true and traces the emit failure', async () => {
+    const dir = tmpDir('mem-join-child-');
+    const modulePath = path.join(dir, 'null-child.js');
+    fs.writeFileSync(
+      modulePath,
+      [
+        "process.on('message', (req) => {",
+        '  process.send({ id: req.id, result: null });',
+        '  setImmediate(() => process.exit(0));',
+        '});',
+      ].join('\n'),
+    );
+    _setEnrichHostForkResolverForTest(() => ({ modulePath, execArgv: [] }));
+    const out = await runEnrichIsolated(path.join(tmpDir('mem-join-db-'), 'x.db'), { incrementalCluster: true }, 4_000);
+    expect(out.ok).toBe(true);
+    await _flushTelemetryForTest();
+    const traced = readLines(currentLogFilePath()).filter((l) => l['event'] === 'enrich.child.join_batch_emit_failed');
+    expect(traced).toHaveLength(1);
   });
 });

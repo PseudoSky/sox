@@ -331,7 +331,10 @@ export {
   liveEnrichChildCount,
   terminateEnrichChild,
 } from './enrich-isolation.js';
-export type { EnrichIsolatedResult, EnrichIsolatedOk, EnrichIsolatedErr } from './enrich-isolation.js';
+export type {
+  EnrichIsolatedResult, EnrichIsolatedOk, EnrichIsolatedErr,
+  EnrichIsolationHooks, EnrichChildLostInfo,
+} from './enrich-isolation.js';
 
 // ── Internal enrichment helpers (exported for tests) ──────────────────────────
 export { detectNearDup } from './neardup.js';
@@ -350,7 +353,7 @@ export {
   listSubsetLenses, materializeClusters, resolveDefaultThreshold,
   CLUSTER_THRESHOLD_CEILING, CLUSTER_THRESHOLD_FLOOR, CLUSTER_TARGET_MEAN_DEGREE,
   CLUSTER_ELIGIBLE_SQL, CLUSTER_MIN_CONTENT_LENGTH, DEFAULT_CLUSTER_NODE_CAP,
-  CLUSTER_LAST_FULL_PASS_KEY, readClusterPassLedger
+  CLUSTER_LAST_FULL_PASS_KEY, readClusterPassLedger, recordClusterPassKilled
 } from './cluster.js';
 export type {
   ClusterResult, ClusterStats, ClusterStoreOptions,

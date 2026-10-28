@@ -9,9 +9,11 @@
  * member's topic names the community only if it is that dominant topic.
  *
  * Rule (stated here and in cluster.ts):
- *  1. Each member casts one vote for its topic (weighted by member count). A topic
- *     held by at least COMMUNITY_LABEL_DOMINANT_TOPIC_SHARE (0.6) of ALL members
- *     names the community; ties break lexically.
+ *  1. Each member casts one vote for its topic (case- and whitespace-normalised).
+ *     A topic held by at least COMMUNITY_LABEL_DOMINANT_TOPIC_SHARE (0.6, compared as
+ *     the integer ratio 3/5) of ALL members names the community. Above one half at
+ *     most one topic qualifies, so there is no topic tie; the spelling is the
+ *     topic's most common one, ties lexical.
  *  2. Otherwise the label is the (at most) two terms that occur in the most members'
  *     name/content (then most often overall, then lexically), each in at least
  *     max(2, 40%) of members.
@@ -44,11 +46,21 @@
  * Surviving mutants: dropping the lexical sort of the final two terms is equivalent
  *   (the terms are already ranked, the sort only fixes their display order).
  *
- * Light risk map:
- *  - dominant topic wins over the centroid member's topic .. 885f7af1 AC2 tests 1, 2
- *  - minority most-frequent topic is not taken as-is ........ 885f7af1 AC1 tests 3, 4
- *  - label stable under member order, revive, incremental ... 885f7af1 stability tests 6, 7, 8
- *  - threshold boundary and tie-break ....................... tests 2, 5
+ * Correction round r2 (worktree k-r2, red run 2026-10-28, the label code reverted to
+ * HEAD, restored byte-identical, cmp): npx nx test memory-core --
+ * libs/memory-core/src/cluster-community-label.885f7af1.spec.ts exits 1, 3 failed / 10
+ * passed: `expected 'berblick ndigungsfrist' to be 'kündigungsfrist überblick'` (ASCII-only
+ * tokenizer split on non-ASCII letters), `expected 'four' to be 'widget factory'` (case
+ * variants split the vote), and the integer-ratio boundary test. Green: 13 passed.
+ * The through-a-pass AC2 test now asserts the centroid-nearest member IS the stray
+ * one. The stability test is a guard (passes before and after the fix by design).
+ *
+ * Light risk map (by test title):
+ *  - dominant topic wins over the centroid member's topic .. AC2 tests
+ *  - minority most-frequent topic is not taken as-is ........ AC1 tests
+ *  - label stable under member order, revive, incremental ... stability tests (guards)
+ *  - threshold boundary (integer ratio) and term tie-break .. AC2 boundary tests, AC1 tie test
+ *  - unicode terms, case/whitespace topic variants .......... r2-K tests
  */
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import * as fs from 'node:fs';
@@ -60,6 +72,7 @@ import { memoryWrite } from './write.js';
 import {
   clusterStore,
   deriveCommunityLabel,
+  meetsShare,
   COMMUNITY_LABEL_DOMINANT_TOPIC_SHARE,
   type CommunityLabelMember,
 } from './cluster.js';
@@ -167,6 +180,49 @@ describe('885f7af1 stability: the label is a pure function of the member set', (
   });
 });
 
+describe('885f7af1 r2-K: unicode terms, normalised topic votes, integer dominance', () => {
+  it('885f7af1 AC1: non-ASCII content terms label the community (the tokenizer reads Unicode letters)', () => {
+    const members = [
+      m(null, 'Überblick Kündigungsfrist Vertrag'),
+      m(null, 'Kündigungsfrist Überblick Hinweis'),
+      m(null, 'Überblick Kündigungsfrist Entwurf'),
+    ];
+    expect(deriveCommunityLabel(members, members[0])).toBe('kündigungsfrist überblick');
+    const cjk = [m(null, '数据库 迁移 计划'), m(null, '数据库 迁移 记录'), m(null, '数据库 迁移 清单')];
+    expect(deriveCommunityLabel(cjk, cjk[0])).toContain('数据库');
+  });
+
+  it('885f7af1 AC1: topic variants that differ only in case or whitespace vote together', () => {
+    const members = [
+      m('widget factory', 'one'),
+      m(' widget factory ', 'two'),
+      m('Widget   Factory', 'three'),
+      m('other-topic', 'four'),
+      m('noise', 'five'),
+    ];
+    // 3 of 5 only because the variants are pooled; the label is the most common spelling.
+    expect(deriveCommunityLabel(members, members[3])).toBe('widget factory');
+  });
+
+  it('885f7af1 AC2: dominance is decided in integers: the exact boundary meets the share (7 of 10 at 7/10)', () => {
+    expect(meetsShare(7, 10, { num: 7, den: 10 })).toBe(true);
+    expect(meetsShare(6, 10, { num: 7, den: 10 })).toBe(false);
+    expect(meetsShare(3, 5)).toBe(true);
+    expect(meetsShare(2, 5)).toBe(false);
+    expect(COMMUNITY_LABEL_DOMINANT_TOPIC_SHARE).toBe(0.6);
+  });
+
+  it('885f7af1 AC2: just under the share is not dominant (5 of 9 = 0.555), just at it is (6 of 10)', () => {
+    const under = [
+      ...Array.from({ length: 5 }, (_, i) => m('alpha-topic', `shared words ${i}`)),
+      ...Array.from({ length: 4 }, (_, i) => m(`other-${i}`, `shared words ${i + 10}`)),
+    ];
+    expect(deriveCommunityLabel(under, under[0])).not.toBe('alpha-topic');
+    const at = [...under, m('alpha-topic', 'shared words 99')];
+    expect(deriveCommunityLabel(at, at[0])).toBe('alpha-topic');
+  });
+});
+
 let priorAdapterEnv: string | undefined;
 const dirs: string[] = [];
 beforeEach(() => {
@@ -223,10 +279,21 @@ describe('885f7af1: through a real pass', () => {
     expect(full.communities_upserted).toBeGreaterThanOrEqual(1);
     expect(await communityNames(adapter)).toContain('widget-factory');
     expect(await communityNames(adapter)).not.toContain('stray-topic');
+    // The premise of the test: the centroid-nearest member IS the stray one, so
+    // the pre-fix rule would have named the community 'stray-topic'.
+    const community = await adapter.executeGet<{ meta: string }>(
+      `SELECT meta FROM node WHERE kind = 'community' AND t_invalid IS NULL AND name = 'widget-factory'`,
+    );
+    const centroidRowid = (JSON.parse(community!.meta) as { centroid_rowid: number }).centroid_rowid;
+    const centroid = await adapter.executeGet<{ topic: string | null; content: string }>(
+      `SELECT json_extract(meta, '$.topic') AS topic, content FROM node WHERE rowid = ?`,
+      [centroidRowid],
+    );
+    expect(centroid?.content).toBe(GROUP[0]);
     await adapter.close();
   });
 
-  it('885f7af1 stability: a revived community keeps its label, and an incremental join never renames it', async () => {
+  it('885f7af1 stability (guard, passes before and after the fix by design): a revived community keeps its label, and an incremental join never renames it', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mem-label-'));
     dirs.push(dir);
     const adapter = await openDb(path.join(dir, 't.db'));
