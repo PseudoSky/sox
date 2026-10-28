@@ -1,5 +1,17 @@
 # @adhd/sox-memory-core
 
+## 0.15.0
+
+### Minor Changes
+
+- b90c193: Full clustering passes now persist `cluster.last_full_pass` in `sox_store_meta` (latest attempt time, duration and outcome; last good pass tau, n, calibration reason and largest-cluster ratio), readable from any process via `readClusterPassLedger`. The incremental join admits at the ledger tau, never below the 0.87 floor, instead of the floor constant; degraded and failed passes record their outcome and keep the last good tau. Invalidating an episode (`memory_invalidate`, near-duplicate supersession, merge_duplicates, restore reversal) now recomputes the stored `meta.member_count` of every live community it belonged to from live MEMBER_OF edges, so `memory_get_community` no longer reports a stale count. The ledger tau the incremental join admits at is clamped to [0.87, 0.99], so a hand-written or explicit tau above 1 can no longer disable joins; a failed ledger read is retried once and traced at error level instead of silently loosening to the floor; the good pass writes its ledger row in the same transaction as the partition; repeated nodeCap refusals no longer restamp the row. `runEnrichIsolated` accepts an `onChildLost` hook and `recordClusterPassKilled` records a full pass whose child was killed or crashed. The parent's live `cluster.join.batch` line now carries `db_path` instead of a mislabelled `store_key`, and a throwing sink can no longer hang the isolation promise.
+- 82cf360: Every incremental join batch now logs one `cluster.join.batch` event (episodes joined, communities touched, duration_ms), and the enrich parent re-emits it through the telemetry substrate so it reaches the live-service log; the child's `cluster.*` lines only ever reached memory-core's own log file. Community labels now come from the members' dominant topic (held by at least 60% of members), else from the terms they share, instead of the centroid-nearest member's topic alone, so one stray tag no longer names a community. Labels are a pure function of the member set: a revived community keeps its label and an incremental join never renames one. Topic votes ignore case and whitespace, and content terms are read as Unicode letters so non-ASCII text labels correctly.
+
+### Patch Changes
+
+- Updated dependencies [6c195ae]
+  - @adhd/sox-store-adapter@0.13.5
+
 ## 0.14.0
 
 ### Minor Changes
