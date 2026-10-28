@@ -1,0 +1,1918 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "sox graph explorer",
+    "version": "v1"
+  },
+  "paths": {
+    "/client/client/list-sources": {
+      "get": {
+        "operationId": "client/client/list-sources",
+        "summary": "client/client/list-sources",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "label": {
+                        "type": "string"
+                      },
+                      "flavor": {
+                        "oneOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "string",
+                            "enum": [
+                              "graph-store",
+                              "gitnexus"
+                            ]
+                          }
+                        ],
+                        "x-apigen-logical": "union"
+                      },
+                      "readOnly": {
+                        "type": "boolean",
+                        "const": true
+                      },
+                      "health": {
+                        "oneOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "state": {
+                                "type": "string",
+                                "const": "ready"
+                              }
+                            },
+                            "required": [
+                              "state"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "state": {
+                                "type": "string",
+                                "const": "idle"
+                              }
+                            },
+                            "required": [
+                              "state"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "state": {
+                                "type": "string",
+                                "const": "unavailable"
+                              },
+                              "code": {
+                                "$ref": "#/components/schemas/ErrorCode"
+                              },
+                              "message": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "state",
+                              "code",
+                              "message"
+                            ],
+                            "additionalProperties": false
+                          }
+                        ],
+                        "x-apigen-logical": "union"
+                      },
+                      "watermark": {
+                        "oneOf": [
+                          {
+                            "type": "null"
+                          },
+                          {
+                            "type": "string"
+                          }
+                        ],
+                        "x-apigen-logical": "union"
+                      },
+                      "capabilities": {
+                        "type": "object",
+                        "properties": {
+                          "search": {
+                            "type": "boolean"
+                          },
+                          "communities": {
+                            "type": "boolean"
+                          },
+                          "temporal": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "search",
+                          "communities",
+                          "temporal"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "label",
+                      "flavor",
+                      "readOnly",
+                      "health",
+                      "watermark",
+                      "capabilities"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "probeIds",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/client/client/get-schema": {
+      "get": {
+        "operationId": "client/client/get-schema",
+        "summary": "client/client/get-schema",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "sourceId": {
+                      "type": "string"
+                    },
+                    "nodeCount": {
+                      "type": "number"
+                    },
+                    "edgeCount": {
+                      "type": "number"
+                    },
+                    "kinds": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string"
+                          },
+                          "count": {
+                            "type": "number"
+                          },
+                          "propertyKeys": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            },
+                            "description": "Property keys observed on a sample; used to build filter UIs."
+                          },
+                          "style": {
+                            "$ref": "#/components/schemas/StyleHint",
+                            "description": "Server-suggested presentation; the client MAY override. Never required for correctness."
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "count",
+                          "propertyKeys",
+                          "style"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "rels": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "rel": {
+                            "type": "string"
+                          },
+                          "count": {
+                            "type": "number"
+                          },
+                          "directed": {
+                            "type": "boolean",
+                            "const": true
+                          },
+                          "style": {
+                            "$ref": "#/components/schemas/StyleHint"
+                          }
+                        },
+                        "required": [
+                          "rel",
+                          "count",
+                          "directed",
+                          "style"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "generatedAt": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "sourceId",
+                    "nodeCount",
+                    "edgeCount",
+                    "kinds",
+                    "rels",
+                    "generatedAt"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "sourceId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/client/client/get-overview": {
+      "get": {
+        "operationId": "client/client/get-overview",
+        "summary": "client/client/get-overview",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "sourceId": {
+                      "type": "string"
+                    },
+                    "nodes": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "$ref": "#/components/schemas/NodeId"
+                          },
+                          "kind": {
+                            "type": "string"
+                          },
+                          "label": {
+                            "type": "string"
+                          },
+                          "meta": {
+                            "type": "object",
+                            "properties": {
+                              "memberCount": {
+                                "type": "number"
+                              },
+                              "memberKinds": {
+                                "type": "object",
+                                "additionalProperties": {
+                                  "type": "number"
+                                }
+                              }
+                            },
+                            "required": [
+                              "memberCount",
+                              "memberKinds"
+                            ],
+                            "additionalProperties": false,
+                            "description": "Meta-node: stands for `memberCount` real nodes; expand via /communities/:id/members."
+                          },
+                          "importance": {
+                            "type": "number"
+                          },
+                          "communityId": {
+                            "$ref": "#/components/schemas/NodeId",
+                            "description": "Containing community meta-node id, when the source knows membership (one per node; if several, the lowest id). Enables hulls and inspector text for nodes loaded by any operation."
+                          },
+                          "validTo": {
+                            "$ref": "#/components/schemas/IsoTime",
+                            "description": "End of validity (ISO) for temporal sources; absent => currently valid. Lets the canvas dim expired nodes."
+                          },
+                          "degree": {
+                            "type": "number"
+                          },
+                          "x": {
+                            "type": "number",
+                            "description": "Layout seed; undefined => client lays out. Server NEVER computes layout."
+                          },
+                          "y": {
+                            "type": "number"
+                          },
+                          "props": {
+                            "type": "object",
+                            "additionalProperties": {
+                              "$ref": "#/components/schemas/PropValue"
+                            },
+                            "description": "Small, display-relevant subset. Full detail via /nodes/:id."
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "kind",
+                          "label"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "edges": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "$ref": "#/components/schemas/EdgeId"
+                          },
+                          "source": {
+                            "$ref": "#/components/schemas/NodeId"
+                          },
+                          "target": {
+                            "$ref": "#/components/schemas/NodeId"
+                          },
+                          "rel": {
+                            "type": "string"
+                          },
+                          "weight": {
+                            "type": "number"
+                          },
+                          "aggregated": {
+                            "type": "boolean"
+                          },
+                          "createdAt": {
+                            "$ref": "#/components/schemas/IsoTime"
+                          },
+                          "props": {
+                            "type": "object",
+                            "additionalProperties": {
+                              "$ref": "#/components/schemas/PropValue"
+                            },
+                            "description": "Display subset (<= 8 keys, values truncated to 200 chars) of the edge's metadata; there is no edge-detail operation."
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "source",
+                          "target",
+                          "rel"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "stubs": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "anchor": {
+                            "$ref": "#/components/schemas/NodeId"
+                          },
+                          "hiddenCount": {
+                            "type": "number"
+                          },
+                          "direction": {
+                            "type": "string",
+                            "enum": [
+                              "in",
+                              "out",
+                              "both"
+                            ]
+                          },
+                          "byRel": {
+                            "type": "object",
+                            "additionalProperties": {
+                              "type": "number"
+                            }
+                          },
+                          "next": {
+                            "$ref": "#/components/schemas/Cursor"
+                          }
+                        },
+                        "required": [
+                          "anchor",
+                          "hiddenCount",
+                          "direction",
+                          "byRel"
+                        ],
+                        "additionalProperties": false,
+                        "description": "A node that was NOT returned because of fan-out/budget caps; render as a \"+N more\" affordance."
+                      }
+                    },
+                    "externalEdges": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "$ref": "#/components/schemas/EdgeId"
+                          },
+                          "source": {
+                            "$ref": "#/components/schemas/NodeId"
+                          },
+                          "target": {
+                            "$ref": "#/components/schemas/NodeId"
+                          },
+                          "rel": {
+                            "type": "string"
+                          },
+                          "weight": {
+                            "type": "number"
+                          },
+                          "aggregated": {
+                            "type": "boolean"
+                          },
+                          "createdAt": {
+                            "$ref": "#/components/schemas/IsoTime"
+                          },
+                          "props": {
+                            "type": "object",
+                            "additionalProperties": {
+                              "$ref": "#/components/schemas/PropValue"
+                            },
+                            "description": "Display subset (<= 8 keys, values truncated to 200 chars) of the edge's metadata; there is no edge-detail operation."
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "source",
+                          "target",
+                          "rel"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "truncated": {
+                      "type": "boolean"
+                    },
+                    "clamped": {
+                      "type": "object",
+                      "properties": {
+                        "requestedMaxNodes": {
+                          "type": "number"
+                        },
+                        "appliedMaxNodes": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "requestedMaxNodes",
+                        "appliedMaxNodes"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "watermark": {
+                      "oneOf": [
+                        {
+                          "type": "null"
+                        },
+                        {
+                          "type": "string"
+                        }
+                      ],
+                      "x-apigen-logical": "union"
+                    },
+                    "next": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "sourceId",
+                    "nodes",
+                    "edges",
+                    "stubs",
+                    "truncated",
+                    "watermark"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "sourceId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "kinds",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "number",
+              "default": 200,
+              "description": "(default: 200)"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/client/client/get-node": {
+      "get": {
+        "operationId": "client/client/get-node",
+        "summary": "client/client/get-node",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "node": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "$ref": "#/components/schemas/NodeId"
+                        },
+                        "kind": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string"
+                        },
+                        "meta": {
+                          "type": "object",
+                          "properties": {
+                            "memberCount": {
+                              "type": "number"
+                            },
+                            "memberKinds": {
+                              "type": "object",
+                              "additionalProperties": {
+                                "type": "number"
+                              }
+                            }
+                          },
+                          "required": [
+                            "memberCount",
+                            "memberKinds"
+                          ],
+                          "additionalProperties": false,
+                          "description": "Meta-node: stands for `memberCount` real nodes; expand via /communities/:id/members."
+                        },
+                        "importance": {
+                          "type": "number"
+                        },
+                        "communityId": {
+                          "$ref": "#/components/schemas/NodeId",
+                          "description": "Containing community meta-node id, when the source knows membership (one per node; if several, the lowest id). Enables hulls and inspector text for nodes loaded by any operation."
+                        },
+                        "validTo": {
+                          "$ref": "#/components/schemas/IsoTime",
+                          "description": "End of validity (ISO) for temporal sources; absent => currently valid. Lets the canvas dim expired nodes."
+                        },
+                        "degree": {
+                          "type": "number"
+                        },
+                        "x": {
+                          "type": "number",
+                          "description": "Layout seed; undefined => client lays out. Server NEVER computes layout."
+                        },
+                        "y": {
+                          "type": "number"
+                        },
+                        "props": {
+                          "type": "object",
+                          "additionalProperties": {
+                            "$ref": "#/components/schemas/PropValue"
+                          },
+                          "description": "Small, display-relevant subset. Full detail via /nodes/:id."
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "kind",
+                        "label"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "content": {
+                      "type": "string"
+                    },
+                    "contentTruncated": {
+                      "type": "boolean"
+                    },
+                    "props": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "oneOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "boolean"
+                          },
+                          {
+                            "type": "null"
+                          },
+                          {
+                            "type": "array",
+                            "items": {
+                              "$ref": "#/components/schemas/PropValue"
+                            }
+                          },
+                          {
+                            "type": "object",
+                            "additionalProperties": {
+                              "$ref": "#/components/schemas/PropValue"
+                            }
+                          }
+                        ],
+                        "x-apigen-logical": "union"
+                      }
+                    },
+                    "temporal": {
+                      "type": "object",
+                      "properties": {
+                        "validFrom": {},
+                        "validTo": {},
+                        "createdAt": {}
+                      },
+                      "additionalProperties": false
+                    },
+                    "degree": {
+                      "type": "object",
+                      "properties": {
+                        "in": {
+                          "type": "number"
+                        },
+                        "out": {
+                          "type": "number"
+                        },
+                        "byRel": {
+                          "type": "object",
+                          "additionalProperties": {
+                            "type": "object",
+                            "properties": {
+                              "in": {
+                                "type": "number"
+                              },
+                              "out": {
+                                "type": "number"
+                              }
+                            },
+                            "required": [
+                              "in",
+                              "out"
+                            ],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": [
+                        "in",
+                        "out",
+                        "byRel"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "related": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "label": {
+                            "type": "string"
+                          },
+                          "nodeId": {
+                            "type": "string",
+                            "description": "Opaque, source-scoped. Clients never parse it. Stable across restarts (uid-based, never rowid)."
+                          }
+                        },
+                        "required": [
+                          "label",
+                          "nodeId"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "node",
+                    "props",
+                    "degree"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "sourceId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "nodeId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/client/client/get-neighbourhood": {
+      "get": {
+        "operationId": "client/client/get-neighbourhood",
+        "summary": "client/client/get-neighbourhood",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "sourceId": {
+                      "type": "string"
+                    },
+                    "nodes": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "$ref": "#/components/schemas/NodeId"
+                          },
+                          "kind": {
+                            "type": "string"
+                          },
+                          "label": {
+                            "type": "string"
+                          },
+                          "meta": {
+                            "type": "object",
+                            "properties": {
+                              "memberCount": {
+                                "type": "number"
+                              },
+                              "memberKinds": {
+                                "type": "object",
+                                "additionalProperties": {
+                                  "type": "number"
+                                }
+                              }
+                            },
+                            "required": [
+                              "memberCount",
+                              "memberKinds"
+                            ],
+                            "additionalProperties": false,
+                            "description": "Meta-node: stands for `memberCount` real nodes; expand via /communities/:id/members."
+                          },
+                          "importance": {
+                            "type": "number"
+                          },
+                          "communityId": {
+                            "$ref": "#/components/schemas/NodeId",
+                            "description": "Containing community meta-node id, when the source knows membership (one per node; if several, the lowest id). Enables hulls and inspector text for nodes loaded by any operation."
+                          },
+                          "validTo": {
+                            "$ref": "#/components/schemas/IsoTime",
+                            "description": "End of validity (ISO) for temporal sources; absent => currently valid. Lets the canvas dim expired nodes."
+                          },
+                          "degree": {
+                            "type": "number"
+                          },
+                          "x": {
+                            "type": "number",
+                            "description": "Layout seed; undefined => client lays out. Server NEVER computes layout."
+                          },
+                          "y": {
+                            "type": "number"
+                          },
+                          "props": {
+                            "type": "object",
+                            "additionalProperties": {
+                              "$ref": "#/components/schemas/PropValue"
+                            },
+                            "description": "Small, display-relevant subset. Full detail via /nodes/:id."
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "kind",
+                          "label"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "edges": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "$ref": "#/components/schemas/EdgeId"
+                          },
+                          "source": {
+                            "$ref": "#/components/schemas/NodeId"
+                          },
+                          "target": {
+                            "$ref": "#/components/schemas/NodeId"
+                          },
+                          "rel": {
+                            "type": "string"
+                          },
+                          "weight": {
+                            "type": "number"
+                          },
+                          "aggregated": {
+                            "type": "boolean"
+                          },
+                          "createdAt": {
+                            "$ref": "#/components/schemas/IsoTime"
+                          },
+                          "props": {
+                            "type": "object",
+                            "additionalProperties": {
+                              "$ref": "#/components/schemas/PropValue"
+                            },
+                            "description": "Display subset (<= 8 keys, values truncated to 200 chars) of the edge's metadata; there is no edge-detail operation."
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "source",
+                          "target",
+                          "rel"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "stubs": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "anchor": {
+                            "$ref": "#/components/schemas/NodeId"
+                          },
+                          "hiddenCount": {
+                            "type": "number"
+                          },
+                          "direction": {
+                            "type": "string",
+                            "enum": [
+                              "in",
+                              "out",
+                              "both"
+                            ]
+                          },
+                          "byRel": {
+                            "type": "object",
+                            "additionalProperties": {
+                              "type": "number"
+                            }
+                          },
+                          "next": {
+                            "$ref": "#/components/schemas/Cursor"
+                          }
+                        },
+                        "required": [
+                          "anchor",
+                          "hiddenCount",
+                          "direction",
+                          "byRel"
+                        ],
+                        "additionalProperties": false,
+                        "description": "A node that was NOT returned because of fan-out/budget caps; render as a \"+N more\" affordance."
+                      }
+                    },
+                    "externalEdges": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "$ref": "#/components/schemas/EdgeId"
+                          },
+                          "source": {
+                            "$ref": "#/components/schemas/NodeId"
+                          },
+                          "target": {
+                            "$ref": "#/components/schemas/NodeId"
+                          },
+                          "rel": {
+                            "type": "string"
+                          },
+                          "weight": {
+                            "type": "number"
+                          },
+                          "aggregated": {
+                            "type": "boolean"
+                          },
+                          "createdAt": {
+                            "$ref": "#/components/schemas/IsoTime"
+                          },
+                          "props": {
+                            "type": "object",
+                            "additionalProperties": {
+                              "$ref": "#/components/schemas/PropValue"
+                            },
+                            "description": "Display subset (<= 8 keys, values truncated to 200 chars) of the edge's metadata; there is no edge-detail operation."
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "source",
+                          "target",
+                          "rel"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "truncated": {
+                      "type": "boolean"
+                    },
+                    "clamped": {
+                      "type": "object",
+                      "properties": {
+                        "requestedMaxNodes": {
+                          "type": "number"
+                        },
+                        "appliedMaxNodes": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "requestedMaxNodes",
+                        "appliedMaxNodes"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "watermark": {
+                      "oneOf": [
+                        {
+                          "type": "null"
+                        },
+                        {
+                          "type": "string"
+                        }
+                      ],
+                      "x-apigen-logical": "union"
+                    },
+                    "next": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "sourceId",
+                    "nodes",
+                    "edges",
+                    "stubs",
+                    "truncated",
+                    "watermark"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "sourceId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "nodeId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "depth",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "number",
+              "default": 1,
+              "description": "(default: 1)"
+            }
+          },
+          {
+            "name": "direction",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "both",
+              "description": "(default: both)"
+            }
+          },
+          {
+            "name": "rels",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "kinds",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "maxNodes",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "number",
+              "default": 400,
+              "description": "(default: 400)"
+            }
+          },
+          {
+            "name": "maxPerNode",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "number",
+              "default": 25,
+              "description": "(default: 25)"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/client/client/get-community-members": {
+      "get": {
+        "operationId": "client/client/get-community-members",
+        "summary": "client/client/get-community-members",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "sourceId": {
+                      "type": "string"
+                    },
+                    "nodes": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "$ref": "#/components/schemas/NodeId"
+                          },
+                          "kind": {
+                            "type": "string"
+                          },
+                          "label": {
+                            "type": "string"
+                          },
+                          "meta": {
+                            "type": "object",
+                            "properties": {
+                              "memberCount": {
+                                "type": "number"
+                              },
+                              "memberKinds": {
+                                "type": "object",
+                                "additionalProperties": {
+                                  "type": "number"
+                                }
+                              }
+                            },
+                            "required": [
+                              "memberCount",
+                              "memberKinds"
+                            ],
+                            "additionalProperties": false,
+                            "description": "Meta-node: stands for `memberCount` real nodes; expand via /communities/:id/members."
+                          },
+                          "importance": {
+                            "type": "number"
+                          },
+                          "communityId": {
+                            "$ref": "#/components/schemas/NodeId",
+                            "description": "Containing community meta-node id, when the source knows membership (one per node; if several, the lowest id). Enables hulls and inspector text for nodes loaded by any operation."
+                          },
+                          "validTo": {
+                            "$ref": "#/components/schemas/IsoTime",
+                            "description": "End of validity (ISO) for temporal sources; absent => currently valid. Lets the canvas dim expired nodes."
+                          },
+                          "degree": {
+                            "type": "number"
+                          },
+                          "x": {
+                            "type": "number",
+                            "description": "Layout seed; undefined => client lays out. Server NEVER computes layout."
+                          },
+                          "y": {
+                            "type": "number"
+                          },
+                          "props": {
+                            "type": "object",
+                            "additionalProperties": {
+                              "$ref": "#/components/schemas/PropValue"
+                            },
+                            "description": "Small, display-relevant subset. Full detail via /nodes/:id."
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "kind",
+                          "label"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "edges": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "$ref": "#/components/schemas/EdgeId"
+                          },
+                          "source": {
+                            "$ref": "#/components/schemas/NodeId"
+                          },
+                          "target": {
+                            "$ref": "#/components/schemas/NodeId"
+                          },
+                          "rel": {
+                            "type": "string"
+                          },
+                          "weight": {
+                            "type": "number"
+                          },
+                          "aggregated": {
+                            "type": "boolean"
+                          },
+                          "createdAt": {
+                            "$ref": "#/components/schemas/IsoTime"
+                          },
+                          "props": {
+                            "type": "object",
+                            "additionalProperties": {
+                              "$ref": "#/components/schemas/PropValue"
+                            },
+                            "description": "Display subset (<= 8 keys, values truncated to 200 chars) of the edge's metadata; there is no edge-detail operation."
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "source",
+                          "target",
+                          "rel"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "stubs": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "anchor": {
+                            "$ref": "#/components/schemas/NodeId"
+                          },
+                          "hiddenCount": {
+                            "type": "number"
+                          },
+                          "direction": {
+                            "type": "string",
+                            "enum": [
+                              "in",
+                              "out",
+                              "both"
+                            ]
+                          },
+                          "byRel": {
+                            "type": "object",
+                            "additionalProperties": {
+                              "type": "number"
+                            }
+                          },
+                          "next": {
+                            "$ref": "#/components/schemas/Cursor"
+                          }
+                        },
+                        "required": [
+                          "anchor",
+                          "hiddenCount",
+                          "direction",
+                          "byRel"
+                        ],
+                        "additionalProperties": false,
+                        "description": "A node that was NOT returned because of fan-out/budget caps; render as a \"+N more\" affordance."
+                      }
+                    },
+                    "externalEdges": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "$ref": "#/components/schemas/EdgeId"
+                          },
+                          "source": {
+                            "$ref": "#/components/schemas/NodeId"
+                          },
+                          "target": {
+                            "$ref": "#/components/schemas/NodeId"
+                          },
+                          "rel": {
+                            "type": "string"
+                          },
+                          "weight": {
+                            "type": "number"
+                          },
+                          "aggregated": {
+                            "type": "boolean"
+                          },
+                          "createdAt": {
+                            "$ref": "#/components/schemas/IsoTime"
+                          },
+                          "props": {
+                            "type": "object",
+                            "additionalProperties": {
+                              "$ref": "#/components/schemas/PropValue"
+                            },
+                            "description": "Display subset (<= 8 keys, values truncated to 200 chars) of the edge's metadata; there is no edge-detail operation."
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "source",
+                          "target",
+                          "rel"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "truncated": {
+                      "type": "boolean"
+                    },
+                    "clamped": {
+                      "type": "object",
+                      "properties": {
+                        "requestedMaxNodes": {
+                          "type": "number"
+                        },
+                        "appliedMaxNodes": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "requestedMaxNodes",
+                        "appliedMaxNodes"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "watermark": {
+                      "oneOf": [
+                        {
+                          "type": "null"
+                        },
+                        {
+                          "type": "string"
+                        }
+                      ],
+                      "x-apigen-logical": "union"
+                    },
+                    "next": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "sourceId",
+                    "nodes",
+                    "edges",
+                    "stubs",
+                    "truncated",
+                    "watermark"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "sourceId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "nodeId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "number",
+              "default": 200,
+              "description": "(default: 200)"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/client/client/get-edges-between": {
+      "get": {
+        "operationId": "client/client/get-edges-between",
+        "summary": "client/client/get-edges-between",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "edges": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "$ref": "#/components/schemas/EdgeId"
+                          },
+                          "source": {
+                            "$ref": "#/components/schemas/NodeId"
+                          },
+                          "target": {
+                            "$ref": "#/components/schemas/NodeId"
+                          },
+                          "rel": {
+                            "type": "string"
+                          },
+                          "weight": {
+                            "type": "number"
+                          },
+                          "aggregated": {
+                            "type": "boolean"
+                          },
+                          "createdAt": {
+                            "$ref": "#/components/schemas/IsoTime"
+                          },
+                          "props": {
+                            "type": "object",
+                            "additionalProperties": {
+                              "$ref": "#/components/schemas/PropValue"
+                            },
+                            "description": "Display subset (<= 8 keys, values truncated to 200 chars) of the edge's metadata; there is no edge-detail operation."
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "source",
+                          "target",
+                          "rel"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "truncated": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "edges",
+                    "truncated"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "sourceId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "fromIds",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "toIds",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "rels",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/client/client/list-nodes": {
+      "get": {
+        "operationId": "client/client/list-nodes",
+        "summary": "client/client/list-nodes",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "nodes": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "$ref": "#/components/schemas/NodeId"
+                          },
+                          "kind": {
+                            "type": "string"
+                          },
+                          "label": {
+                            "type": "string"
+                          },
+                          "meta": {
+                            "type": "object",
+                            "properties": {
+                              "memberCount": {
+                                "type": "number"
+                              },
+                              "memberKinds": {
+                                "type": "object",
+                                "additionalProperties": {
+                                  "type": "number"
+                                }
+                              }
+                            },
+                            "required": [
+                              "memberCount",
+                              "memberKinds"
+                            ],
+                            "additionalProperties": false,
+                            "description": "Meta-node: stands for `memberCount` real nodes; expand via /communities/:id/members."
+                          },
+                          "importance": {
+                            "type": "number"
+                          },
+                          "communityId": {
+                            "$ref": "#/components/schemas/NodeId",
+                            "description": "Containing community meta-node id, when the source knows membership (one per node; if several, the lowest id). Enables hulls and inspector text for nodes loaded by any operation."
+                          },
+                          "validTo": {
+                            "$ref": "#/components/schemas/IsoTime",
+                            "description": "End of validity (ISO) for temporal sources; absent => currently valid. Lets the canvas dim expired nodes."
+                          },
+                          "degree": {
+                            "type": "number"
+                          },
+                          "x": {
+                            "type": "number",
+                            "description": "Layout seed; undefined => client lays out. Server NEVER computes layout."
+                          },
+                          "y": {
+                            "type": "number"
+                          },
+                          "props": {
+                            "type": "object",
+                            "additionalProperties": {
+                              "$ref": "#/components/schemas/PropValue"
+                            },
+                            "description": "Small, display-relevant subset. Full detail via /nodes/:id."
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "kind",
+                          "label"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "next": {
+                      "type": "string"
+                    },
+                    "total": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "nodes"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "sourceId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "number",
+              "default": 100,
+              "description": "(default: 100)"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/client/client/search-nodes": {
+      "get": {
+        "operationId": "client/client/search-nodes",
+        "summary": "client/client/search-nodes",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "hits": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "node": {
+                            "$ref": "#/components/schemas/WireNode"
+                          },
+                          "score": {
+                            "type": "number"
+                          },
+                          "snippet": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "node",
+                          "score"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "next": {
+                      "type": "string"
+                    },
+                    "total": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "hits"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "sourceId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "kinds",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "number",
+              "default": 20,
+              "description": "(default: 20)"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Cursor": {
+        "type": "string"
+      },
+      "EdgeId": {
+        "type": "string"
+      },
+      "ErrorCode": {
+        "type": "string",
+        "enum": [
+          "E_BAD_REQUEST",
+          "E_NOT_FOUND",
+          "E_FORBIDDEN_HOST",
+          "E_METHOD_NOT_ALLOWED",
+          "E_SOURCE_UNAVAILABLE",
+          "E_SOURCE_BUSY",
+          "E_SOURCE_TIMEOUT",
+          "E_UNSUPPORTED",
+          "E_INTERNAL"
+        ]
+      },
+      "IsoTime": {
+        "type": "string"
+      },
+      "NodeId": {
+        "type": "string",
+        "description": "Opaque, source-scoped. Clients never parse it. Stable across restarts (uid-based, never rowid)."
+      },
+      "PropValue": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "number"
+          },
+          {
+            "type": "boolean"
+          },
+          {
+            "type": "null"
+          },
+          {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PropValue"
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/PropValue"
+            }
+          }
+        ]
+      },
+      "StyleHint": {
+        "type": "object",
+        "properties": {
+          "colorKey": {
+            "type": "number"
+          },
+          "shape": {
+            "type": "string",
+            "enum": [
+              "circle",
+              "square",
+              "diamond",
+              "triangle"
+            ]
+          },
+          "sizeBy": {
+            "type": "string",
+            "enum": [
+              "importance",
+              "degree",
+              "memberCount",
+              "fixed"
+            ]
+          }
+        },
+        "required": [
+          "colorKey"
+        ],
+        "additionalProperties": false
+      },
+      "WireNode": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/NodeId"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "meta": {
+            "type": "object",
+            "properties": {
+              "memberCount": {
+                "type": "number"
+              },
+              "memberKinds": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "number"
+                }
+              }
+            },
+            "required": [
+              "memberCount",
+              "memberKinds"
+            ],
+            "additionalProperties": false,
+            "description": "Meta-node: stands for `memberCount` real nodes; expand via /communities/:id/members."
+          },
+          "importance": {
+            "type": "number"
+          },
+          "communityId": {
+            "$ref": "#/components/schemas/NodeId",
+            "description": "Containing community meta-node id, when the source knows membership (one per node; if several, the lowest id). Enables hulls and inspector text for nodes loaded by any operation."
+          },
+          "validTo": {
+            "$ref": "#/components/schemas/IsoTime",
+            "description": "End of validity (ISO) for temporal sources; absent => currently valid. Lets the canvas dim expired nodes."
+          },
+          "degree": {
+            "type": "number"
+          },
+          "x": {
+            "type": "number",
+            "description": "Layout seed; undefined => client lays out. Server NEVER computes layout."
+          },
+          "y": {
+            "type": "number"
+          },
+          "props": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/PropValue"
+            },
+            "description": "Small, display-relevant subset. Full detail via /nodes/:id."
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "label"
+        ],
+        "additionalProperties": false
+      }
+    }
+  }
+}

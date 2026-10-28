@@ -1,0 +1,141 @@
+{
+  "$schema": "../../../node_modules/nx/schemas/project-schema.json",
+  "name": "graph-explorer",
+  "projectType": "library",
+  "root": "extensions/services/graph-explorer",
+  "sourceRoot": "extensions/services/graph-explorer/src",
+  "tags": [
+    "type:extension"
+  ],
+  "targets": {
+    "build": {
+      "executor": "@adhd/sox-nx:atomic-tsc",
+      "outputs": [
+        "{workspaceRoot}/extensions/services/graph-explorer/dist"
+      ],
+      "options": {
+        "main": "extensions/services/graph-explorer/src/client.ts",
+        "outputPath": "extensions/services/graph-explorer/dist",
+        "tsConfig": "extensions/services/graph-explorer/tsconfig.lib.json",
+        "assets": [],
+        "clean": true,
+        "rootDir": "extensions/services/graph-explorer/src",
+        "generatePackageJson": false
+      },
+      "cache": true,
+      "inputs": [
+        "production",
+        "^production"
+      ],
+      "dependsOn": [
+        "^build"
+      ]
+    },
+    "generate": {
+      "executor": "nx:run-commands",
+      "outputs": [
+        "{projectRoot}/src/generated/openapi.json"
+      ],
+      "options": {
+        "command": "node scripts/generate-openapi.cjs",
+        "cwd": "extensions/services/graph-explorer"
+      },
+      "cache": true,
+      "inputs": [
+        "{projectRoot}/src/client.ts",
+        "{projectRoot}/src/runtime.ts",
+        "{projectRoot}/tsconfig.json",
+        "{projectRoot}/scripts/generate-openapi.cjs",
+        "^production"
+      ],
+      "dependsOn": [
+        "^build"
+      ]
+    },
+    "generate-check": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "node scripts/generate-openapi.cjs --check",
+        "cwd": "extensions/services/graph-explorer"
+      },
+      "cache": true,
+      "inputs": [
+        "{projectRoot}/src/client.ts",
+        "{projectRoot}/src/runtime.ts",
+        "{projectRoot}/src/generated/openapi.json",
+        "{projectRoot}/tsconfig.json",
+        "{projectRoot}/scripts/generate-openapi.cjs",
+        "^production"
+      ],
+      "dependsOn": [
+        "^build"
+      ]
+    },
+    "test": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "vitest run --config extensions/services/graph-explorer/vitest.config.mts",
+        "cwd": "."
+      },
+      "cache": true,
+      "inputs": [
+        "default",
+        "^production"
+      ],
+      "dependsOn": [
+        "^build"
+      ]
+    },
+    "lint": {
+      "executor": "@nx/eslint:lint",
+      "options": {
+        "lintFilePatterns": [
+          "extensions/services/graph-explorer/src/**/*.ts",
+          "extensions/services/graph-explorer/test/**/*.ts",
+          "extensions/services/graph-explorer/scripts/**/*.cjs"
+        ]
+      },
+      "dependsOn": [
+        "generate-check"
+      ]
+    },
+    "typecheck": {
+      "executor": "nx:noop",
+      "dependsOn": [
+        "^build",
+        "typecheck-tests"
+      ]
+    },
+    "typecheck-src": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "tsc -p extensions/services/graph-explorer/tsconfig.lib.json --noEmit",
+        "cwd": "."
+      },
+      "cache": true,
+      "inputs": [
+        "default",
+        "^production"
+      ],
+      "dependsOn": [
+        "^build"
+      ]
+    },
+    "typecheck-tests": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "tsc -p extensions/services/graph-explorer/tsconfig.json --noEmit",
+        "cwd": "."
+      },
+      "cache": true,
+      "inputs": [
+        "default",
+        "^production"
+      ],
+      "dependsOn": [
+        "^build",
+        "typecheck-src"
+      ]
+    }
+  }
+}

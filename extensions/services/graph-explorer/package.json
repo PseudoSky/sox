@@ -1,0 +1,18 @@
+{
+  "name": "@adhd/sox-extension-graph-explorer",
+  "version": "0.0.0",
+  "description": "Read-only web graph explorer service: serves the typed client.ts contract through apigen-cli serve.",
+  "private": true,
+  "license": "MIT",
+  "main": "dist/client.js",
+  "types": "dist/client.d.ts",
+  "files": [
+    "dist"
+  ],
+  "dependencies": {
+    "@adhd/apigen-cli": "0.2.14",
+    "@adhd/apigen-codegen-openapi": "0.2.7",
+    "@adhd/apigen-core-client": "0.3.6",
+    "@adhd/sox-graph-source": "workspace:^"
+  }
+}
