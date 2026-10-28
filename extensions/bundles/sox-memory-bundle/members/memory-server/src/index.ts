@@ -48,6 +48,8 @@ import {
   getEmbedPipelineMetrics,
   getClusterPipelineMetrics,
   recordClusterPassAdmission,
+  recordClusterPassKilled,
+  type EnrichIsolationHooks,
   type ClusterDegradation,
   getOntologySnapshot,
   getStoreEngineIdentity,
@@ -3844,6 +3846,34 @@ export async function maxOpenEnrichTriggerSeq(adapter: StoreAdapter): Promise<nu
 }
 
 /**
+ * 64250247: parent-side ledger hook for the isolated enrich child. A full pass
+ * whose child is killed on timeout or crashes never runs its own `catch`, so
+ * `cluster.last_full_pass` would keep the previous attempt's `ok`. This records
+ * the loss as `failed` (the last good tau is preserved). Incremental passes do
+ * not own the full-pass ledger and are ignored. A ledger-write failure is traced
+ * and never thrown — the isolation boundary must keep returning its result.
+ */
+export function enrichChildLostHooks(adapter: StoreAdapter): EnrichIsolationHooks {
+  return {
+    onChildLost: async (info) => {
+      if (!info.fullPass) return;
+      try {
+        await recordClusterPassKilled(adapter, {
+          startedAtMs: info.startedAtMs,
+          detail: `killed:${info.detail}`,
+        });
+      } catch (err) {
+        log.error('enrich.child.lost_ledger_failed', {
+          db_path: info.dbPath,
+          cause: info.cause,
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
+    },
+  };
+}
+
+/**
  * Run one enrichment tick against a single DB. Exported for tests.
  *
  * Order of operations:
@@ -4012,6 +4042,8 @@ export async function runEnrichPassOnDb(
       : { incrementalCluster: true },
     { hasOpenTriggers: fullPass || maxSeq > 0, fingerprint: `${maxNodeRowid}|${backlogBefore}` },
     fullPass ? enrichFullTimeoutMs() : enrichIsolationTimeoutMs(),
+    undefined,
+    enrichChildLostHooks(adapter),
   );
 
   // BL-496: lift the child's admission stats into the PARENT's per-store
