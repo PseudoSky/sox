@@ -8,6 +8,9 @@
  * projection, all nine ErrorCodes), AC-G65(b)/(f) (what each operation hands the source; comma-joined fallback).
  * Tags: contract
  *
+ * Red records (seeded faults, `npx nx test graph-explorer`, failing assertion quoted): SPIKE-apigen.md section "Test teeth"
+ * (rows G-client-1, G-client-2).
+ *
  * Light risk map:
  *   AC-G78 -> 'A' / 'A,B' / a comma inside a value split wrongly; 200 ids rejected or 201 accepted; empty item accepted.
  *   AC-G69 -> a code mapped to the wrong canonical status; `retryable` or `sourceId` dropped; a plain Error escaping.

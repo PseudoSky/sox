@@ -1,8 +1,12 @@
 /**
  * Failure mode guarded: the committed OpenAPI document drifts from `client.ts` (or stops being GET-only / one path per
  * operation / self-contained), so the browser's generated client is typed against a contract the server no longer serves.
- * Tier: S (pure generators run in-process; the only child process is the script's own CLI for the exit-status checks).
- * Gap statement: none required at tier S.
+ * Tier: P (a real apigen extraction of `src/client.ts` through ts-morph and a real `node scripts/generate-openapi.cjs`
+ * child process for the exit statuses; no network, no store, no server). Ceiling: P only because those two things cannot
+ * be observed in-process against fakes; nothing here starts `apigen serve` (that is `served.e2e.spec.ts`, also tier P).
+ * Gap statement: this cannot be observed at tier S because the operation set, routes and parameter schemas are produced
+ * by apigen's ts-morph extractor reading the real client.ts, and `generate-check`'s contract is its process exit status;
+ * a unit double of either would assert the double.
  * Cites: item 000454e5 (G-1b), AC-G66 (generate / generate-check), AC-G67 (nine operations, GET only), AC-G77
  * (operationId and path per operation; each client.ts export maps to exactly one `paths` entry); the normalisation
  * assertions guard AC-G65(e) (the extractor output must be consumable as OpenAPI).
@@ -17,13 +21,16 @@
  *   AC-G65(e) -> `$ref: '#/definitions/..'` left unresolved, `$schema` left inside the document, a `null` branch left on
  *             a query parameter, a name hoisted twice with different shapes.
  *
- * Teeth (seeded faults, `npx nx test graph-explorer`): recorded in SPIKE-apigen.md section "Test teeth".
+ * Red records (seeded faults, each run with `npx nx test graph-explorer`, failing assertion quoted): SPIKE-apigen.md section
+ * "Test teeth" is the single repo-resident ledger for all four spec files; this file's rows are G-generate-1 .. G-generate-3.
  */
 import { spawnSync } from 'node:child_process';
 import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import openapiTS, { astToString } from 'openapi-typescript';
+import { Project, SyntaxKind } from 'ts-morph';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { DEFAULT_MAX_NODES, DEFAULT_MAX_PER_NODE } from '@adhd/sox-graph-source/wire';
 
@@ -110,11 +117,19 @@ describe('000454e5 AC-G67: nine operations, GET only', () => {
     expect(verbs.every((v) => v.startsWith('get '))).toBe(true);
   });
 
-  it('client.ts exports exactly the nine operations (anything else would become a tenth route)', () => {
-    const source = readFileSync(join(EXT, 'src', 'client.ts'), 'utf8');
-    const exported = [...source.matchAll(/^export\s+(.*)$/gm)].map((m) => m[1] ?? '');
-    expect(exported).toHaveLength(9);
-    expect(exported.map((e) => /^async function (\w+)\(/.exec(e)?.[1])).toEqual(OPERATIONS.map(([name]) => name));
+  it('client.ts exports exactly the nine operations, each an async function (anything else would become a tenth route)', () => {
+    const project = new Project({ skipAddingFilesFromTsConfig: true, compilerOptions: { allowJs: false } });
+    const exported = [...project.addSourceFileAtPath(join(EXT, 'src', 'client.ts')).getExportedDeclarations()];
+    expect(exported.map(([name]) => name)).toEqual(OPERATIONS.map(([name]) => name));
+    for (const [name, declarations] of exported) {
+      expect({ name, declarations: declarations.map((d) => d.getKind()) }).toEqual({ name, declarations: [SyntaxKind.FunctionDeclaration] });
+      const fn = declarations[0]?.asKindOrThrow(SyntaxKind.FunctionDeclaration);
+      expect({ name, async: fn?.isAsync() }).toEqual({ name, async: true });
+    }
+    // and the export list is exactly the generated route list (AC-G77 from the source side)
+    expect(exported.map(([name]) => name.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)).sort()).toEqual(
+      Object.keys(doc.paths).map((route) => route.slice(route.lastIndexOf('/') + 1)).sort(),
+    );
   });
 
   it('every query parameter is a plain string or number (an array, union or enum would flip the operation to POST)', () => {
@@ -195,5 +210,24 @@ describe('000454e5 AC-G65(e): the projection is a self-contained OpenAPI 3.1 doc
     expect(JSON.stringify(merged.paths)).not.toContain('definitions');
     expect(JSON.stringify(merged.paths)).toContain('#/components/schemas/A');
     expect(() => generator.normalize({ openapi: '3.1.0', paths: { '/a': op({ A: { type: 'string' } }), '/b': op({ A: { type: 'number' } }) } })).toThrow(/'A' is defined twice/);
+  });
+});
+
+describe('000454e5 AC-G65(e): openapi-typescript can consume the document (SPIKE-apigen.md section "openapi-typescript")', () => {
+  it('openapiTS(<committed document>) succeeds and emits a path entry and an operation for each of the nine operations', async () => {
+    const text = astToString(await openapiTS(JSON.parse(readFileSync(COMMITTED, 'utf8')) as Parameters<typeof openapiTS>[0]));
+    for (const [, kebab] of OPERATIONS) {
+      expect(text).toContain(`"/client/client/${kebab}": {`);
+      expect(text).toContain(`"client/client/${kebab}": {`);
+    }
+    expect(text).toContain('export interface components');
+    expect(text).toContain('WireNode');
+  });
+
+  it('openapiTS rejects a document with a dangling $ref (the check can fail)', async () => {
+    const broken = JSON.parse(readFileSync(COMMITTED, 'utf8')) as Doc;
+    const first = Object.values(broken.paths)[0]?.['get'] as unknown as { responses: Record<string, unknown> };
+    first.responses = { '200': { description: 'x', content: { 'application/json': { schema: { $ref: '#/components/schemas/DoesNotExist' } } } } };
+    await expect(openapiTS(broken as unknown as Parameters<typeof openapiTS>[0])).rejects.toThrow(/Can't resolve \$ref/);
   });
 });

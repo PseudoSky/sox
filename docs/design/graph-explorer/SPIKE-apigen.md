@@ -61,9 +61,13 @@ this table verbatim.
 
 Contract consequences, to be reconciled by the owners of the downstream text:
 
-1. Responses are the bare JSON value, **not** `{result: ...}`. API-CONTRACT.md B0 and ITEMS.md AC-G55c ("answers with
-   `{result:[...]}`") are wrong for 0.2.14; AC-G55c must read "answers with a JSON array".
-2. Array parameters cannot be sent as repeated keys (see (f)): the web `querySerializer` must join with commas.
+1. Responses are the bare JSON value, **not** `{result: ...}`. API-CONTRACT.md B0 and ITEMS.md AC-G55c state this
+   (AC-G55c: "answers with a JSON array").
+2. Array parameters cannot be sent as repeated keys (see (f)): the web `querySerializer` joins with commas
+   (`{ array: { style: 'form', explode: false } }`); ITEMS.md AC-G82 selects that branch. A value that itself contains a
+   comma is unrepresentable, so adapters never emit relation or kind names containing one (AC notes on G-2 and G-3).
+3. Retry classification uses `details.retryable`, never the HTTP status: `E_SOURCE_UNAVAILABLE`, `E_SOURCE_BUSY`,
+   `E_SOURCE_TIMEOUT` and `E_INTERNAL` all arrive as `500` (table in (f)).
 
 ## (c) How the service starts it: shape A, child process of the launcher
 
@@ -93,21 +97,26 @@ Conclusions for G-5 (launcher) and `docs/spec/service-lifecycle.md`:
 
 - A child that is not `detached` dies with SIGTERM to the launcher but **is orphaned by `kill -9`**. This is the case
   `[inv:unload-then-reap]` exists for; shape A is acceptable only together with the two mitigations below.
-- The launcher must run as its own process-group leader (the supervisor spawns it `detached`; the harness does the same)
-  so the supervisor's `-pgid` kill and launchd's job-group kill take the orphans with it. Measured: 0 left.
+- The launcher must run as its own process-group leader. The **supervisor** spawns the launcher `detached` (the harness
+  does the same); the launcher itself does not call `setsid`, and the apigen child stays `detached:false` (so it
+  remains in the launcher's group and AC-G85 holds). The supervisor's `-pgid` kill and launchd's job-group kill then take
+  the orphans with it. Measured: 0 left.
 - The identity reaper's entrypoint token will **not** match the apigen processes (their argv carries the apigen CLI and
   the client ts, not the launcher entrypoint). The launcher must therefore pre-reap stale apigen processes on start
   using `reapBySource` keyed on the `--source <client.ts>` argv token (whitespace-bounded), which is what the third
-  scenario measured. That also covers a stale pair left by a previous crash.
-- Singleton: one front per `--port`; the launcher must hold the service lock before spawning (`[inv:singleton]`) so two
-  launchers never race the same port.
+  scenario measured. That also covers a stale pair left by a previous crash. The pre-reap runs **after** the service
+  lock is taken (a launcher that has not won the singleton must never kill the winner's apigen pair).
+- Singleton: one front per `--port`; the launcher must hold the service lock before spawning and before the pre-reap
+  (`[inv:singleton]`) so two launchers never race the same port.
 - Do **not** report RUNNING from the child spawn; verify `GET /_meta/health` returns `ready` through the front
   (`[inv:list-never-lies]`).
 - Ready detection: poll `/_meta/health`; startup takes several seconds on a loaded host (tsx transpile), so use a 60 s ceiling (the e2e beforeAll uses 90 s).
 - Raise Node's request-head limit. The default 16 KiB means 200 ids of 40 characters per side (comma-joined) is refused
   with `431` by the child (asserted). Pass `NODE_OPTIONS=--max-http-header-size=<n>` to the spawned CLI (propagated to the
-  run child) and set the same option on the launcher's own front listener. With the default, the AC-G78 "200 ids per
-  side" budget only holds for ids up to about 38 characters; the UI chunker (G-10) should budget by bytes, not only count.
+  run child) through an **explicit env object handed to `spawn`** (`{ NODE_OPTIONS: ..., PATH: ... }` built from named
+  values; the launcher never reads or spreads `process.env`, AC-G36's grep test), and pass `maxHeaderSize` to the
+  launcher's own `http.createServer` options. With the default, the AC-G78 "200 ids per side" budget only holds for ids up
+  to about 38 characters; the UI chunker (G-10) budgets by bytes, not only count.
 
 ## (d) What must be installed beside client.ts, and the packaging choice for G-11
 
@@ -121,6 +130,10 @@ Runtime requirements of `apigen serve --source client.ts` (read from the pinned 
   and a `.d.ts` target yields an empty module at runtime; observed as `appliedMaxNodes: NaN`). The extension tsconfig sets
   `paths: {}` and resolves `@adhd/sox-graph-source` through node_modules and its `exports` map.
 - The compiled `@adhd/sox-graph-source` (`/wire`, `/store`, `/gitnexus`) as a normal dependency.
+
+The extension's `package.json` declares the sidecar runtime set as exact pins matching what the apigen packages resolve
+in `pnpm-lock.yaml` today: `typescript` 5.9.3 (the version `ts-json-schema-generator` 2.9.0 resolves), `tsx` 4.22.4,
+`ts-morph` 23.0.0, beside `@adhd/apigen-cli` 0.2.14.
 
 Packaging chosen for G-11: **ship `client.ts`, `runtime.ts` and a runtime-only `tsconfig.json` as plain source files
 beside the bundle, and carry the apigen CLI, `tsx`, `typescript` and `ts-morph` as an external/sidecar set**
@@ -146,9 +159,12 @@ to measure: installed size of the sidecar set, and that the installed (not repo-
   strips `$schema` and collapses the null branch. Result: 67,674 bytes, 9 GET paths, 8 component schemas, every `$ref`
   resolves (asserted).
 - **Read-only gate.** `assertReadOnly` fails generation if any path has a method other than `get`.
-- **Compatibility with `openapi-typescript`** was not run: the invocation was denied by the permission layer in this
-  environment. Only the structural check above (all refs resolve, only `get`) was made; G-6's `generate` is the first
-  real consumer and owns that check.
+- **Compatibility with `openapi-typescript`** (exact-pinned devDependency 7.13.0 of the extension):
+  `npx openapi-typescript src/generated/openapi.json -o <scratch>/oat.d.ts` exits 0 and writes 796 lines with a `paths`
+  entry and an `operations` entry for each of the nine operations, plus `components` for the eight schemas (no warnings;
+  the permission layer allowed the run on 2026-10-28). `generate.spec.ts` runs the same consumer through the library API
+  on every test run (`openapiTS` + `astToString` over the committed document asserts all nine path and operation entries),
+  with a negative control: a dangling `$ref` makes it reject with `Can't resolve $ref`.
 - **Apigen verb override** (`apigen.config.json`, `--opt http.verb.*`) is accepted but ineffective in 0.2.14, so the
   GET-by-primitive-only design above is the only way to a GET-only API.
 
@@ -198,8 +214,30 @@ Note: unavailable and busy sources are `500`, so the UI must classify retry by `
 
 ## Test teeth
 
-Seeded faults and their kills are recorded in the G-1b return report with quoted commands and exit statuses; each test
-file header carries the failure mode, tier, gap statement and citations.
+Seeded-fault red records for the four spec files of `extensions/services/graph-explorer/test/`. Method: apply the fault,
+run `npx nx test graph-explorer` (no `--skip-nx-cache`), read the failing assertion, restore the file with `git restore`;
+the run after the last restore is green. Every nx invocation below exited **1** (vitest reported the listed failures; nothing
+else in the pipeline failed). Totals are from vitest's summary of the same run; the suite is 103 tests (all pass unfaulted:
+`npx nx test graph-explorer` exit 0, 4 files, 103 tests).
+
+| id | spec | fault (one edit) | failing assertion (quoted) | run result |
+|---|---|---|---|---|
+| G-client-1 | `client.spec.ts` | `src/client.ts`: `maxNodes: clamp.applied,` -> `maxNodes,` | "maxNodes above the hard cap is clamped and the clamp is reported; at the cap it is not": `AssertionError: expected [ 5000 ] to deeply equal [ 2000 ]` | 1 failed, 102 passed |
+| G-client-2 | `client.spec.ts` | `src/runtime.ts`: `LIST_SEPARATOR = ','` -> `';'` | "getNeighbourhood rels: two values": `AssertionError: expected [ 'A,B' ] to deeply equal [ 'A', 'B' ]` (6 client.spec tests fail, with the 4 served tests below) | 10 failed, 93 passed |
+| G-generate-1 | `generate.spec.ts` | `scripts/generate-openapi.cjs`: `if (verb !== 'get')` -> `if (false && verb !== 'get')` | "assertReadOnly rejects a document that carries a non-GET method": `AssertionError: expected [Function] to throw an error` | 1 failed, 102 passed |
+| G-generate-2 | `generate.spec.ts` | `scripts/generate-openapi.cjs`: drift branch `if (at >= 0) {` -> `if (false) {` | "generate-check exits 0 on a clean copy and non-zero after a one-byte edit (real CLI exit statuses)": `AssertionError: expected +0 to be 1` | 1 failed, 102 passed |
+| G-generate-3 | `generate.spec.ts` | `src/client.ts`: append `export async function ping(): Promise<string> { return 'pong'; }` | "client.ts exports exactly the nine operations, each an async function": `AssertionError: expected [ 'listSources', 'getSchema', …(8) ] to deeply equal [ 'listSources', 'getSchema', …(7) ]`; "the document contains exactly the nine contract operations and no other method": `expected [ …(10) ] to have a length of 9 but got 10`; "a fresh generation is byte-identical to the committed src/generated/openapi.json"; "generate-check exits 0 on a clean copy ...": `expected { status: 1, …(1) } to deeply equal { status: +0, stderr: '' }` | 5 failed (4 here + G-served-2), 98 passed |
+| G-runtime-1 | `runtime.spec.ts` | `src/runtime.ts`: append `export const homeLeak = (): string \| undefined => process.env['HOME'];` | "every process.env access in src sits in the parameter list of readConfig and names only SOX_CONFIG_ keys (AST scan, formatting-agnostic)": `AssertionError: expected [ …(2) ] to deeply equal []` | 1 failed, 102 passed |
+| G-served-1 | `served.e2e.spec.ts` | `src/runtime.ts`: `LIST_SEPARATOR = ','` -> `';'` (same run as G-client-2) | "getNeighbourhood rels (two values) arrives split exactly as the direct call splits it": `AssertionError: expected [ 'A,B' ] to deeply equal [ 'A', 'B' ]`; "201 ids on a side is a 400 E_BAD_REQUEST from the server layer": `AssertionError: expected 200 to be 400` | 10 failed, 93 passed |
+| G-served-2 | `served.e2e.spec.ts` | `src/client.ts`: append the tenth export `ping` (same run as G-generate-3) | "the nine generated paths, re-rooted at the fixture namespace, are exactly the routes the front serves": `AssertionError: expected [ 'get-community-members', …(9) ] to deeply equal [ 'get-community-members', …(8) ]` (extra `"ping"`) | 5 failed, 98 passed |
+| G-served-3 | `served.e2e.spec.ts` | `src/client.ts`: `getNeighbourhood(... maxNodes: number = 400, ...)` -> `maxNodes?: number,` (drops the literal default apigen needs to coerce a query number) | "numeric options are coerced from the query string (defaults make them plain numbers) and an out-of-range depth is rejected": `AssertionError: expected undefined to deeply equal { requestedMaxNodes: 5000, …(1) }`; the other served-route tests fail with `AssertionError: expected 400 to be 200` | 14 failed (client, generate and served files), rest passed |
+
+The only seeded fault that the e2e file did not catch at first was the tenth export (the file requested routes by name
+only); G-served-2 is the assertion added for it. The test-only changes (AST scan of `process.env`, the ts-morph export
+list, the `openapi-typescript` consumer test, the `skipIf` external-address probe) carry their own negative controls
+inside the spec (`the scan itself has teeth`, `openapiTS rejects a document with a dangling $ref`, G-generate-3 for the
+export list). The external-IPv4 probe cannot be fault-seeded without a host that has no external address; on such a host
+vitest reports that test as **skipped**, never passed.
 
 ## Harness scripts
 
@@ -222,14 +260,14 @@ process.on('SIGINT', stop);
 child.on('exit', () => process.exit(0));
 ```
 
-`orphans.cjs` (scenarios in the table of (c); run as `node orphans.cjs <scratch-dir>` after `nx build host-runtime`):
+`orphans.cjs` (scenarios in the table of (c); run as `node orphans.cjs <scratch-dir> [<repo-root>]` (or with `REPO_ROOT` set; default is the current directory) after `nx build host-runtime`):
 
 ```js
 const { spawn, execFileSync } = require('node:child_process');
 const http = require('node:http');
-const EXT = '/Users/nix/dev/ai/sox-ecosystem/.worktrees/g-1b/extensions/services/graph-explorer';
-const REPO = '/Users/nix/dev/ai/sox-ecosystem/.worktrees/g-1b';
 const SCR = process.argv[2];
+const REPO = process.argv[3] || process.env.REPO_ROOT || process.cwd(); // the checkout that has `nx build host-runtime` output
+const EXT = REPO + '/extensions/services/graph-explorer';
 const CLI = EXT + '/node_modules/@adhd/apigen-cli/index.js';
 const SOURCE = EXT + '/test/fixtures/served-client.ts';
 const { reapBySource } = require(REPO + '/libs/host-runtime/dist/index.js');

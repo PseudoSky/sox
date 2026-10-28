@@ -11,6 +11,9 @@
  * table-driven over the nine ErrorCodes), AC-G77 (served routes equal the generated `paths`).
  * Tags: contract, security (loopback bind), concurrency (process teardown)
  *
+ * Red records (seeded faults, `npx nx test graph-explorer`, failing assertion quoted): SPIKE-apigen.md section "Test teeth"
+ * (rows G-served-1 .. G-served-3).
+ *
  * Shared scaffold: ONE serve process (`test/fixtures/served-client.ts` = production client.ts + fake registry), started
  * in beforeAll, terminated by the last test and, as a safety net, in afterAll. Zero processes may remain (asserted).
  *
@@ -28,6 +31,8 @@ import http from 'node:http';
 import net from 'node:net';
 import { networkInterfaces } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
+import { log } from '@adhd/sox-telemetry';
+import { HARD_MAX_NODES } from '@adhd/sox-graph-source/wire';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import * as client from '../src/client';
 import { configureRegistry, createRegistry } from '../src/runtime';
@@ -72,8 +77,9 @@ function request(method: string, path: string, headers: Record<string, string> =
         let json: unknown;
         try {
           json = JSON.parse(text);
-        } catch {
+        } catch (error) {
           json = undefined; // 431 and 404 pages are not always JSON; the assertions below say which ones must be
+          log.debug('graph-explorer.e2e.non_json_body', { path, status: res.statusCode ?? 0, error: error instanceof Error ? error.message : String(error) });
         }
         ok({ status: res.statusCode ?? 0, headers: res.headers, text, json });
       });
@@ -131,7 +137,8 @@ beforeAll(async () => {
       try {
         const r = await get('/_meta/health');
         return r.status === 200 && JSON.stringify(r.json).includes('"ready"') ? r : undefined;
-      } catch {
+      } catch (error) {
+        log.debug('graph-explorer.e2e.health_probe_failed', { port, error: error instanceof Error ? error.message : String(error) });
         return undefined; // not listening yet
       }
     },
@@ -145,6 +152,27 @@ afterAll(async () => {
   configureRegistry(undefined);
   await stopFront();
 });
+
+/** The first non-internal IPv4 address of this host, or undefined when it has none (then the external probe is skipped). */
+const EXTERNAL_IPV4: string | undefined = Object.values(networkInterfaces())
+  .flatMap((list) => list ?? [])
+  .find((i) => i.family === 'IPv4' && !i.internal)?.address;
+
+/** TCP connect to the front's port on `host`: 'refused' (ECONNREFUSED / EADDRNOTAVAIL) or the unwanted outcome. */
+function connectOutcome(host: string): Promise<string> {
+  return new Promise((ok) => {
+    const s = net.connect({ host, port, timeout: 2000 });
+    s.once('connect', () => {
+      s.destroy();
+      ok('CONNECTED');
+    });
+    s.once('timeout', () => {
+      s.destroy();
+      ok('TIMEOUT');
+    });
+    s.once('error', (e: NodeJS.ErrnoException) => ok(['ECONNREFUSED', 'EADDRNOTAVAIL'].includes(e.code ?? '') ? 'refused' : (e.code ?? 'ERROR')));
+  });
+}
 
 /** What a JSON HTTP response must equal: the direct return value after the same JSON round trip. */
 const viaJson = (v: unknown): unknown => JSON.parse(JSON.stringify(v));
@@ -162,27 +190,16 @@ describe('000454e5 AC-G65(a)(b)(c): invocation, binding and process shape', () =
     expect(run?.args).toContain('--use health');
   });
 
-  it('the front answers on 127.0.0.1 and localhost, and refuses every non-loopback address', async () => {
+  it('the front answers on 127.0.0.1 and localhost', async () => {
     expect((await get('/_meta/health')).status).toBe(200);
-    const external = Object.values(networkInterfaces())
-      .flatMap((list) => list ?? [])
-      .find((i) => i.family === 'IPv4' && !i.internal)?.address;
-    const targets = [...(external === undefined ? [] : [external]), '::1'];
-    for (const host of targets) {
-      const code = await new Promise<string>((ok) => {
-        const s = net.connect({ host, port, timeout: 2000 });
-        s.once('connect', () => {
-          s.destroy();
-          ok('CONNECTED');
-        });
-        s.once('timeout', () => {
-          s.destroy();
-          ok('TIMEOUT');
-        });
-        s.once('error', (e: NodeJS.ErrnoException) => ok(e.code ?? 'ERROR'));
-      });
-      expect({ host, code: ['ECONNREFUSED', 'EADDRNOTAVAIL'].includes(code) ? 'refused' : code }).toEqual({ host, code: 'refused' });
-    }
+    expect(await connectOutcome('::1')).toEqual('refused');
+  });
+
+  // vitest reports this one as SKIPPED (not passed) on a host with no external IPv4 interface, so the non-loopback
+  // refusal can never be silently weakened to the ::1 probe alone.
+  it.skipIf(EXTERNAL_IPV4 === undefined)('the front refuses a connection on the host\'s external IPv4 address', async () => {
+    expect(EXTERNAL_IPV4).toMatch(/^\d+\.\d+\.\d+\.\d+$/);
+    expect(await connectOutcome(EXTERNAL_IPV4 as string)).toEqual('refused');
   });
 
   it('serve itself adds none of what the launcher must: Host is not checked, non-GET is a 404 (not 405), no CORS headers', async () => {
@@ -214,6 +231,10 @@ describe('000454e5 AC-G77: the served routes are the generated paths', () => {
   it('the nine generated paths, re-rooted at the fixture namespace, are exactly the routes the front serves', async () => {
     const served = Object.keys(generated.paths).map((p) => p.replace('/client/client/', `${PREFIX}/`));
     expect(served.sort()).toEqual(Object.keys(canonical).map((k) => `${PREFIX}/${k}`).sort());
+    // The fixture is `export * from client.ts`, so what the front serves is exactly client.ts's export list: a tenth
+    // export would be a tenth served route that no request below probes for by name.
+    const exportedRoutes = Object.keys(client).map((name) => name.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`));
+    expect(exportedRoutes.sort()).toEqual(Object.keys(canonical).sort());
     for (const [op, params] of Object.entries(canonical)) {
       const documented = (generated.paths[`/client/client/${op}`]?.get.parameters ?? []).map((p) => p.name);
       expect(documented).toEqual(expect.arrayContaining(Object.keys(params)));
@@ -275,7 +296,7 @@ describe('000454e5 AC-G78: list and numeric parameters over a real front', () =>
 
   it('numeric options are coerced from the query string (defaults make them plain numbers) and an out-of-range depth is rejected', async () => {
     const ok = await get(`${PREFIX}/get-neighbourhood?${q({ sourceId: 'fake', nodeId: 'n1', depth: 2, maxNodes: 5000 })}`);
-    expect((ok.json as { clamped: unknown }).clamped).toEqual({ requestedMaxNodes: 5000, appliedMaxNodes: 2000 });
+    expect((ok.json as { clamped: unknown }).clamped).toEqual({ requestedMaxNodes: 5000, appliedMaxNodes: HARD_MAX_NODES });
     const bad = await get(`${PREFIX}/get-neighbourhood?${q({ sourceId: 'fake', nodeId: 'n1', depth: 7 })}`);
     expect(bad.status).toBe(400);
     expect((bad.json as ApiBody).details?.domainCode).toBe('E_BAD_REQUEST');

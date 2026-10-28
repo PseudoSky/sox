@@ -9,16 +9,54 @@
  * child that merely loads `client.ts` for extraction never touches a store).
  * Tags: contract
  *
+ * Red records (seeded faults, `npx nx test graph-explorer`, failing assertion quoted): SPIKE-apigen.md section "Test teeth"
+ * (row G-runtime-1).
+ *
  * Light risk map:
  *   AC-G65(c) -> `process.env` read outside `readConfig`'s default argument; a key other than SOX_CONFIG_*; side effects at
  *             module load; malformed sources accepted.
  */
 import { readFileSync, readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import ts from 'typescript';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_IDLE_RELEASE_MS, DEFAULT_QUERY_TIMEOUT_MS, readConfig } from '../src/runtime';
 
 const SRC = resolve(__dirname, '..', 'src');
+
+/**
+ * Scans one source text for environment reads. Structure-based (TypeScript AST), so reformatting, comments or line breaks
+ * cannot change the result. Returns the number of `process.env` accesses and every violation of AC-G65(c).
+ */
+function scanEnvReads(file: string, text: string): { accesses: number; offenders: string[] } {
+  const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
+  const offenders: string[] = [];
+  let accesses = 0;
+  const isSoxKey = (arg: ts.Expression): boolean => ts.isStringLiteralLike(arg) && arg.text.startsWith('SOX_CONFIG_');
+  const isProcessEnv = (n: ts.Node): boolean =>
+    ts.isPropertyAccessExpression(n) && n.name.text === 'env' && ts.isIdentifier(n.expression) && n.expression.text === 'process';
+  const insideReadConfigParameters = (n: ts.Node): boolean => {
+    for (let p: ts.Node | undefined = n; p !== undefined; p = p.parent) {
+      if (ts.isParameter(p) && ts.isFunctionDeclaration(p.parent) && p.parent.name?.text === 'readConfig') return true;
+    }
+    return false;
+  };
+  const visit = (n: ts.Node): void => {
+    if (isProcessEnv(n)) {
+      accesses++;
+      if (!insideReadConfigParameters(n)) offenders.push(`${file}: process.env outside readConfig's parameter list`);
+      const parent = n.parent;
+      if (ts.isPropertyAccessExpression(parent) && parent.expression === n && !parent.name.text.startsWith('SOX_CONFIG_')) offenders.push(`${file}: process.env.${parent.name.text}`);
+      if (ts.isElementAccessExpression(parent) && parent.expression === n && !isSoxKey(parent.argumentExpression)) offenders.push(`${file}: process.env[${parent.argumentExpression.getText(sf)}]`);
+    }
+    if (ts.isElementAccessExpression(n) && ts.isIdentifier(n.expression) && n.expression.text === 'env' && !isSoxKey(n.argumentExpression)) {
+      offenders.push(`${file}: env[${n.argumentExpression.getText(sf)}]`);
+    }
+    ts.forEachChild(n, visit);
+  };
+  visit(sf);
+  return { accesses, offenders };
+}
 
 describe('000454e5 AC-G65(c): runtime config comes only from SOX_CONFIG_*', () => {
   it('defaults match the extension.json config_schema defaults (idle_release_ms 30000, query_timeout_ms 10000, no sources)', () => {
@@ -58,14 +96,31 @@ describe('000454e5 AC-G65(c): runtime config comes only from SOX_CONFIG_*', () =
     expect(() => readConfig(env)).toThrow(message);
   });
 
-  it('the only process.env read in src is the default argument of readConfig, and it names only SOX_CONFIG_ keys', () => {
-    const files = readdirSync(SRC).filter((f) => f.endsWith('.ts'));
-    const reads: string[] = [];
-    for (const file of files) {
-      const text = readFileSync(join(SRC, file), 'utf8');
-      for (const m of text.matchAll(/process\.env\b[^\n]*/g)) reads.push(`${file}: ${m[0].trim()}`);
-      for (const m of text.matchAll(/env\[\s*'([^']+)'\s*\]/g)) expect(m[1]).toMatch(/^SOX_CONFIG_/);
-    }
-    expect(reads).toEqual(["runtime.ts: process.env): RuntimeConfig {"]);
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it('with no argument readConfig reads the live process environment: SOX_CONFIG_* is honoured, every other variable is ignored', () => {
+    vi.stubEnv('SOX_CONFIG_IDLE_RELEASE_MS', '4321');
+    vi.stubEnv('GRAPH_EXPLORER_IDLE_RELEASE_MS', '1');
+    vi.stubEnv('IDLE_RELEASE_MS', '2');
+    expect(readConfig().idleReleaseMs).toBe(4321);
+    vi.stubEnv('SOX_CONFIG_IDLE_RELEASE_MS', '');
+    expect(readConfig().idleReleaseMs).toBe(DEFAULT_IDLE_RELEASE_MS);
+  });
+
+  it('every process.env access in src sits in the parameter list of readConfig and names only SOX_CONFIG_ keys (AST scan, formatting-agnostic)', () => {
+    const results = readdirSync(SRC)
+      .filter((f) => f.endsWith('.ts'))
+      .map((f) => scanEnvReads(f, readFileSync(join(SRC, f), 'utf8')));
+    expect(results.flatMap((r) => r.offenders)).toEqual([]);
+    expect(results.reduce((n, r) => n + r.accesses, 0)).toBe(1); // exactly one read: readConfig's default argument
+  });
+
+  it('the scan itself has teeth: it flags an outside read, a foreign key, and survives reformatting of the legitimate read', () => {
+    expect(scanEnvReads('x.ts', 'export function other(): string { return process.env.HOME ?? ""; }').offenders).toHaveLength(2);
+    expect(scanEnvReads('x.ts', 'export function other(): string { return process.env["PATH"] ?? ""; }').offenders.length).toBeGreaterThan(0);
+    const reformatted = 'export function readConfig(\n  env:\n    Record<string, string | undefined> =\n      /* c */ process\n        .env,\n): void { void env["SOX_CONFIG_X"]; }';
+    expect(scanEnvReads('x.ts', reformatted)).toEqual({ accesses: 1, offenders: [] });
   });
 });

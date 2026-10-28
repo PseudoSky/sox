@@ -239,10 +239,12 @@ export interface ApiErrorBody {
 
 ### B0. The API (the client ts) — `extensions/services/graph-explorer/src/client.ts`
 
-Normative. Every parameter is a primitive or array of primitives (so apigen classifies each operation as
-safe => `GET`); every return type is a `wire.ts` type. There is no injected context: `client.ts` builds its
-source registry lazily from typed config. The public URL of an operation is `/api` + the path apigen projects
-(B0a); responses are apigen's `{ "result": <return type> }`.
+Normative. Every parameter is a plain `string` or `number` (so apigen classifies each operation as safe => `GET`;
+an array, object or literal-union parameter would become `POST`); list-valued parameters travel as **comma-joined
+strings** and enumerations are validated at runtime. Every return type is a `wire.ts` type. There is no injected
+context: `client.ts` builds its source registry lazily from typed config. The public URL of an operation is `/api` +
+the path apigen projects (B0a); a response body is the **bare JSON value** of the return type (apigen 0.2.14 does not
+wrap it in `{ "result": ... }`; SPIKE-apigen.md (b)).
 
 ```typescript
 import type {
@@ -250,24 +252,27 @@ import type {
 } from './wire';
 
 
-export async function listSources(probeIds?: string[]): Promise<SourceInfo[]>; // never opens a store unless probeIds names a source, which then gets a cheap watermark probe
+export async function listSources(probeIds?: string): Promise<SourceInfo[]>; // comma-joined source ids; never opens a store unless probeIds names a source, which then gets a cheap watermark probe
 export async function getSchema(sourceId: string): Promise<GraphSchema>;
-export async function getOverview(sourceId: string, kinds?: string[], limit?: number, cursor?: string): Promise<GraphWindow>;
+export async function getOverview(sourceId: string, kinds?: string, limit: number = 200, cursor?: string): Promise<GraphWindow>;
 export async function getNode(sourceId: string, nodeId: string): Promise<NodeDetail>;
 export async function getNeighbourhood(
   sourceId: string, nodeId: string,
-  depth?: 1 | 2 | 3, direction?: 'in' | 'out' | 'both', rels?: string[], kinds?: string[],
-  maxNodes?: number, maxPerNode?: number, cursor?: string,
+  depth: number = 1,            // 1 | 2 | 3, validated at runtime
+  direction: string = 'both',   // 'in' | 'out' | 'both', validated at runtime
+  rels?: string, kinds?: string, // comma-joined lists
+  maxNodes: number = 400, maxPerNode: number = 25, cursor?: string,
 ): Promise<GraphWindow>;
-export async function getCommunityMembers(sourceId: string, nodeId: string, limit?: number, cursor?: string): Promise<GraphWindow>; // includes externalEdges
+export async function getCommunityMembers(sourceId: string, nodeId: string, limit: number = 200, cursor?: string): Promise<GraphWindow>; // includes externalEdges
 /**
  * Plain (non-aggregated) live edges between two id sets, in either direction, for revealing edges between a
- * window's new nodes and nodes already on screen. Max MAX_IDS_PER_EDGE_QUERY ids per side (client chunks);
- * result capped at HARD_MAX_PAGE edges with `truncated`. Ids not in the source are ignored.
+ * window's new nodes and nodes already on screen. `fromIds`/`toIds`/`rels` are comma-joined; max
+ * MAX_IDS_PER_EDGE_QUERY ids per side (client chunks); result capped at HARD_MAX_PAGE edges with `truncated`.
+ * Ids not in the source are ignored.
  */
-export async function getEdgesBetween(sourceId: string, fromIds: string[], toIds: string[], rels?: string[]): Promise<EdgeSet>;
-export async function listNodes(sourceId: string, kind?: string, limit?: number, cursor?: string): Promise<NodePage>;
-export async function searchNodes(sourceId: string, q: string, kinds?: string[], limit?: number, cursor?: string): Promise<SearchPage>;
+export async function getEdgesBetween(sourceId: string, fromIds: string, toIds: string, rels?: string): Promise<EdgeSet>;
+export async function listNodes(sourceId: string, kind?: string, limit: number = 100, cursor?: string): Promise<NodePage>;
+export async function searchNodes(sourceId: string, q: string, kinds?: string, limit: number = 20, cursor?: string): Promise<SearchPage>;
 ```
 
 Semantics: `getOverview` returns community meta-nodes + aggregated
@@ -289,7 +294,9 @@ above is the **domain** code; `GraphSourceError.code` maps to a canonical code, 
 `/Users/nix/dev/node/adhd/packages/apigen/apigen-base-errors/src/lib/errors.ts` (`ApiError.details?: unknown`,
 `toJSON()`) and `apigen-plugin-api-fastify/src/lib/run.ts:95-115` (HTTP body = `err.toJSON()`; `serve` runs this plugin per source); G-1b's
 integration test (AC-G69) confirms it end-to-end. Use the structural `isApiError` (never `instanceof`; the
-packages bundle private copies).
+packages bundle private copies). **The UI decides whether to retry from `details.retryable`, never from the HTTP
+status**: `E_SOURCE_UNAVAILABLE`, `E_SOURCE_BUSY`, `E_SOURCE_TIMEOUT` and `E_INTERNAL` all arrive as status `500` (only
+the first three are retryable).
 
 | Domain `ErrorCode` | apigen canonical | `retryable` |
 |---|---|---|
@@ -315,20 +322,17 @@ Client-only codes (`E_NETWORK`, `E_ABORTED`, `E_SCHEMA_MISMATCH`) never appear o
   the served route is `plan.http.route` (`apigen-plugin-api-fastify/src/lib/run.ts:187-188`; `serve` adds no prefix) from
   `buildOpPlan()`/`project()`, "byte-identical to the OpenAPI spec's `paths`" (`route-projection.ts` header);
   synthesized ids have the form `<kebab namespace>/<kebab fn>` (`route-projection.ts` `operationFor`).
-- **Not confirmable by reading (apigen's own docs disagree):** the plugin README shows camelCase routes
-  (`GET /api/getUser?id=abc`) while `to-openapi.ts`'s doc comment shows kebab-case
-  (`/transform/humanize/humanize-bytes`). Expected for this contract (from `serve.ts`'s documented route shape): `operationId = <namespace>/<file>/<op>`-style and public path `/api/<namespace>/<file-stem>/get-neighbourhood` (kebab, file segment always present) — **G-1b must run the pinned generators and record
-  the exact `operationId` and path for all 9 operations in `SPIKE-apigen.md` (AC-G77)**; nothing else in the
-  plan depends on the answer thanks to the rule above.
-- **Array query parameters (`rels`, `kinds`, `fromIds`, `toIds`):** contract = OpenAPI default
-  `style: form, explode: true`, i.e. **repeated keys** (`rels=A&rels=B`). Client:
-  `openapi-fetch` `querySerializer: { array: { style: 'form', explode: true } }`. `buildQueryParams`
-  (`to-openapi.ts:211-232`) emits parameters without `style`/`explode`, so the OpenAPI default applies; whether the
-  Fastify handler's schema coercion turns one repeated-key value into a one-element array is checked by AC-G78
-  (request with 1 value, 2 values, and a value containing a comma). **Fallback if apigen collapses a single
-  value to a string and cannot be configured:** declare these params as one comma-joined `string` each
-  (`rels: string`), forbid commas in rel/kind/id values at the adapter, and change the client serializer; the
-  `ops.ts` typing makes the change mechanical. Ids are `uid` strings (no commas, `|` or `&`; adapter test).
+- **Measured (SPIKE-apigen.md (b), AC-G77):** the pinned generators produce `operationId = <namespace>/<file-stem>/<kebab-op>`
+  and route `/<namespace>/<file-stem>/<kebab-op>`, so served from `src/client.ts` the nine public paths are
+  `/api/client/client/list-sources` ... `/api/client/client/search-nodes` (kebab, the file segment always present).
+  The table in SPIKE-apigen.md (b) is the single source; the generated `paths` remain the only thing client code follows.
+- **List query parameters (`rels`, `kinds`, `fromIds`, `toIds`, `probeIds`) — decided by AC-G78 over a real
+  `apigen-cli serve`:** repeated keys (`rels=A&rels=B`) are **rejected** (400, the parameter is validated as one string),
+  so each list is declared as one comma-joined `string` and the server layer splits it on `,`. The browser client sends
+  arrays with `querySerializer: { array: { style: 'form', explode: false } }` (`rels=A,B`). Consequence: a value that
+  itself contains a comma is unrepresentable, so adapters (G-2, G-3) never emit relation, kind or node-id values
+  containing `,` (adapter test), and ids carry no `|` or `&` either (uid strings). The raised request-head limit and the
+  200-id budget are recorded in SPIKE-apigen.md (c) and (f).
 
 ### B0b. No authentication (owner decision 2026-10-22)
 
