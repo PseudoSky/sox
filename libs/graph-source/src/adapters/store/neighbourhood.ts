@@ -61,6 +61,8 @@ export async function growNeighbourhood(reads: GraphReads, p: NeighbourhoodParam
   const expanded = new Set<number>();
   const degreeOf = new Map<number, number>();
   let seedNeighbours: WireNode[] = [];
+  /** Cursor mode: seed neighbours served by earlier pages. They must stay out of the window however they are reached. */
+  const served = new Set<number>();
 
   const wireNode = (light: LightNode, degree: number | undefined): WireNode => {
     const node: WireNode = { id: encodeWireName(light.uid), kind: encodeWireName(light.kind), label: '', importance: light.importance };
@@ -115,11 +117,15 @@ export async function growNeighbourhood(reads: GraphReads, p: NeighbourhoodParam
     for (const l of toRank.slice(DEGREE_RANK_CAP)) degreeOf.set(l.rowid, 0);
     const isFirstExpansion = fresh.includes(p.seedRow) && seedNeighbours.length === 0;
     for (const l of eligible) {
+      if (served.has(l.rowid)) continue;
       const node = wireNode(l, degreeOf.get(l.rowid));
       if (isFirstExpansion && candidates.get(l.rowid)?.has(p.seedRow) === true && (p.after === undefined || compareSortKeys(rankKey(node), p.after) > 0)) {
         seedNeighbours.push(node);
       }
-      if (p.after !== undefined && candidates.get(l.rowid)?.has(p.seedRow) === true && compareSortKeys(rankKey(node), p.after) <= 0) continue;
+      if (p.after !== undefined && candidates.get(l.rowid)?.has(p.seedRow) === true && compareSortKeys(rankKey(node), p.after) <= 0) {
+        served.add(l.rowid);
+        continue;
+      }
       addNode(l);
     }
   };
