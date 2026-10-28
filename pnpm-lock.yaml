@@ -523,6 +523,16 @@ importers:
         version: link:../../search/hybrid-search
 
   libs/graph-source:
+    dependencies:
+      '@adhd/sox-graph-store':
+        specifier: workspace:^
+        version: link:../data/graph/graph-store
+      '@adhd/sox-store-adapter':
+        specifier: workspace:^
+        version: link:../data/store/store-adapter
+      '@adhd/sox-telemetry':
+        specifier: workspace:^
+        version: link:../observability/sox-telemetry
     devDependencies:
       vitest:
         specifier: 4.1.8

@@ -1,16 +1,13 @@
 /**
  * `@adhd/sox-graph-source/store` - StoreGraphSource over the sox graph-store databases (memory, backlog).
- * STUB owned by G-2 (write scope `src/adapters/store/**`): the factory exists so the subpath resolves; it throws
- * NOT_IMPLEMENTED until G-2 replaces it. Native-chain drivers must be reached lazily (ADR-0019), never imported here.
+ *
+ * ADR-0019: this subtree imports `@adhd/sox-graph-store` / `@adhd/sox-store-adapter` as TYPES only; the packages (and the
+ * drivers behind them) are reached by a cached dynamic import on the first open, so constructing a source or calling
+ * `info()` loads none of them. Wiring to the real memory/backlog stores is gated on the owner's OD-1 decision.
  */
-import { notImplemented } from '../../contract/errors';
-import type { GraphSource, GraphSourceFactory, GraphSourceFactoryConfig } from '../../contract/graph-source';
-
-export interface StoreGraphSourceConfig extends GraphSourceFactoryConfig {
-  /** Absolute path of the graph-store database file. */
-  dbPath: string;
-}
-
-export const createStoreGraphSource: GraphSourceFactory<StoreGraphSourceConfig> = (config): GraphSource => {
-  throw notImplemented(`StoreGraphSource for source '${config.id}' (G-2)`);
-};
+export { STORE_FLAVOR, createStoreGraphSource } from './store-graph-source';
+export type { StoreGraphSourceConfig } from './store-graph-source';
+export { createDefaultStoreOpener, isStoreEngine } from './open';
+export type { StoreModuleLoaders } from './open';
+export { createOpenedStore, guardReadOnlyAdapter } from './read-only';
+export type { OpenedStore, ReadBackend, StoreEngine, StoreOpenRequest, StoreOpener, StoreReader } from './types';
