@@ -8,7 +8,9 @@
  *   positive control proves the recorder sees the packages when the default opener really opens a store.
  * Cites: item 934c9ec2, AC-G76 (importing the lib, constructing a source and calling info() load none of the data
  *   packages or drivers; they are reached by non-literal dynamic import on first open only), ADR-0019.
- * Red run: filled in below from the seeded-fault runs.
+ * Red run (seeded fault, reverted after the run; unfaulted tree exit 0): open.ts gains a static value import of @adhd/sox-store-adapter:
+ *   `npx nx test graph-source --args="--reporter=default lazy-import.spec"` exit 1, "Tests  4 failed | 1 passed (5)":
+ *     AssertionError: expected [ '@adhd/sox-store-adapter' ] to deeply equal []
  *
  * Light risk map:
  *   AC-G76 -> a static value import of a data package anywhere in the subtree; a literal require in emitted JS;

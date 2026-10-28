@@ -6,7 +6,9 @@
  *   graph-store schema (t_invalid, is_superseded, MEMBER_OF), identical on every engine.
  * Cites: item 934c9ec2, AC-G15 (one self-consistent model: N = live current non-community nodes, E = live edges among
  *   them), AC-G20 (counts), AC-G79 (lowest-id communityId, externalEdges under multi-membership).
- * Red run: filled in below from the seeded-fault runs.
+ * Red run (seeded fault, reverted after the run; unfaulted tree exit 0): graph-reads.ts node-eligibility SQL loses `t_invalid IS NULL`; and communities.ts aggregateExternal `weight += 1` -> `+= 2` (two runs):
+ *   `npx nx test graph-source --args="--reporter=default model.spec"` exit 1, "Tests  2 failed | 2 passed (4) and 1 failed | 3 passed (4)":
+ *     AssertionError: expected { in: 3, out: 3 } to deeply equal { in: 3, out: 2 }; and AssertionError: expected 2 to be 1
  *
  * Light risk map:
  *   AC-G15 -> dead/superseded nodes or dead edges counted; a self-loop double-counted as an edge or a neighbour; a

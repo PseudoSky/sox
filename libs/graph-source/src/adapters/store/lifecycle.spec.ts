@@ -8,7 +8,9 @@
  *   exercised; the idle timer is proven via fake timers plus the `unref` check, not by a real 30 s wait.
  * Cites: item 934c9ec2, AC-G19 (with fake timers the adapter closes after idleReleaseMs of inactivity, info() then
  *   reports idle without reopening, the next query reopens lazily), AC-G15 case 6/7 behaviour at the lifecycle level.
- * Red run: filled in below from the seeded-fault runs.
+ * Red run (seeded fault, reverted after the run; unfaulted tree exit 0): session.ts idle timer loses `unref()`:
+ *   `npx nx test graph-source --args="--reporter=default lifecycle.spec"` exit 1, "Tests  1 failed | 21 passed (22)":
+ *     AssertionError: expected true to be false (a timer was not unref'd)
  *
  * Light risk map:
  *   AC-G19 -> no close at idleReleaseMs; close earlier; timer not reset by activity; close during an in-flight op;

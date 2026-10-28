@@ -7,7 +7,9 @@
  *   not exercised; only the application-level guard, which is engine independent, is. Real-store runs are G-11/G-12 (OD-1).
  * Cites: item 934c9ec2, AC-G16 (spy adapter: a full conformance run issues no write statement, opens `readonly:true`,
  *   and a forced write throws), AC-G86 (stores are read-only by construction).
- * Red run: filled in below from the seeded-fault runs.
+ * Red run (seeded fault, reverted after the run; unfaulted tree exit 0): read-only.ts createOpenedStore passes the raw adapter (`const guarded = adapter`) to graph-store:
+ *   `npx nx test graph-source --args="--reporter=default read-only.spec"` exit 1, "Tests  1 failed | 52 passed (53)":
+ *     AssertionError: promise resolved "{ rowsAffected: 206, …(1) }" instead of rejecting
  *
  * Light risk map:
  *   AC-G16 -> a write statement or write verb reaching the adapter during a run; `readonly` not requested on open;
@@ -16,7 +18,7 @@
 import { afterAll, describe, expect, it } from 'vitest';
 import { runGraphSourceConformance } from '../../conformance';
 import { isGraphSourceError } from '../../contract/errors';
-import { assertReadStatement, guardReadOnlyAdapter } from './read-only';
+import { assertReadStatement, createOpenedStore, guardReadOnlyAdapter } from './read-only';
 import { SqliteAdapterImpl, SqlRecorder, buildFixture, createGraphBackend, recordingOpener } from './fixture-store';
 import type { Fixture } from './fixture-store';
 import { createStoreGraphSource } from './index';
@@ -162,4 +164,37 @@ describe('934c9ec2 AC-G16: assertReadStatement classifies statements', () => {
   ];
   for (const sql of allowed) it(`934c9ec2 AC-G16: allows ${JSON.stringify(sql)}`, () => expect(() => assertReadStatement(sql)).not.toThrow());
   for (const sql of refused) it(`934c9ec2 AC-G16: refuses ${JSON.stringify(sql)}`, () => expect(() => assertReadStatement(sql)).toThrow(/read-only/));
+});
+
+describe('934c9ec2 AC-G16: createOpenedStore hands graph-store only the guarded adapter', () => {
+  it('the adapter graph-store receives refuses every write verb, and the underlying adapter never sees one', async () => {
+    const fx = await buildFixture({});
+    const raw = new SqliteAdapterImpl(fx.dbPath);
+    const reached: string[] = [];
+    const spy = new Proxy(raw, {
+      get(target, prop) {
+        const value: unknown = Reflect.get(target, prop, target);
+        if (typeof value !== 'function') return value;
+        return (...args: unknown[]) => {
+          reached.push(String(prop));
+          return (value as (...a: unknown[]) => unknown).apply(target, args);
+        };
+      },
+    });
+    let seenByGraphStore: typeof raw | undefined;
+    try {
+      const opened = createOpenedStore(spy, (guarded) => {
+        seenByGraphStore = guarded as typeof raw;
+        return createGraphBackend(guarded, { typePolicy: { validateKind() {}, validateRel() {} } });
+      });
+      await expect(seenByGraphStore?.executeRun("DELETE FROM node")).rejects.toMatchObject({ code: 'E_INTERNAL' });
+      await expect(seenByGraphStore?.exec("DELETE FROM node")).rejects.toMatchObject({ code: 'E_INTERNAL' });
+      await expect(seenByGraphStore?.executeAll("DELETE FROM node RETURNING *")).rejects.toMatchObject({ code: 'E_INTERNAL' });
+      expect(reached.filter((c) => c !== 'close')).toEqual([]);
+      await opened.close();
+      expect(reached).toContain('close');
+    } finally {
+      fx.dispose();
+    }
+  });
 });

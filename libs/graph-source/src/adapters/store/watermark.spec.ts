@@ -6,7 +6,9 @@
  * Gap statement: P/H/X - a Turso store's rowid maxima are the same SQL; its plan text is not asserted. A watermark that
  *   catches in-place UPDATEs would need a schema change (an indexed marker) and is out of scope for a read-only adapter.
  * Cites: item 934c9ec2, AC-G21 (watermark() changes after a fixture write and not otherwise; the marker is index-backed).
- * Red run: filled in below from the seeded-fault runs.
+ * Red run (seeded fault, reverted after the run; unfaulted tree exit 0): graph-reads.ts probeWatermark returns `n<max>.e0` (edge maximum dropped):
+ *   `npx nx test graph-source --args="--reporter=default watermark.spec"` exit 1, "Tests  2 failed | 3 passed (5)":
+ *     AssertionError: expected 'n206.e0' to be 'n206.e728'
  *
  * Light risk map:
  *   AC-G21 -> insert (node, edge, node+edge) not changing it; a read changing it; an O(n) plan; the memo of counts not

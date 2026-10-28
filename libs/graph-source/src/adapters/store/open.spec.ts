@@ -7,7 +7,9 @@
  *   OD-1); the sqlite branch is exercised end to end against real files.
  * Cites: item 934c9ec2, AC-G16 (read-only at every layer: readonly open, guarded adapter, closed backend), AC-G76
  *   (lazy, non-literal load with a clear failure naming the specifier), ADR-0013 (typed config, no env toggles).
- * Red run: filled in below from the seeded-fault runs.
+ * Red run (seeded fault, reverted after the run; unfaulted tree exit 0): open.ts sqlite factory call passes `readonly: false`:
+ *   `npx nx test graph-source --args="--reporter=default open.spec"` exit 1, "Tests  1 failed | 7 passed (8)":
+ *     AssertionError: expected { …(3) } to match object { …(2) } (readonly:true missing)
  *
  * Light risk map:
  *   AC-G16 -> readonly:true / allowFtsInReadonly:true dropped; init/applySchema/pragmaSet called; a write verb reachable

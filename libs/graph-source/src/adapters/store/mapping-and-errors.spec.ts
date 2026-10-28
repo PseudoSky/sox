@@ -6,7 +6,9 @@
  * Gap statement: P/H/X - none; mapping is pure, the error paths run on sqlite.
  * Cites: item 934c9ec2, AC-G15 (one model, bounded wire fields), AC-G70/G88 (encoded ids in mapped nodes/edges),
  *   AC-G79 (community errors), AC-G20 (bounded id lists).
- * Red run: filled in below from the seeded-fault runs.
+ * Red run (seeded fault, reverted after the run; unfaulted tree exit 0): mapping.ts LABEL_MAX 120 -> 200:
+ *   `npx nx test graph-source --args="--reporter=default mapping-and-errors.spec"` exit 1, "Tests  1 failed | 6 passed (7)":
+ *     AssertionError: expected 200 to be 120
  *
  * Light risk map:
  *   AC-G15 -> label > 120 chars; content > 64 KiB or cut mid code point; importance outside 0..1; NaN weight.
@@ -28,7 +30,8 @@ describe('934c9ec2 AC-G15: mapping is bounded and lossless where it matters', ()
     expect(nodeLabel(rec({ content: '\n\nfirst line\nsecond' }))).toBe('first line');
     expect(nodeLabel(rec())).toBe('u1');
     const long = nodeLabel(rec({ name: '😀'.repeat(300) }));
-    expect(Array.from(long)).toHaveLength(LABEL_MAX);
+    expect(LABEL_MAX).toBe(120);
+    expect(Array.from(long)).toHaveLength(120);
     expect(long.endsWith('…')).toBe(true);
     expect(truncateText('abc', 3)).toBe('abc');
   });

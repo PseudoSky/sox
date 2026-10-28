@@ -8,7 +8,9 @@
  * Cites: item 934c9ec2, AC-G17 (every edge read is getEdges({srcs|dsts|src|dst}), never rel-only or unbounded),
  *   AC-G79 (communityId via one batched MEMBER_OF read per <=500-id chunk; externalEdges from bounded batched reads;
  *   edgesBetween via getEdges({srcs,dsts})), AC-G20 (schema() uses countBy and bounded queries, no full-table SELECT *).
- * Red run: filled in below from the seeded-fault runs.
+ * Red run (seeded fault, reverted after the run; unfaulted tree exit 0): graph-reads.ts RELS_CHUNK = CHUNK (500 binds with a rel, over the 500-bind limit):
+ *   `npx nx test graph-source --args="--reporter=default edge-reads.spec"` exit 1, "Tests  1 failed | 11 passed (12)":
+ *     AssertionError: expected [ 500 ] to deeply equal [ 499, 1 ]
  *
  * Light risk map:
  *   AC-G17 -> getEdges({rel}) or getEdges({}) anywhere; an id list > 500; an edge statement outside the two documented

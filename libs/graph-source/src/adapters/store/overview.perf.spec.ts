@@ -9,7 +9,9 @@
  *   guard (a regression to per-community queries multiplies statements, not just milliseconds).
  * Cites: item 934c9ec2, AC-G18 (cold overview({limit:200}) over 12k nodes / 3k communities < 1500 ms, <= 200
  *   meta-nodes, aggregated weights equal a brute-force recount).
- * Red run: filled in below from the seeded-fault runs.
+ * Red run (seeded fault, reverted after the run; unfaulted tree exit 0): communities.ts pageAggregates `weight += 1` -> `+= 2`:
+ *   `npx nx test graph-source --args="--reporter=default overview.perf.spec"` exit 1, "Tests  1 failed (1)":
+ *     AssertionError: expected { weight: 22, rel: 'LINKS' } to deeply equal { weight: 11, rel: 'LINKS' }
  *
  * Light risk map:
  *   AC-G18 -> cold-path time; statement count growth with the number of communities; weight arithmetic; the 200 cap.

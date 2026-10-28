@@ -7,7 +7,9 @@
  *   (no loss, no duplicates, filter respected) are asserted, never score order across engines.
  * Cites: item 934c9ec2, AC-G15 (search/list semantics over the one model), AC-G20 (bounded fallback), contract
  *   behavioural rules on scoped cursors (API-CONTRACT.md B).
- * Red run: filled in below from the seeded-fault runs.
+ * Red run (seeded fault, reverted after the run; unfaulted tree exit 0): neighbourhood.ts drops the `served` skip (cursor pages re-include earlier neighbours):
+ *   `npx nx test graph-source --args="--reporter=default search-and-cursors.spec"` exit 1, "Tests  1 failed | 22 passed (23)":
+ *     AssertionError: expected true to be false (a neighbour repeated on a later page)
  *
  * Light risk map:
  *   AC-G15 -> a page boundary losing/duplicating a hit; kinds filter bypassed; short text accepted; cross-query cursor.

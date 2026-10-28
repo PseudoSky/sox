@@ -7,7 +7,9 @@
  * Gap statement: P/H/X - none; the encoding is a pure function plus SQL equality on the decoded uid.
  * Cites: item 934c9ec2, AC-G70 (ids are node.uid, stable across rowid rebuilds), AC-G88 (no `,` `|` `&` on the wire,
  *   percent-encoding round-trips).
- * Red run: filled in below from the seeded-fault runs.
+ * Red run (seeded fault, reverted after the run; unfaulted tree exit 0): wire-names.ts encodeWireName returns its input unencoded:
+ *   `npx nx test graph-source --args="--reporter=default wire-ids.spec"` exit 1, "Tests  3 failed | 2 passed (5)":
+ *     GraphSourceError: node not found: k%2C1
  *
  * Light risk map:
  *   AC-G70 -> an id derived from rowid; edge ids built from rowids; ordering by rowid leaking into a page's contents.

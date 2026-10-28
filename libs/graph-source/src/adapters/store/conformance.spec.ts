@@ -9,8 +9,10 @@
  *   here (sqlite fixtures only, OD-1 gate); `createDefaultStoreOpener` has its own spec and the live open is G-11/G-12.
  * Cites: item 934c9ec2, AC-G15 (conformance over a sqlite fixture), AC-G16 (probes.assertNoWrites over the recorded
  *   adapter), AC-G88 (the whole suite also runs over a fixture with `, | & %` in uids, kinds and rels).
- * Red run: see the "Red evidence" block in docs of the return; each seeded fault below was applied to the source, run with
- *   `npx nx test graph-source`, quoted, and reverted (the unbroken tree exits 0).
+ * Red run (seeded fault, reverted after the run; unfaulted tree exit 0): graph-reads.ts node-eligibility SQL loses its
+ *   `kind <> 'community'` predicate:
+ *   `npx nx test graph-source --args="--reporter=default conformance.spec"` exit 1, "Tests  4 failed | 54 passed (58)":
+ *     AssertionError: depth-2 stub on community:c0: reports 26, really omitted 0
  *
  * Light risk map:
  *   AC-G15 -> any of cases 1-14 failing on the store source with communities / without communities / with hostile names.
