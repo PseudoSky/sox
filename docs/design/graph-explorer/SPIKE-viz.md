@@ -199,3 +199,18 @@ and `run-all.log`; the screenshots `out/g2-after-expand.png` and `out/g2-zoomed-
 The spike is deleted after G-6 adopts the result (ITEMS.md G-0 write scope). G-6 should copy `src/theme.ts` (kind/rel
 tables), the `primitives`/`styles` option shape and `src/expand.ts`'s fixed-neighbour subgraph layout
 into the canvas adapter and layout engine.
+
+## Re-verification (2026-10-28)
+
+Re-run of the spike from a fresh isolated install (`cp package.spike.json package.json && pnpm install --ignore-workspace --lockfile=false && node scripts/run-all.mjs`) in a clean checkout at `37ef5d9a`. Chrome 156.0.8078.73 (Google Chrome, via playwright-core 1.64.1), vite 8.3.5, typescript 7.0.2. Thresholds unchanged. Machine: 10 CPUs, load average at the start of each run 34.5 / 74.9 (1-min), 60-70 throughout; the host never went quiet, so both runs are load-affected.
+
+| AC | Run 1 (`run-all.mjs` exit 0) | Run 2 (`run-all.mjs` exit 0) |
+|----|------------------------------|------------------------------|
+| AC-G1 sustained pan+zoom (trace) | PASS: 60.0 fps median, p95 18.45 ms (721 frames); 4x CPU throttle 60.2 fps, p95 18.94 ms | PASS: 59.9 fps median, p95 18.22 ms; 4x CPU throttle 60.1 fps, p95 18.89 ms |
+| AC-G1 real-CDP-input `input-pan` | 30.5 fps, median 32.76 ms, p95 49.88 ms (load-affected: the CDP input round-trip on a loaded host) | 59.6 fps, median 16.78 ms, p95 32.19 ms |
+| AC-G1 real-CDP-input `input-zoom` | 314 frames, median 16.71 ms, p95 21.13 ms | 59.7 fps, median 16.75 ms, p95 18.64 ms |
+| AC-G2 | PASS: 8 kinds distinct, 0/4999 existing nodes moved, swap 128.4 ms | PASS (all checks, exit 0) |
+| AC-G3 | PASS (decision section unchanged, no measurement) | n/a |
+| AC-G4 | PASS: 181591 B gzip JS (< 350 kB), raw 676509 B | PASS: 181591 B gzip JS |
+
+The `input-pan` figure in run 1 is the only phase below 60 fps; it is an input-injection cadence figure, which the harness already classifies as input rate rather than render capacity, and it recovered in run 2 under comparable load. Both runs match the original numbers (bundle 181631 B then, 181591 B now; sustained 60 fps).
