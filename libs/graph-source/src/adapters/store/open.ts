@@ -25,7 +25,8 @@ export interface StoreModuleLoaders {
   graphStore(): Promise<GraphStoreApi>;
 }
 
-function lazyModule<T>(specifier: string): () => Promise<T> {
+/** Exported for specs; production code reaches it only through `DEFAULT_LOADERS`. */
+export function lazyModule<T>(specifier: string): () => Promise<T> {
   let cached: Promise<T> | undefined;
   return () => {
     if (cached === undefined) {

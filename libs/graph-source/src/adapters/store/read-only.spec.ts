@@ -103,7 +103,7 @@ describe('934c9ec2 AC-G16: a forced write throws', () => {
         ['transaction', () => guarded.transaction(async () => 1)],
         ['pragmaSet', () => guarded.pragmaSet('journal_mode', 'DELETE')],
         ['ensureFtsIndex', () => guarded.ensureFtsIndex('node', ['content'])],
-        ['init', () => guarded.init()],
+        ['init', () => guarded.init?.()],
         ['unwrap', () => (guarded as unknown as { unwrap(): unknown }).unwrap()],
       ];
       for (const [name, call] of blocked) {
@@ -118,8 +118,8 @@ describe('934c9ec2 AC-G16: a forced write throws', () => {
       }
       await expect(guarded.executeAll("INSERT INTO node (uid, kind, content, t_created) VALUES ('y','doc','y','t') RETURNING *")).rejects.toMatchObject({ code: 'E_INTERNAL' });
       await expect(guarded.executeGet("WITH d AS (SELECT 1) DELETE FROM node")).rejects.toMatchObject({ code: 'E_INTERNAL' });
-      const backend = createGraphBackend(guarded);
-      await expect(backend.writeNode({ kind: 'doc', content: 'sneaky' } as never)).rejects.toBeDefined();
+      const backend = createGraphBackend(guarded, { typePolicy: { validateKind() {}, validateRel() {} } });
+      await expect(backend.writeNode('sneaky', {})).rejects.toBeDefined();
       expect((await guarded.executeAll<{ n: number }>('SELECT COUNT(*) AS n FROM node')).rows[0]?.n).toBe(206);
     } finally {
       await raw.close();
