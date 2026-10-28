@@ -10,7 +10,7 @@ behavioural suite every adapter must pass. Normative spec: `docs/design/graph-ex
 | `@adhd/sox-graph-source/wire` | type-only wire contract (runtime exports are the seven numeric/string constants, no imports): safe in the browser bundle |
 | `@adhd/sox-graph-source/store` | `createStoreGraphSource` over the sox graph-store databases (stub until G-2) |
 | `@adhd/sox-graph-source/gitnexus` | `createGitNexusGraphSource` over `gitnexus cypher` (stub until G-3) |
-| `@adhd/sox-graph-source/conformance` | `runGraphSourceConformance`, `CONFORMANCE_CASES`, the in-memory reference source (imports `vitest`) |
+| `@adhd/sox-graph-source/conformance` | `runGraphSourceConformance`, `CONFORMANCE_CASES`, the in-memory reference source (imports `vitest`, an optional peer dependency: only consumers of this subpath need it) |
 
 ## Read-only by construction
 

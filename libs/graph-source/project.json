@@ -52,12 +52,38 @@
       }
     },
     "typecheck": {
+      "executor": "nx:noop",
+      "dependsOn": [
+        "^build",
+        "typecheck-tests"
+      ]
+    },
+    "typecheck-src": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "tsc -p libs/graph-source/tsconfig.lib.json --noEmit",
+        "cwd": "."
+      },
+      "cache": true,
+      "inputs": [
+        "default",
+        "^production"
+      ],
+      "dependsOn": [
+        "^build"
+      ]
+    },
+    "typecheck-tests": {
       "executor": "nx:run-commands",
       "options": {
         "command": "tsc -p libs/graph-source/tsconfig.json --noEmit",
         "cwd": "."
       },
       "cache": true,
+      "dependsOn": [
+        "^build",
+        "typecheck-src"
+      ],
       "inputs": [
         "default",
         "^production"

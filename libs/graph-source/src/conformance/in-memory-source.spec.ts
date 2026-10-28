@@ -5,7 +5,18 @@
  * Tier: S (in-process; injected clock, no timers, no process, no store).
  * Gap statement: P/H/X - none; the reference is pure in-memory data.
  * Cites: item 404cb35a, AC-G7 (fixture shape, ranking, cursors, idle, watermark, abort) and AC-G8 (errors are GraphSourceError).
- * Red run: recorded in ../contract/errors.spec.ts header (module load failures before implementation).
+ * Red runs (assertion-level, seeded faults reverted after each run; unbroken tree exit 0):
+ *   (1) fixture constants edgeCount 523 / hubDegree 106 (the pre-fix values): `npx nx test graph-source` exit 1,
+ *       "Tests  6 failed | 68 passed (74)":
+ *         "the declared fixture constants equal an independent BigInt recount - AssertionError: expected 523 to be 528 // Object.is equality"
+ *         "fixture is deterministic ... matches the declared expectations - AssertionError: expected 96 to be 106 // Object.is equality"
+ *         "case 9 ... AssertionError: schema().edgeCount differs from the fixture" (conformance + mutants specs)
+ *   (2) the float LCG (`(state * 1103515245 + 12345) % 2147483648`) restored: exit 1, the same recount assertion
+ *       "expected 523 to be 528" - the float generator really does drift from the exact one.
+ *   Also: module-load red before implementation (errors.spec.ts header).
+ * Independence of the recount: `recountFixture` below re-derives the edge set with BigInt arithmetic (exact by
+ * construction, unlike the source's int32 Math.imul LCG) and its own edge bookkeeping, sharing no code with the
+ * source; the literals 528 / 96 were also produced by an exact-integer python3 script outside the repo.
  *
  * Light risk map:
  *   AC-G7 -> fixture != 200/3/6 or non-deterministic | ranking != (importance desc, degree desc, id asc) |
@@ -19,6 +30,42 @@ import { createInMemoryGraphSource, IN_MEMORY_FIXTURE } from './in-memory-source
 
 const sig = (): AbortSignal => new AbortController().signal;
 
+/**
+ * Independent recount of the reference fixture's edge set and hub degree. Mirrors the documented recipe (hub edges,
+ * then per-node intra-community / anywhere / extra edges from a modulus-2^31 LCG) but runs the LCG on BigInt so no
+ * step can round, and counts edges as a set of `src>rel>dst` strings.
+ */
+function recountFixture(): { edges: number; hubDegree: number } {
+  const N = 200;
+  const COMMUNITIES = 6;
+  const edges = new Set<string>();
+  const hub = new Set<string>();
+  let state = 12345n;
+  const next = (n: number): number => {
+    state = (state * 1103515245n + 12345n) % 2147483648n;
+    return Number(state % BigInt(n));
+  };
+  const add = (a: number, b: number, relIdx: number): void => {
+    if (a === b) return;
+    const key = `${a}>${relIdx % 3}>${b}`;
+    edges.add(key);
+    if (a === 0 || b === 0) hub.add(key);
+  };
+  for (let k = 1; k < N; k += 1) {
+    if (k % 3 === 0) add(0, k, 0);
+    if (k % 7 === 0) add(k, 0, 1);
+  }
+  for (let i = 1; i < N; i += 1) {
+    const block = Math.floor((i * COMMUNITIES) / N);
+    const lo = Math.ceil((block * N) / COMMUNITIES);
+    const hi = Math.ceil(((block + 1) * N) / COMMUNITIES);
+    add(i, lo + next(hi - lo), i);
+    add(i, next(N), i + 1);
+    if (i % 5 === 0) add(i, next(N), i + 2);
+  }
+  return { edges: edges.size, hubDegree: hub.size };
+}
+
 async function allNodes(s: GraphSource): Promise<string[]> {
   const ids: string[] = [];
   let cursor: string | undefined;
@@ -31,6 +78,17 @@ async function allNodes(s: GraphSource): Promise<string[]> {
 }
 
 describe('404cb35a AC-G7: in-memory reference source', () => {
+  it('404cb35a AC-G7: the declared fixture constants equal an independent BigInt recount (and the pinned literals)', async () => {
+    const recount = recountFixture();
+    expect(recount).toEqual({ edges: 528, hubDegree: 96 });
+    expect(IN_MEMORY_FIXTURE.edgeCount).toBe(recount.edges);
+    expect(IN_MEMORY_FIXTURE.hubDegree).toBe(recount.hubDegree);
+    const s = createInMemoryGraphSource();
+    expect((await s.schema(sig())).edgeCount).toBe(recount.edges);
+    const hub = await s.node(IN_MEMORY_FIXTURE.knownHubId, sig());
+    expect(hub.degree.in + hub.degree.out).toBe(recount.hubDegree);
+  });
+
   it('404cb35a AC-G7: fixture is deterministic across instances and matches the declared expectations', async () => {
     const a = createInMemoryGraphSource();
     const b = createInMemoryGraphSource();

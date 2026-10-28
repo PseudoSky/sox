@@ -5,7 +5,9 @@
  * Gap statement: P/H/X - none; the reference source is an in-memory fake of a boundary we own, which is the
  * lowest tier that can run the suite end to end.
  * Cites: item 404cb35a, AC-G7.
- * Red run: recorded in ../contract/errors.spec.ts header (module load failures before implementation).
+ * Red run (assertion-level, seeded fault reverted after the run; unbroken tree exit 0): fixture constant edgeCount 523
+ *   (stale): `npx nx test graph-source` exit 1, "case 9: no method issues a write ... - AssertionError: schema().edgeCount differs from the fixture".
+ *   Also: module-load red before implementation (errors.spec.ts header).
  *
  * Light risk map:
  *   AC-G7 -> a behavioural-contract case 1..14 missing from CONFORMANCE_CASES; the suite failing on the reference;

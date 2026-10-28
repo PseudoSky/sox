@@ -4,10 +4,17 @@
  * Tier: S (pure functions + a source scan over the lib's own files).
  * Gap statement: P/H/X - none; no process or store is involved, the mapping table is plain data.
  * Cites: item 404cb35a, AC-G8 (and API-CONTRACT.md B0 error mapping table, which AC-G8's codes come from).
- * Red run (recorded before implementation, spec files only on disk): `npx nx test graph-source` exit 1 -
- *   "Test Files  6 failed | 1 passed (7)" - every failing file died at load with
- *   "Cannot find module './errors'" / "'./index'" / "'./in-memory-source'" / ENOENT graph-source.ts
- *   (the only passing file, wire.spec.ts, exercises the verbatim contract wire.ts that pre-existed as a type file).
+ * Red runs:
+ *   (1) before implementation: `npx nx test graph-source` exit 1, "Test Files  6 failed | 1 passed (7)" - module-load
+ *       failures ("Cannot find module './errors'").
+ *   (2) assertion-level, seeded fault in errors.ts (CANONICAL_CODE.E_NOT_FOUND -> 'internal'; toApiErrorBody stops
+ *       copying `hint`): `npx nx test graph-source` exit 1, "Tests  3 failed | 71 passed (74)":
+ *         "AC-G8: canonical apigen mapping matches API-CONTRACT.md B0 - AssertionError: expected { ...(9) } to deeply equal { ...(9) }"
+ *         "AC-G8: toApiErrorBody emits { code, message, details... } - AssertionError: expected { code: 'internal', ...(2) } to deeply equal ..."
+ *         "AC-G8: hint lives on the error instance ... - AssertionError: expected { domainCode: 'E_SOURCE_BUSY', ...(1) } to deeply equal { ..., ...(2) }"
+ *   (3) assertion-level, seeded `throw new Error('seeded')` appended to errors.ts: exit 1, "Tests  1 failed | 73 passed (74)":
+ *         "AC-G8: every throw in non-spec lib source constructs a GraphSourceError (source scan) - AssertionError: expected [ ...(2) ] to deeply equal []"
+ *   Each fault was reverted after the run; the unbroken tree is exit 0 (74 passed).
  *
  * Light risk map:
  *   AC-G8 -> a `throw new Error(...)` or `throw new SomeOtherError` in non-spec lib source; a code outside ErrorCode;
@@ -46,6 +53,18 @@ function libSources(dir: string, out: string[] = []): string[] {
     else if (name.endsWith('.ts') && !name.endsWith('.spec.ts') && !name.endsWith('.test.ts')) out.push(p);
   }
   return out;
+}
+
+/** Sites in one file's text that construct or throw anything other than a GraphSourceError (comments ignored). */
+function foreignErrorSites(source: string): string[] {
+  const text = source.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const sites: string[] = [];
+  for (const m of text.matchAll(/\bthrow\s+([^;\n]+)/g)) {
+    const expr = (m[1] ?? '').trim();
+    if (!/^(new GraphSourceError\(|createGraphSourceError\(|notImplemented\()/.test(expr)) sites.push(`throw ${expr}`);
+  }
+  for (const m of text.matchAll(/\bnew (?!GraphSourceError\b)\w*Error\([^)]*\)/g)) sites.push(`constructs ${m[0]}`);
+  return sites;
 }
 
 describe('404cb35a AC-G8: every error is a GraphSourceError with a closed-union code', () => {
@@ -125,19 +144,23 @@ describe('404cb35a AC-G8: every error is a GraphSourceError with a closed-union 
   it('404cb35a AC-G8: every throw in non-spec lib source constructs a GraphSourceError (source scan)', () => {
     const files = libSources(join(__dirname, '..'));
     expect(files.length).toBeGreaterThan(5);
-    const offenders: string[] = [];
-    for (const file of files) {
-      const text = readFileSync(file, 'utf8');
-      for (const m of text.matchAll(/\bthrow\s+([^;\n]+)/g)) {
-        const expr = (m[1] ?? '').trim();
-        const ok = /^(new GraphSourceError\(|createGraphSourceError\(|notImplemented\()/.test(expr);
-        if (!ok) offenders.push(`${file}: throw ${expr}`);
-      }
-      if (/\bnew (?!GraphSourceError\b)\w*Error\(/.test(text.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, ''))) {
-        const hit = text.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '').match(/\bnew (?!GraphSourceError\b)\w*Error\([^)]*\)/);
-        offenders.push(`${file}: constructs ${hit?.[0] ?? 'a foreign Error'}`);
-      }
-    }
+    const offenders = files.flatMap((file) => foreignErrorSites(readFileSync(file, 'utf8')).map((site) => `${file}: ${site}`));
     expect(offenders).toEqual([]);
+  });
+
+  it('404cb35a AC-G8: the source scan flags a seeded bare throw and a seeded foreign Error constructor (teeth)', () => {
+    expect(foreignErrorSites("function f(): never { throw new Error('boom'); }")).toEqual(["throw new Error('boom')", "constructs new Error('boom')"]);
+    expect(foreignErrorSites("const e = new TypeError('x'); void e;")).toEqual(["constructs new TypeError('x')"]);
+    expect(foreignErrorSites("function g(e: unknown): never { throw e; }")).toEqual(['throw e']);
+    expect(foreignErrorSites("throw createGraphSourceError('E_INTERNAL', 'ok'); // new Error('in a comment')")).toEqual([]);
+  });
+
+  it('404cb35a AC-G8: hint lives on the error instance, so a look-alike from another inlined copy keeps it in toApiErrorBody', () => {
+    const own = createGraphSourceError('E_SOURCE_BUSY', 'busy', { hint: 'retry later' });
+    expect(own.hint).toBe('retry later');
+    expect(Object.prototype.hasOwnProperty.call(own, 'hint')).toBe(true);
+    expect(createGraphSourceError('E_SOURCE_BUSY', 'busy').hint).toBeUndefined();
+    const lookAlike = { name: 'GraphSourceError', code: 'E_SOURCE_BUSY', retryable: true, message: 'busy', hint: 'from another copy' };
+    expect(toApiErrorBody(lookAlike).details).toEqual({ domainCode: 'E_SOURCE_BUSY', retryable: true, hint: 'from another copy' });
   });
 });

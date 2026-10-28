@@ -25,6 +25,24 @@ export interface ConformanceCase {
 const MAX_PAGES = 2000;
 const PROMPT_MS = 250;
 const MUTATING = /^(write|put|delete|update|create|invalidate|set)/i;
+/** Every member of the `GraphSource` interface (exhaustive: the `satisfies` + never-check below fail the build on drift). */
+const GRAPH_SOURCE_MEMBERS = [
+  'id',
+  'flavor',
+  'info',
+  'schema',
+  'overview',
+  'node',
+  'neighbourhood',
+  'communityMembers',
+  'edgesBetween',
+  'listNodes',
+  'search',
+  'watermark',
+  'close',
+] as const satisfies readonly (keyof GraphSource)[];
+const noMissingMember: [Exclude<keyof GraphSource, (typeof GRAPH_SOURCE_MEMBERS)[number]>] extends [never] ? true : never = true;
+void noMissingMember;
 
 const signal = (): AbortSignal => new AbortController().signal;
 const withCursor = (cursor: string | undefined): { cursor?: string } => (cursor === undefined ? {} : { cursor });
@@ -170,7 +188,7 @@ const case2: ConformanceCase = {
       const reported = w.stubs.filter((x) => x.anchor === fixture.knownHubId).reduce((n, x) => n + x.hiddenCount, 0);
       assert.equal(reported, omitted, `${what}: stubs report ${reported} hidden neighbours of the seed, ${omitted} were really omitted`);
       if (omitted > 0) sawStub = true;
-      assert.equal(w.truncated, w.stubs.length > 0 || w.truncated, `${what}: truncated`);
+      if (w.stubs.length > 0) assert.equal(w.truncated, true, `${what}: stubs were reported but truncated is false`);
       if (omitted > 0) assert.equal(w.truncated, true, `${what}: omitted neighbours but truncated is false`);
       for (const stub of w.stubs) {
         assert.ok(returned.has(stub.anchor), `${what}: stub anchor ${stub.anchor} is not a returned node`);
@@ -381,11 +399,18 @@ const case9: ConformanceCase = {
   number: 9,
   title: 'no method issues a write (observable half; the backend spy half is the adapter spec via probes.assertNoWrites)',
   async run({ source, fixture, probes }) {
-    const names = new Set<string>();
-    for (let o: object | null = source; o !== null && o !== Object.prototype; o = Object.getPrototypeOf(o) as object | null) {
-      for (const n of Object.getOwnPropertyNames(o)) if (n !== 'constructor') names.add(n);
+    // Only the GraphSource surface is judged: private helpers and test affordances on a concrete class are not part of
+    // the contract (a public write-shaped member on a class is stopped by the read-only typecheck + the backend spy).
+    // Own enumerable *methods* that are not on the interface are judged too: an object-literal adapter has no other
+    // way to hide a `writeX` member (data fields such as a private `updatedAt` are not operations and are ignored).
+    const surface = new Set<string>(GRAPH_SOURCE_MEMBERS);
+    const members = source as unknown as Record<string, unknown>;
+    const extras = Object.keys(source).filter((n) => !surface.has(n) && typeof members[n] === 'function');
+    for (const n of GRAPH_SOURCE_MEMBERS) {
+      assert.ok(n in source, `the source is missing the GraphSource member ${n}`);
+      if (n !== 'id' && n !== 'flavor') assert.equal(typeof members[n], 'function', `GraphSource.${n} must be a method`);
     }
-    const offenders = [...names].filter((n) => MUTATING.test(n));
+    const offenders = [...surface, ...extras].filter((n) => MUTATING.test(n));
     assert.deepEqual(offenders, [], `the source exposes write-shaped members: ${offenders.join(', ')}`);
     const wBefore = await source.watermark(signal());
     const sBefore = await source.schema(signal());

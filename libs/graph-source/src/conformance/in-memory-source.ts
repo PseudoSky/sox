@@ -38,10 +38,10 @@ import {
 /** What the generator below produces (asserted by in-memory-source.spec.ts against independent recounts). */
 export const IN_MEMORY_FIXTURE: ConformanceFixtureExpectations = {
   nodeCount: 200,
-  edgeCount: 523,
+  edgeCount: 528,
   knownNodeId: 'n010',
   knownHubId: 'n000',
-  hubDegree: 106,
+  hubDegree: 96,
   searchTerm: 'quokka',
   searchHitId: 'n042',
   hasCommunities: true,
@@ -89,10 +89,11 @@ function generate(): Snapshot {
       community: Math.floor((i * COMMUNITY_COUNT) / NODE_COUNT),
     });
   }
-  // Deterministic LCG; the sequence (and so the fixture) is identical on every run and platform.
+  // Deterministic LCG (glibc constants, modulus 2^31). Math.imul keeps the multiply exact in 32 bits: a plain
+  // `state * 1103515245` reaches ~2^61, past 2^53, and would round, making the sequence depend on float behaviour.
   let state = 12345;
   const next = (n: number): number => {
-    state = (state * 1103515245 + 12345) % 2147483648;
+    state = (Math.imul(state, 1103515245) + 12345) & 0x7fffffff;
     return state % n;
   };
   const seen = new Set<string>();

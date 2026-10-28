@@ -5,7 +5,12 @@
  * Tier: S (in-process).
  * Gap statement: P/H/X - none; mutants are wrappers around the in-memory reference, an object we own.
  * Cites: item 404cb35a, AC-G7 (teeth of "implements behavioural-contract cases 1-14").
- * Red run: recorded in ../contract/errors.spec.ts header (module load failures before implementation).
+ * Red runs (assertion-level, seeded faults reverted after each run; unbroken tree exit 0):
+ *   (1) case 9 judging only the interface members (own-method scan removed): `npx nx test graph-source` exit 1,
+ *       "Tests  2 failed | 72 passed (74)": "case 9: passes on the reference and rejects its mutant - AssertionError: promise resolved "undefined" instead of rejecting".
+ *   (2) the case-2 truncated checks removed from cases.ts: exit 1, "Tests  1 failed | 73 passed (74)":
+ *       "case 2: a window with stubs that reports truncated:false is rejected - AssertionError: promise resolved "undefined" instead of rejecting".
+ *   Also: module-load red before implementation (errors.spec.ts header).
  *
  * Light risk map (one mutant per case):
  *   1 oversize window | 2 stub undercount | 3 dangling edge | 4 unstable ordering | 5 page overlap | 6 ignores abort
@@ -166,6 +171,36 @@ describe('404cb35a AC-G7: every conformance case has teeth', () => {
       await expect(
         c.run({ ...base, probes: { ...base.probes, assertNoWrites: () => { throw new Error('a write was issued'); } } }),
       ).rejects.toThrow(/write was issued/);
+    } finally {
+      await base.dispose();
+    }
+  });
+
+  it('404cb35a AC-G7 case 9: only GraphSource members are judged - a non-enumerable write-shaped helper does not fail it', async () => {
+    const base = await makeInMemoryHarness();
+    try {
+      const c = CONFORMANCE_CASES.find((x) => x.number === 9)!;
+      const helper = Object.create(base.source, { updateCache: { value: () => undefined, enumerable: false } }) as GraphSource;
+      expect('updateCache' in helper).toBe(true);
+      await c.run({ ...base, source: helper });
+      // ...while the same name as an own, enumerable method is an exposed write-shaped member and fails.
+      await expect(c.run({ ...base, source: Object.assign(wrap(base.source, {}), { updateCache: () => undefined }) })).rejects.toThrow(/write-shaped members: updateCache/);
+    } finally {
+      await base.dispose();
+    }
+  });
+
+  it('404cb35a AC-G7 case 2: a window with stubs that reports truncated:false is rejected', async () => {
+    const base = await makeInMemoryHarness();
+    try {
+      const c = CONFORMANCE_CASES.find((x) => x.number === 2)!;
+      const mutated = withSource(base, {
+        neighbourhood: async (id, q) => {
+          const w = await base.source.neighbourhood(id, q);
+          return { ...w, truncated: false };
+        },
+      });
+      await expect(c.run(mutated)).rejects.toThrow(/truncated is false/);
     } finally {
       await base.dispose();
     }

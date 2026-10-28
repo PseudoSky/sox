@@ -4,7 +4,9 @@
  * Tier: S (reads project.json / package.json / tsconfig.base.json; imports the stub adapter entries).
  * Gap statement: P/H/X - none; these are static manifests.
  * Cites: item 404cb35a, AC-G5 (the strict + exactOptionalPropertyTypes typecheck itself is the `typecheck` target gate).
- * Red run: recorded in errors.spec.ts header (module load failures before implementation).
+ * Red run (assertion-level, seeded fault reverted after the run; unbroken tree exit 0): `"private": false` in package.json:
+ *   `npx nx test graph-source` exit 1, "Tests  1 failed | 73 passed (74)":
+ *     "AC-G5: private:true and tagged area:platform - AssertionError: expected false to be true // Object.is equality"
  *
  * Light risk map:
  *   AC-G5 -> missing build/lint/test/typecheck target; private:false; no area:platform tag; missing subpath export or

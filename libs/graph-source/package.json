@@ -33,5 +33,16 @@
       "types": "./dist/conformance/index.d.ts",
       "default": "./dist/conformance/index.js"
     }
+  },
+  "peerDependencies": {
+    "vitest": ">=4.1.0"
+  },
+  "peerDependenciesMeta": {
+    "vitest": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "vitest": "4.1.8"
   }
 }

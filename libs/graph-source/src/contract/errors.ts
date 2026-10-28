@@ -8,14 +8,18 @@
 import type { ApiErrorBody, DomainErrorDetails, ErrorCode, SourceId } from './wire';
 
 export class GraphSourceError extends Error {
+  /** Operator-facing remedy; an own property of the instance so every inlined copy of this module reads it alike. */
+  readonly hint?: string;
+
   constructor(
     readonly code: ErrorCode,
     message: string,
     readonly retryable: boolean,
-    options?: { cause?: unknown },
+    options?: { cause?: unknown; hint?: string },
   ) {
-    super(message, options);
+    super(message, options?.cause === undefined ? undefined : { cause: options.cause });
     this.name = 'GraphSourceError';
+    if (options?.hint !== undefined) this.hint = options.hint;
   }
 }
 
@@ -70,14 +74,12 @@ export interface CreateErrorOptions {
   hint?: string;
 }
 
-/** Errors created through this helper remember their hint so `toApiErrorBody` can surface it. */
-const HINTS = new WeakMap<GraphSourceError, string>();
-
 /** The single sanctioned way to build an error from a code: retryable comes from the contract table. */
 export function createGraphSourceError(code: ErrorCode, message: string, options: CreateErrorOptions = {}): GraphSourceError {
-  const err = new GraphSourceError(code, message, options.retryable ?? DEFAULT_RETRYABLE[code], options.cause === undefined ? undefined : { cause: options.cause });
-  if (options.hint !== undefined) HINTS.set(err, options.hint);
-  return err;
+  return new GraphSourceError(code, message, options.retryable ?? DEFAULT_RETRYABLE[code], {
+    ...(options.cause === undefined ? {} : { cause: options.cause }),
+    ...(options.hint === undefined ? {} : { hint: options.hint }),
+  });
 }
 
 const CODE_SET: ReadonlySet<string> = new Set(ERROR_CODES);
@@ -106,8 +108,9 @@ export function toApiErrorBody(error: unknown, sourceId?: SourceId): ApiErrorBod
     : createGraphSourceError('E_INTERNAL', error instanceof Error ? error.message : String(error), { cause: error });
   const details: DomainErrorDetails = { domainCode: err.code, retryable: err.retryable };
   if (sourceId !== undefined) details.sourceId = sourceId;
-  const hint = HINTS.get(err);
-  if (hint !== undefined) details.hint = hint;
+  // Read off the instance (no module-private state), so a GraphSourceError built by another inlined copy keeps its hint.
+  const hint: unknown = (err as { hint?: unknown }).hint;
+  if (typeof hint === 'string') details.hint = hint;
   return { code: CANONICAL_CODE[err.code], message: err.message, details };
 }
 

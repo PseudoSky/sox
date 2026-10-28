@@ -4,7 +4,11 @@
  * Tier: S (reads the tsc-emitted JavaScript from dist; the test target depends on `build`).
  * Gap statement: P/H/X - none; the emitted file is the artifact under test, observed directly.
  * Cites: item 404cb35a, AC-G9.
- * Red run: recorded in errors.spec.ts header (module load failures before implementation).
+ * Red run (assertion-level, seeded fault reverted after the run; unbroken tree exit 0): `export const LEAKED = require('node:fs');`
+ *   appended to wire.ts: `npx nx test graph-source` exit 1, "Tests  3 failed | 71 passed (74)":
+ *     "the emitted JS exists ... and has no require/import - AssertionError: expected '"use strict";...' not to match /\brequire\s*\(/"
+ *     "its runtime exports are exactly the declared constants - AssertionError: expected Set{ 'LEAKED', 'API_VERSION', ...(6) } to deeply equal Set{ 'API_VERSION', ...(6) }"
+ *     "loading it yields the contract constants with the contract values - AssertionError: expected [ 'API_VERSION', ...(7) ] to deeply equal [ 'API_VERSION', ...(6) ]"
  *
  * Light risk map:
  *   AC-G9 -> emitted wire.js contains `require(`/`import`/`export ... from`; or exports anything but the constants.
