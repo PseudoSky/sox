@@ -290,6 +290,9 @@ importers:
         specifier: 5.9.3
         version: 5.9.3
     devDependencies:
+      '@adhd/sox-host-runtime':
+        specifier: workspace:^
+        version: link:../../../libs/host-runtime
       '@adhd/sox-telemetry':
         specifier: workspace:^
         version: link:../../../libs/observability/sox-telemetry

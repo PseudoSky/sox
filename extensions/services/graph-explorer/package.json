@@ -19,6 +19,7 @@
     "typescript": "5.9.3"
   },
   "devDependencies": {
+    "@adhd/sox-host-runtime": "workspace:^",
     "@adhd/sox-telemetry": "workspace:^",
     "openapi-typescript": "7.13.0"
   }
