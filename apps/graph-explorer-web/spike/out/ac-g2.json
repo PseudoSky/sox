@@ -1,0 +1,96 @@
+{
+  "gl": {
+    "webgl2": true,
+    "renderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)",
+    "vendor": "Google Inc. (Apple)"
+  },
+  "counts": {
+    "nodes": 5000,
+    "edges": 12000,
+    "kinds": 8,
+    "rels": 5,
+    "meta": 200
+  },
+  "kinds": {
+    "community": {
+      "shape": "diamond",
+      "color": "#ffffff",
+      "size": 12
+    },
+    "class": {
+      "shape": "square",
+      "color": "#f0883e",
+      "size": 5
+    },
+    "memory": {
+      "shape": "circle",
+      "color": "#ff7b72",
+      "size": 4
+    },
+    "entity": {
+      "shape": "square",
+      "color": "#e3b341",
+      "size": 5
+    },
+    "module": {
+      "shape": "diamond",
+      "color": "#d2a8ff",
+      "size": 7
+    },
+    "issue": {
+      "shape": "triangle",
+      "color": "#56d4dd",
+      "size": 6
+    },
+    "function": {
+      "shape": "circle",
+      "color": "#4e9af1",
+      "size": 3
+    },
+    "file": {
+      "shape": "triangle",
+      "color": "#3fb950",
+      "size": 4
+    }
+  },
+  "rels": {
+    "LINKS": "#ff7b72",
+    "IMPORTS": "#8b949e",
+    "CALLS": "#4e9af1",
+    "DEFINES": "#3fb950",
+    "REFERENCES": "#e3b341"
+  },
+  "click": {
+    "x": 756.7784215720652,
+    "y": 490.38899542323884
+  },
+  "res": {
+    "metaId": "c5",
+    "added": 40,
+    "removed": 1,
+    "existingBefore": 4999,
+    "existingMoved": 0,
+    "maxDisplacement": 0,
+    "layoutMs": 130.69999992847443
+  },
+  "moved": 0,
+  "maxD": 0,
+  "post": {
+    "hasMeta": false,
+    "order": 5039,
+    "memberEdges": 116
+  },
+  "control": {
+    "metaId": "c9",
+    "added": 40,
+    "removed": 1,
+    "existingBefore": 5038,
+    "existingMoved": 24,
+    "maxDisplacement": 176.02912853699908,
+    "layoutMs": 264.2999999523163
+  },
+  "consoleLogs": [
+    "error: Failed to load resource: the server responded with a status of 404 (Not Found)",
+    "warning: [.WebGL-0x13c000ca200] GL_INVALID_OPERATION: glDrawArraysInstanced: Active draw buffers with missing fragment shader outputs."
+  ]
+}

@@ -1,0 +1,200 @@
+{
+  "synthetic": {
+    "synthetic-drag-pan": {
+      "before": {
+        "x": 0.5857005589969959,
+        "y": 0.6678924822223631,
+        "angle": 0,
+        "ratio": 19.45979926100649
+      },
+      "after": {
+        "x": -5.041625968125792,
+        "y": 1.1733518524279458,
+        "angle": 0,
+        "ratio": 19.45979926100649
+      },
+      "frames": 360,
+      "changed": true,
+      "target": "sigma-mouse"
+    },
+    "synthetic-wheel-zoom": {
+      "before": {
+        "x": -5.041625968125792,
+        "y": 1.1733518524279458,
+        "angle": 0,
+        "ratio": 19.45979926100649
+      },
+      "after": {
+        "x": -5.058831282945767,
+        "y": 1.11255734725792,
+        "angle": 0,
+        "ratio": 6.005035719174343
+      },
+      "frames": 360,
+      "changed": true,
+      "target": "sigma-mouse"
+    }
+  },
+  "load": {
+    "loadavg": [
+      22.9,
+      14.9,
+      10.6
+    ],
+    "cpus": 10
+  },
+  "blankMoveMs": 16.5,
+  "gl": {
+    "webgl2": true,
+    "renderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)",
+    "vendor": "Google Inc. (Apple)"
+  },
+  "counts": {
+    "nodes": 5000,
+    "edges": 12000,
+    "kinds": 8,
+    "rels": 5,
+    "meta": 200
+  },
+  "phases": [
+    {
+      "phase": "input-pan",
+      "ms": 3086,
+      "aligned": true,
+      "frames": 150,
+      "medianFrameMs": 16.79,
+      "p95FrameMs": 33.66,
+      "medianFps": 59.6,
+      "rafMedianFps": 59.9
+    },
+    {
+      "phase": "input-zoom",
+      "ms": 5452,
+      "aligned": true,
+      "frames": 301,
+      "medianFrameMs": 16.7,
+      "p95FrameMs": 32.4,
+      "medianFps": 59.9,
+      "rafMedianFps": 59.9
+    },
+    {
+      "phase": "synthetic-drag-pan",
+      "ms": 6022,
+      "aligned": true,
+      "frames": 360,
+      "medianFrameMs": 16.67,
+      "p95FrameMs": 17.61,
+      "medianFps": 60,
+      "rafMedianFps": 59.9
+    },
+    {
+      "phase": "synthetic-wheel-zoom",
+      "ms": 6015,
+      "aligned": true,
+      "frames": 361,
+      "medianFrameMs": 16.68,
+      "p95FrameMs": 17.74,
+      "medianFps": 60,
+      "rafMedianFps": 59.9
+    },
+    {
+      "phase": "sustained-pan",
+      "ms": 6027,
+      "aligned": true,
+      "frames": 362,
+      "medianFrameMs": 16.66,
+      "p95FrameMs": 17.61,
+      "medianFps": 60,
+      "rafMedianFps": 59.9
+    },
+    {
+      "phase": "sustained-zoom",
+      "ms": 6015,
+      "aligned": true,
+      "frames": 361,
+      "medianFrameMs": 16.66,
+      "p95FrameMs": 17.57,
+      "medianFps": 60,
+      "rafMedianFps": 59.9
+    },
+    {
+      "phase": "sustained-zoom-cpu4x",
+      "ms": 6021,
+      "aligned": true,
+      "frames": 361,
+      "medianFrameMs": 16.66,
+      "p95FrameMs": 18.27,
+      "medianFps": 60,
+      "rafMedianFps": 59.9
+    }
+  ],
+  "traceFps": 60.024009603841534,
+  "sustainedMedianFrameMs": 16.66,
+  "sustainedP95FrameMs": 17.585,
+  "sustainedP99FrameMs": 17.998,
+  "cpuMedianMs": 0.2999999523162842,
+  "cpuP95Ms": 1,
+  "sigmaRenders": 2257,
+  "topEvents": [
+    [
+      "RunTask",
+      99730
+    ],
+    [
+      "ThreadControllerImpl::RunTask",
+      99730
+    ],
+    [
+      "Graphics.Pipeline",
+      70805
+    ],
+    [
+      "CommandBuffer::OrderingBarrier",
+      47648
+    ],
+    [
+      "Scheduler::ScheduleTask",
+      30753
+    ],
+    [
+      "Scheduler::RunTask",
+      30753
+    ],
+    [
+      "SimpleWatcher::OnHandleReady",
+      24689
+    ],
+    [
+      "CommandBuffer::Flush",
+      23859
+    ],
+    [
+      "GpuChannel::Flush",
+      23823
+    ],
+    [
+      "Receive mojo message",
+      22183
+    ],
+    [
+      "BlinkScheduler_PerformMicrotaskCheckpoint",
+      17235
+    ],
+    [
+      "LocalFrameView::ScheduleAnimation",
+      11869
+    ],
+    [
+      "Scheduler::Running",
+      11768
+    ],
+    [
+      "UpdateCounters",
+      10804
+    ],
+    [
+      "FunctionCall",
+      10760
+    ]
+  ]
+}

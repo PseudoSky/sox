@@ -1,0 +1,5 @@
+dist/
+out/*.trace.json
+out/*.png
+package.json
+out/g1-only.log

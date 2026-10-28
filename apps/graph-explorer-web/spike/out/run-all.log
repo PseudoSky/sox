@@ -1,0 +1,130 @@
+
+=== typecheck ===
+
+=== build ===
+vite v8.3.5 building client environment for production...
+transforming...
+✓ 45 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html                   0.52 kB │ gzip:   0.35 kB
+dist/assets/index-gwv2EvJr.css    2.33 kB │ gzip:   0.52 kB
+dist/assets/index-DSTzACk_.js   676.67 kB │ gzip: 183.58 kB
+
+[plugin builtin:vite-reporter] 
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rolldownOptions.output.codeSplitting to improve chunking: https://rolldown.rs/reference/OutputOptions.codeSplitting
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+✓ built in 483ms
+
+=== AC-G4 ===
+PASS AC-G4: 1 JS file(s): index-DSTzACk_.js raw 676679 B gzip 181631 B
+PASS AC-G4: bundle contains React/react-dom (marker found)
+PASS AC-G4: bundle contains sigma + @react-sigma + graphology-layout-forceatlas2
+PASS AC-G4: total gzip JS 181631 B = 181.6 kB < 350 kB (headroom 168.4 kB)
+
+=== AC-G2 ===
+PASS AC-G2: fixture {"nodes":5000,"edges":12000,"kinds":8,"rels":5,"meta":200}
+PASS AC-G2: 8 distinct (shape|colour|size) tuples over 8 kinds (8 colours, 4 shapes) read back from sigma
+PASS AC-G2: >= 6 kinds distinguishable by colour alone (8)
+PASS AC-G2: 5 distinct edge colours over 5 rels: {"LINKS":"#ff7b72","IMPORTS":"#8b949e","CALLS":"#4e9af1","DEFINES":"#3fb950","REFERENCES":"#e3b341"}
+PASS AC-G2: real mouse click at (757,490) hit meta-node c5
+PASS AC-G2: swap: +40 members, -1 meta, graph order 5039
+PASS AC-G2: displacement 0: 0/4999 existing nodes moved, max displacement 0 (checked on graph x/y and on sigma display x/y, before vs after; 2 x 4999 comparisons)
+PASS AC-G2: 116 edges connect the new members to existing nodes
+PASS AC-G2: incoming layout + swap took 130.7 ms
+PASS AC-G2: negative control (neighbours left free) moved 24 existing nodes, so the metric detects displacement
+
+=== AC-G1 ===
+host load: {"loadavg":[22.9,14.9,10.6],"cpus":10} (shared dev box; fps below is measured UNDER this load)
+PASS AC-G1: window under test: {"nodes":5000,"edges":12000,"kinds":8,"rels":5,"meta":200}
+trace event name histogram (top): RunTask=99730 ThreadControllerImpl::RunTask=99730 Graphics.Pipeline=70805 CommandBuffer::OrderingBarrier=47648 Scheduler::ScheduleTask=30753 Scheduler::RunTask=30753 SimpleWatcher::OnHandleReady=24689 CommandBuffer::Flush=23859
+per-phase (trace DrawFrame): [
+ {
+  "phase": "input-pan",
+  "ms": 3086,
+  "aligned": true,
+  "frames": 150,
+  "medianFrameMs": 16.79,
+  "p95FrameMs": 33.66,
+  "medianFps": 59.6,
+  "rafMedianFps": 59.9
+ },
+ {
+  "phase": "input-zoom",
+  "ms": 5452,
+  "aligned": true,
+  "frames": 301,
+  "medianFrameMs": 16.7,
+  "p95FrameMs": 32.4,
+  "medianFps": 59.9,
+  "rafMedianFps": 59.9
+ },
+ {
+  "phase": "synthetic-drag-pan",
+  "ms": 6022,
+  "aligned": true,
+  "frames": 360,
+  "medianFrameMs": 16.67,
+  "p95FrameMs": 17.61,
+  "medianFps": 60,
+  "rafMedianFps": 59.9
+ },
+ {
+  "phase": "synthetic-wheel-zoom",
+  "ms": 6015,
+  "aligned": true,
+  "frames": 361,
+  "medianFrameMs": 16.68,
+  "p95FrameMs": 17.74,
+  "medianFps": 60,
+  "rafMedianFps": 59.9
+ },
+ {
+  "phase": "sustained-pan",
+  "ms": 6027,
+  "aligned": true,
+  "frames": 362,
+  "medianFrameMs": 16.66,
+  "p95FrameMs": 17.61,
+  "medianFps": 60,
+  "rafMedianFps": 59.9
+ },
+ {
+  "phase": "sustained-zoom",
+  "ms": 6015,
+  "aligned": true,
+  "frames": 361,
+  "medianFrameMs": 16.66,
+  "p95FrameMs": 17.57,
+  "medianFps": 60,
+  "rafMedianFps": 59.9
+ },
+ {
+  "phase": "sustained-zoom-cpu4x",
+  "ms": 6021,
+  "aligned": true,
+  "frames": 361,
+  "medianFrameMs": 16.66,
+  "p95FrameMs": 18.27,
+  "medianFps": 60,
+  "rafMedianFps": 59.9
+ }
+]
+PASS AC-G1: every phase aligned to the trace via console.timeStamp markers
+PASS AC-G1: 721 compositor frames in the sustained pan+zoom windows (12 s)
+PASS AC-G1: trace-derived median fps 60.0 sustained pan+zoom (median frame 16.66 ms, p95 17.59 ms, p99 18.00 ms, worst 24.9 ms) >= 30
+PASS AC-G1: sustained-pan: trace 60 fps, in-page rAF 59.9 fps, p95 frame 17.61 ms
+PASS AC-G1: sustained-zoom: trace 60 fps, in-page rAF 59.9 fps, p95 frame 17.57 ms
+PASS AC-G1: input-pan frame cadence 16.79 ms is explained by the CDP input round-trip on a BLANK page (16.5 ms/move + 8 ms wait): it measures input rate, not render capacity
+PASS AC-G1: synthetic-drag-pan: sigma's own drag captor moved the camera (before {"x":0.5857005589969959,"y":0.6678924822223631,"angle":0,"ratio":19.45979926100649} -> after {"x":-5.041625968125792,"y":1.1733518524279458,"angle":0,"ratio":19.45979926100649}, target sigma-mouse)
+PASS AC-G1: synthetic-drag-pan: real input handlers at one event per frame, trace 60 fps, in-page rAF 59.9 fps, p95 frame 17.61 ms (360 frames)
+PASS AC-G1: synthetic-wheel-zoom: sigma's own wheel captor moved the camera (before {"x":-5.041625968125792,"y":1.1733518524279458,"angle":0,"ratio":19.45979926100649} -> after {"x":-5.058831282945767,"y":1.11255734725792,"angle":0,"ratio":6.005035719174343}, target sigma-mouse)
+PASS AC-G1: synthetic-wheel-zoom: real input handlers at one event per frame, trace 60 fps, in-page rAF 59.9 fps, p95 frame 17.74 ms (361 frames)
+PASS AC-G1: headroom probe at 4x CPU throttle: trace 60 fps, p95 frame 18.27 ms (>= 30)
+PASS AC-G1: sigma repainted 2257 times across all phases (input and animation really drove the camera)
+PASS AC-G1: per-render CPU cost median 0.30 ms, p95 1.00 ms (beforeRender to afterRender, 2257 renders incl. real mouse/wheel input phases)
+
+all spike checks passed
+exit=0
