@@ -9,10 +9,12 @@
  * `sox_store_meta`; `incrementalJoin` admits at max(ledger tau, floor).
  *
  * Tier: S. Real sqlite files via openDb (deterministic feature-hash embeddings
- * from vitest.setup.ts), no process spawn or network, nothing mocked. The
- * "second process" is a FRESH adapter on the same file after the first closed
- * (the restart the ledger must survive); an OS-level second process is not
- * spawned. Owner rulings: singletons stay suppressed; the first-minted uid is
+ * from vitest.setup.ts), no network, nothing mocked. The "second process" is a
+ * FRESH adapter on the same file after the first closed (the restart the ledger
+ * must survive). Exactly one test spawns an OS process: the AC-L.3 (r2-H) test
+ * forks the real enrich-process-host (up to 90 s budget, 120 s test timeout); it is
+ * the intentional forked-child fidelity test and is the only spawn in this file.
+ * Owner rulings: singletons stay suppressed; the first-minted uid is
  * stable; tau never goes below the 0.87 floor; typed config only (ADR-0013).
  *
  * Red runs (recorded 2026-10-21, worktree k-k2). Each fault was seeded in
@@ -656,7 +658,7 @@ describe('64250247 K2 cluster-pass-ledger: persist cluster.last_full_pass and re
     });
   }, 120_000);
 
-  it('64250247 K0 singleton ruling: a full pass that records the ledger still suppresses singletons', async () => {
+  it('64250247 AC-L.1 (K0 singleton ruling): a full pass that records the ledger still suppresses singletons', async () => {
     await withStore(async (adapter) => {
       await seedStore(adapter);
       await runBatchEnrich(adapter, { incrementalCluster: false, storeKey: STORE_KEY });

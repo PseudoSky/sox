@@ -293,7 +293,7 @@ describe('885f7af1: through a real pass', () => {
     await adapter.close();
   });
 
-  it('885f7af1 stability (guard, passes before and after the fix by design): a revived community keeps its label, and an incremental join never renames it', async () => {
+  it('885f7af1 AC1 stability (guard, passes before and after the fix by design): a revived community keeps its label, and an incremental join never renames it', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mem-label-'));
     dirs.push(dir);
     const adapter = await openDb(path.join(dir, 't.db'));
