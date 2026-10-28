@@ -36,8 +36,10 @@
   },
   "dependencies": {
     "@adhd/sox-graph-store": "workspace:^",
-    "@adhd/sox-store-adapter": "workspace:^",
     "@adhd/sox-telemetry": "workspace:^"
+  },
+  "optionalDependencies": {
+    "@adhd/sox-store-adapter": "workspace:^"
   },
   "peerDependencies": {
     "vitest": ">=4.1.0"

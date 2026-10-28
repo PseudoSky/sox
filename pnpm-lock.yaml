@@ -527,9 +527,6 @@ importers:
       '@adhd/sox-graph-store':
         specifier: workspace:^
         version: link:../data/graph/graph-store
-      '@adhd/sox-store-adapter':
-        specifier: workspace:^
-        version: link:../data/store/store-adapter
       '@adhd/sox-telemetry':
         specifier: workspace:^
         version: link:../observability/sox-telemetry
@@ -537,6 +534,10 @@ importers:
       vitest:
         specifier: 4.1.8
         version: 4.1.8(@opentelemetry/api@1.9.1)(@types/node@22.19.20)(vite@8.0.16(@types/node@22.19.20)(esbuild@0.28.0)(jiti@2.6.1)(tsx@4.22.4)(yaml@2.9.0))
+    optionalDependencies:
+      '@adhd/sox-store-adapter':
+        specifier: workspace:^
+        version: link:../data/store/store-adapter
 
   libs/host-registry: {}
 
