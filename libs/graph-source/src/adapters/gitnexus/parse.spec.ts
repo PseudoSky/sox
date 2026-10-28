@@ -46,6 +46,12 @@ describe('9b35237c AC-G24: parseCliOutput on recorded gitnexus 1.6.5 output', ()
     expect('d' in (rows[0] as object)).toBe(true);
   });
 
+  it('9b35237c AC-G24: backslash-escaped pipes, backslashes and embedded newlines inside a value round-trip (the JSON cell carries them)', () => {
+    const cell = JSON.stringify({ nm: 'a\\|b \\\\ c\nd | e', id: 'x' });
+    const rows = parseCliOutput(envelope(`| r |\n| --- |\n| ${cell} |`, 1));
+    expect(rows).toEqual([{ nm: 'a\\|b \\\\ c\nd | e', id: 'x' }]);
+  });
+
   it('9b35237c AC-G24: a 0-row result (`[]`) is an empty array, not an error', () => {
     expect(parseCliOutput(recorded('zero-rows.stdout'))).toEqual([]);
   });

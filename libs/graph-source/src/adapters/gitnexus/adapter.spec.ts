@@ -34,6 +34,8 @@
  *         -> adapter.spec.ts "AC-G89: the conformance fixture (comma id, pipe id) emits no comma anywhere" (and the comma fixture, and conformance cases 2 and 11)
  *   RED-10 source.ts communityMembers: the own-community filter replaced by `if (true)`
  *         -> adapter.spec.ts "AC-G27: no external edge of a members page targets the viewed community ...": AssertionError: expected false to be true
+ *   RED-11 runner.ts: the output-file read failure rethrown from the close handler instead of rejecting with E_INTERNAL
+ *         -> adapter.spec.ts "AC-G26: an output file that disappears before it is read is E_INTERNAL ...": Error: Test timed out in 5000ms (the promise never settles) plus an uncaught exception
  *
  * Light risk map:
  *   AC-G22 -> argv order/extra args, shell true, a query containing caller text outside a quoted literal, repo name that
@@ -43,6 +45,7 @@
  *   AC-G27 -> meta-node count/kind/memberCount; external edge targeting own community; unsupported vs bad request.
  *   AC-G89 -> any emitted string with ','.
  */
+import { EventEmitter } from 'node:events';
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -384,6 +387,30 @@ describe('9b35237c AC-G26: timeout, abort, failure mapping, cleanup', () => {
     const fake = new FakeGitNexus(buildConformanceGraph({ communities: true }).graph, REPO);
     spawnMock.mockImplementation(fake.spawn);
     await expect(runner({ maxOutputBytes: 64 }).run(Q.kindCounts(), signal())).rejects.toMatchObject({ code: 'E_INTERNAL', message: expect.stringContaining('limit 64') });
+  });
+
+  it('9b35237c AC-G26: an output file that disappears before it is read is E_INTERNAL, not an uncaught exception or a hang', { timeout: 5_000 }, async () => {
+    // A process that reaps the temp directory (a tmp cleaner, a crashed sibling) and then exits 0.
+    spawnMock.mockImplementation(() => {
+      const child = Object.assign(new EventEmitter(), { stderr: new EventEmitter(), kill: () => true });
+      setImmediate(() => {
+        for (const d of tempDirs()) rmSync(join(privateTmp, d), { recursive: true, force: true });
+        child.emit('close', 0, null);
+      });
+      return child;
+    });
+    await expect(runner().run(Q.kindCounts(), signal())).rejects.toMatchObject({ code: 'E_INTERNAL', message: expect.stringContaining('cannot read the gitnexus output file') });
+  });
+
+  it('9b35237c AC-G26: an unusable temp root is E_INTERNAL before anything is spawned', async () => {
+    const saved = process.env['TMPDIR'];
+    process.env['TMPDIR'] = join(privateTmp, 'does-not-exist');
+    try {
+      await expect(runner().run(Q.kindCounts(), signal())).rejects.toMatchObject({ code: 'E_INTERNAL', message: expect.stringContaining('temporary directory') });
+    } finally {
+      process.env['TMPDIR'] = saved;
+    }
+    expect(spawnMock).not.toHaveBeenCalled();
   });
 
   it('9b35237c AC-G26: the temp directory is removed after a successful run too', async () => {

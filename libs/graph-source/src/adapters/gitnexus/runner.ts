@@ -93,7 +93,13 @@ export class CypherRunner {
     const { command, repo, timeoutMs, maxOutputBytes } = this.config;
     return new Promise<string>((resolve, reject) => {
       this.issued += 1;
-      const dir = mkdtempSync(join(tmpdir(), 'sox-gx-'));
+      let dir: string;
+      try {
+        dir = mkdtempSync(join(tmpdir(), 'sox-gx-'));
+      } catch (cause) {
+        reject(createGraphSourceError('E_INTERNAL', 'cannot create a temporary directory for gitnexus output', { cause }));
+        return;
+      }
       const outPath = join(dir, 'stdout');
       const cleanup = (): void => {
         try {
@@ -103,7 +109,14 @@ export class CypherRunner {
         }
       };
       let child: ChildProcess;
-      const fd = openSync(outPath, 'w');
+      let fd: number;
+      try {
+        fd = openSync(outPath, 'w');
+      } catch (cause) {
+        cleanup();
+        reject(createGraphSourceError('E_INTERNAL', 'cannot create the gitnexus output file', { cause }));
+        return;
+      }
       try {
         child = spawn(command, ['cypher', '-r', repo, query], { shell: false, stdio: ['ignore', fd, 'pipe'], windowsHide: true });
       } catch (cause) {
@@ -174,12 +187,19 @@ export class CypherRunner {
             reject(mapProcessFailure(code, closeSignal, Buffer.concat(err).toString('utf8')));
             return;
           }
-          const size = statSync(outPath).size;
-          if (size > maxOutputBytes) {
-            reject(createGraphSourceError('E_INTERNAL', `gitnexus cypher produced ${size} bytes (limit ${maxOutputBytes})`, { hint: 'Lower the page size; every adapter result is meant to be bounded.' }));
+          let text: string;
+          try {
+            const size = statSync(outPath).size;
+            if (size > maxOutputBytes) {
+              reject(createGraphSourceError('E_INTERNAL', `gitnexus cypher produced ${size} bytes (limit ${maxOutputBytes})`, { hint: 'Lower the page size; every adapter result is meant to be bounded.' }));
+              return;
+            }
+            text = readFileSync(outPath, 'utf8');
+          } catch (cause) {
+            reject(createGraphSourceError('E_INTERNAL', 'cannot read the gitnexus output file', { cause }));
             return;
           }
-          resolve(readFileSync(outPath, 'utf8'));
+          resolve(text);
         });
       });
     });

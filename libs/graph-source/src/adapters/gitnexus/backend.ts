@@ -2,7 +2,7 @@
  * Typed reads over the runner: each method issues a fixed number of batched queries and returns plain structures.
  * No windowing or contract policy lives here; that is `source.ts` and `neighbourhood.ts`.
  */
-import { isGraphSourceError } from '../../contract/errors';
+import { createGraphSourceError, isGraphSourceError } from '../../contract/errors';
 import type { GraphSourceError } from '../../contract/errors';
 import { Q } from './queries';
 import { parseCliOutput, num, optStr, str } from './parse';
@@ -66,8 +66,10 @@ export class GitNexusBackend {
           return rows;
         },
         (error: unknown) => {
-          if (isGraphSourceError(error)) this.observer.failed(error);
-          return Promise.reject(error);
+          // Every failure leaves this adapter as a GraphSourceError: a foreign error is a defect (E_INTERNAL) with the cause kept.
+          const typed = isGraphSourceError(error) ? error : createGraphSourceError('E_INTERNAL', 'unexpected failure running a gitnexus query', { cause: error });
+          this.observer.failed(typed);
+          return Promise.reject(typed);
         },
       );
   }
