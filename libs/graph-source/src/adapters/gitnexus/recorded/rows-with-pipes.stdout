@@ -1,0 +1,4 @@
+{
+  "markdown": "| r |\n| --- |\n| {\"id\":\"Section:SPEC-PKT-74.md:L329:Decision 3 — `EdgeRel` widens via `EdgeRel | (string & {})`, not a bare `string`, and the compile break must be a dedicated type-level test, not discovered downstream\",\"k\":\"Section\",\"nm\":\"Decision 3 — `EdgeRel` widens via `EdgeRel | (string & {})`, not a bare `string`, and the compile break must be a dedicated type-level test, not discovered downstream\",\"sl\":329,\"nul\":\"h3\"} |\n| {\"id\":\"Section:docs/ideas/turso-adapter-integration-dx-review.md:L423:F8 (LOW) — `pragmaGet` return type is `string | number | undefined`\",\"k\":\"Section\",\"nm\":\"F8 (LOW) — `pragmaGet` return type is `string | number | undefined`\",\"sl\":423,\"nul\":\"h3\"} |",
+  "row_count": 2
+}

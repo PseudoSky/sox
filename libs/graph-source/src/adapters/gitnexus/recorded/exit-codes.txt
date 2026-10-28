@@ -1,0 +1,8 @@
+rows-with-pipes 0
+rows-unicode 0
+rows-null-field 0
+zero-rows 0
+binder-error 0
+parser-error 0
+unknown-repo 1
+multi-column-plain 0

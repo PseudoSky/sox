@@ -1,0 +1,4 @@
+{
+  "markdown": "| r |\n| --- |\n| {\"id\":\"Section:AGENTS.md:L101:⛔ AGENT CONSTRAINT — `bin/soxe` IS THE CLI SHIM, DO NOT EDIT IT FOR CLI LOGIC\",\"k\":\"Section\",\"nm\":\"⛔ AGENT CONSTRAINT — `bin/soxe` IS THE CLI SHIM, DO NOT EDIT IT FOR CLI LOGIC\",\"sl\":101} |\n| {\"id\":\"Section:AGENTS.md:L112:⛔ AGENT CONSTRAINT — COMMIT BY PATHSPEC, NOT BY STAGING\",\"k\":\"Section\",\"nm\":\"⛔ AGENT CONSTRAINT — COMMIT BY PATHSPEC, NOT BY STAGING\",\"sl\":112} |\n| {\"id\":\"Section:AGENTS.md:L175:⛔ AGENT CONSTRAINT — COMMIT MESSAGES MUST SATISFY COMMITLINT\",\"k\":\"Section\",\"nm\":\"⛔ AGENT CONSTRAINT — COMMIT MESSAGES MUST SATISFY COMMITLINT\",\"sl\":175} |",
+  "row_count": 3
+}

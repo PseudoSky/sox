@@ -1,0 +1,10 @@
+file:///opt/node/lib/node_modules/gitnexus/dist/mcp/local/local-backend.js:327
+            throw new Error(`Repository "${repoParam}" not found. Available: ${labels.join(', ')}`);
+                  ^
+
+Error: Repository "nosuchrepo" not found. Available: alpha, beta (/path/to/beta)
+    at LocalBackend.resolveRepo (file:///opt/node/lib/node_modules/gitnexus/dist/mcp/local/local-backend.js:327:19)
+    at async LocalBackend.callTool (file:///opt/node/lib/node_modules/gitnexus/dist/mcp/local/local-backend.js:560:24)
+    at async cypherCommand (file:///opt/node/lib/node_modules/gitnexus/dist/cli/tool.js:122:20)
+
+Node.js v24.11.1
