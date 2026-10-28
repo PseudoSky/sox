@@ -39,7 +39,7 @@ function harness(options: FixtureOptions): () => Promise<ConformanceHarness> {
     return {
       source,
       fixture: fx.expectations,
-      probes: { mutate: fx.mutate, queryCount: () => recorder.queries, assertNoWrites: () => recorder.assertNoWrites() },
+      probes: { mutate: fx.mutate, queryCount: () => recorder.statementCount, assertNoWrites: () => recorder.assertNoWrites() },
       dispose: async () => {
         await source.close();
         fx.dispose();

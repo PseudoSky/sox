@@ -170,6 +170,8 @@ export interface IEdgeQueryLike {
 export class SqlRecorder {
   readonly verbs: string[] = [];
   readonly statements: string[] = [];
+  /** The same statements with their bound arguments. */
+  readonly queries: Array<{ sql: string; args: unknown[] }> = [];
   readonly opens: StoreOpenRequest[] = [];
   /** Every call that reached the read backend, in order. */
   readonly calls: Array<{ method: string; args: unknown[] }> = [];
@@ -181,7 +183,7 @@ export class SqlRecorder {
   }
 
   /** Number of statements issued so far (the conformance `queryCount` probe). */
-  get queries(): number {
+  get statementCount(): number {
     return this.statements.length;
   }
 
@@ -213,7 +215,10 @@ export function recordingOpener(recorder: SqlRecorder = new SqlRecorder(), overr
         if (typeof value !== 'function') return value;
         return (...args: unknown[]): unknown => {
           recorder.verbs.push(String(prop));
-          if (typeof args[0] === 'string' && (prop === 'executeAll' || prop === 'executeGet' || prop === 'executeRun' || prop === 'exec')) recorder.statements.push(args[0]);
+          if (typeof args[0] === 'string' && (prop === 'executeAll' || prop === 'executeGet' || prop === 'executeRun' || prop === 'exec')) {
+            recorder.statements.push(args[0]);
+            recorder.queries.push({ sql: args[0], args: Array.isArray(args[1]) ? (args[1] as unknown[]) : [] });
+          }
           if (prop === 'close') recorder.closes += 1;
           return (value as (...a: unknown[]) => unknown).apply(target, args);
         };
