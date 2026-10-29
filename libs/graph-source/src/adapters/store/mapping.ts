@@ -63,7 +63,7 @@ export function nodeProps(rec: NodeRecord): Record<string, PropValue> {
   if (rec.topic !== undefined) out['topic'] = rec.topic;
   if (rec.tags.length > 0) out['tags'] = rec.tags;
   if (rec.importance !== undefined) out['importance'] = rec.importance;
-  if (rec.confidence !== undefined) out['confidence'] = rec.confidence as string;
+  if (rec.confidence !== undefined) out['confidence'] = rec.confidence;
   if (rec.isSuperseded) out['isSuperseded'] = true;
   for (const [k, v] of Object.entries(rec.metadata ?? {})) {
     if (k in out) continue;

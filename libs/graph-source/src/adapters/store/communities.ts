@@ -37,11 +37,9 @@ export interface CommunityIndex {
   uidOf: Map<number, string>;
 }
 
-const MEMO_KEY = 'communityIndex';
-
 /** Builds (or returns the memoized) index. An empty `communities` array means the store has no communities. */
 export async function communityIndex(reads: GraphReads): Promise<CommunityIndex> {
-  const cached = reads.memo.extra.get(MEMO_KEY) as CommunityIndex | undefined;
+  const cached = reads.memo.communityIndex;
   if (cached !== undefined) return cached;
   const directory = await reads.directory();
   const rowsByCommunity = await reads.memberRows([...directory.keys()]);
@@ -68,7 +66,7 @@ export async function communityIndex(reads: GraphReads): Promise<CommunityIndex>
   communities.sort((a, b) => compareIds(a.id, b.id));
   for (const [r, list] of communitiesOf) communitiesOf.set(r, [...new Set(list)].sort(compareIds));
   const index: CommunityIndex = { communities, byId: new Map(communities.map((c) => [c.id, c])), communitiesOf, uidOf };
-  reads.memo.extra.set(MEMO_KEY, index);
+  reads.memo.communityIndex = index;
   return index;
 }
 

@@ -53,6 +53,8 @@ const EDGE_REL_MAX = 64;
 const KIND_SAMPLE_LIMIT = 20;
 const KIND_SAMPLE_KINDS = 64;
 const SCAN_SPAN = 50_000;
+/** Rowid windows one fallback search call may scan before it hands back a resumable cursor. */
+const SCAN_WINDOWS_PER_CALL = 4;
 
 export interface StoreGraphSourceConfig extends GraphSourceFactoryConfig {
   /** Absolute path of the graph-store database file. */
@@ -65,6 +67,8 @@ export interface StoreGraphSourceConfig extends GraphSourceFactoryConfig {
   clock?: () => number;
   /** Receives non-fatal diagnostics (idle-release failures). Default: telemetry `log.warn`. */
   trace?: TraceFn;
+  /** Rowids one no-FTS search scan window covers (a call scans up to four windows, then returns a resumable cursor). Default 50000. */
+  scanSpan?: number;
 }
 
 function badConfig(what: string): never {
@@ -77,6 +81,7 @@ function validate(config: StoreGraphSourceConfig): void {
   if (!Number.isFinite(config.idleReleaseMs) || config.idleReleaseMs < 0) badConfig(`idleReleaseMs must be a finite number >= 0 (source '${config.id}')`);
   if (!Number.isFinite(config.queryTimeoutMs) || config.queryTimeoutMs <= 0) badConfig(`queryTimeoutMs must be a finite number > 0 (source '${config.id}')`);
   if (config.engine !== undefined && !isStoreEngine(config.engine)) badConfig(`engine must be 'turso' or 'sqlite' (source '${config.id}')`);
+  if (config.scanSpan !== undefined && !(Number.isInteger(config.scanSpan) && config.scanSpan >= 1)) badConfig(`scanSpan must be an integer >= 1 (source '${config.id}')`);
 }
 
 function assertNotAborted(signal: AbortSignal): void {
@@ -129,7 +134,8 @@ class StoreGraphSource implements GraphSource {
   readonly flavor = STORE_FLAVOR;
   private readonly label: string;
   private readonly clock: () => number;
-  private readonly memo = new StoreMemo();
+  private memo = new StoreMemo();
+  private readonly scanSpan: number;
   private readonly session: StoreSession;
   private knowsCommunities = false;
 
@@ -138,6 +144,7 @@ class StoreGraphSource implements GraphSource {
     this.id = config.id;
     this.label = config.label;
     this.clock = config.clock ?? Date.now;
+    this.scanSpan = config.scanSpan ?? SCAN_SPAN;
     this.session = new StoreSession({
       sourceId: config.id,
       request: { dbPath: config.dbPath, engine: config.engine ?? DEFAULT_ENGINE, readonly: true, allowFtsInReadonly: true },
@@ -145,7 +152,9 @@ class StoreGraphSource implements GraphSource {
       idleReleaseMs: config.idleReleaseMs,
       queryTimeoutMs: config.queryTimeoutMs,
       trace: config.trace ?? defaultTrace,
-      onReleased: () => this.memo.reset(null),
+      onReleased: () => {
+        this.memo = new StoreMemo();
+      },
     });
   }
 
@@ -171,20 +180,20 @@ class StoreGraphSource implements GraphSource {
   /** Runs `work` on the open store after refreshing the memo against the current watermark. */
   private run<T>(signal: AbortSignal, work: (reads: GraphReads, ctx: OpContext) => Promise<T>): Promise<T> {
     return this.session.run(signal, async (ctx) => {
-      const reads = new GraphReads(ctx, this.memo);
-      const watermark = await reads.probeWatermark();
-      if (watermark !== this.memo.watermark) this.memo.reset(watermark);
-      return work(reads, ctx);
+      const watermark = await new GraphReads(ctx, this.memo).probeWatermark();
+      // A new memo per watermark: an operation still running against the old one can only fill the old one.
+      if (watermark !== this.memo.watermark) this.memo = new StoreMemo(watermark);
+      return work(new GraphReads(ctx, this.memo), ctx);
     });
   }
 
   async watermark(signal: AbortSignal): Promise<string | null> {
-    return this.run(signal, async () => this.memo.watermark);
+    return this.run(signal, async (reads) => reads.memo.watermark);
   }
 
   // ---------- schema ----------
 
-  schema(signal: AbortSignal): Promise<GraphSchema> {
+  async schema(signal: AbortSignal): Promise<GraphSchema> {
     return this.run(signal, async (reads, ctx) => {
       this.knowsCommunities = (await reads.directory()).size > 0;
       const counts = await reads.kindCounts();
@@ -210,7 +219,7 @@ class StoreGraphSource implements GraphSource {
   }
 
   private async samplePropertyKeys(reads: GraphReads, ctx: OpContext, kinds: readonly string[]): Promise<Map<string, string[]>> {
-    const cached = reads.memo.extra.get('propertyKeys') as Map<string, string[]> | undefined;
+    const cached = reads.memo.propertyKeys;
     if (cached !== undefined) return cached;
     const out = new Map<string, string[]>();
     for (const kind of kinds) {
@@ -225,13 +234,13 @@ class StoreGraphSource implements GraphSource {
       }
       out.set(kind, [...keys].sort(compareIds));
     }
-    reads.memo.extra.set('propertyKeys', out);
+    reads.memo.propertyKeys = out;
     return out;
   }
 
   // ---------- overview ----------
 
-  overview(q: { kinds?: readonly string[]; limit: number; cursor?: Cursor; signal: AbortSignal }): Promise<GraphWindow> {
+  async overview(q: { kinds?: readonly string[]; limit: number; cursor?: Cursor; signal: AbortSignal }): Promise<GraphWindow> {
     const limit = clampLimit(q.limit, SEARCH_DEFAULT_LIMIT);
     return this.run(q.signal, async (reads, ctx) => {
       const index = await communityIndex(reads);
@@ -241,7 +250,7 @@ class StoreGraphSource implements GraphSource {
         const pageIds = new Set(page.items.map((n) => n.id));
         const rows = [...new Set(page.items.flatMap((n) => index.byId.get(n.id)?.memberRows ?? []))];
         const records = rows.length === 0 ? [] : await ctx.step(() => ctx.backend.getEdges({ srcs: rows, dsts: rows }));
-        return this.window(page.items, pageAggregates(index, pageIds, records), [], page.next !== undefined, page.next);
+        return this.window(reads.memo.watermark, page.items, pageAggregates(index, pageIds, records), [], page.next !== undefined, page.next);
       }
       return this.fallbackOverview(reads, ctx, q.kinds, limit, q.cursor);
     });
@@ -250,7 +259,7 @@ class StoreGraphSource implements GraphSource {
   /** No communities: the best-ranked nodes (importance desc, degree desc, id asc) over a bounded importance pool. */
   private async fallbackOverview(reads: GraphReads, ctx: OpContext, kinds: readonly string[] | undefined, limit: number, cursor: Cursor | undefined): Promise<GraphWindow> {
     const raw = await reads.rawKinds(kinds);
-    if (raw.length === 0) return this.window([], [], [], false, undefined);
+    if (raw.length === 0) return this.window(reads.memo.watermark, [], [], [], false, undefined);
     const pool = await ctx.step(() =>
       ctx.backend.queryNodes({ kind: raw, liveOnly: true, isSuperseded: false, orderBy: 'importance', orderDir: 'desc', limit: OVERVIEW_POOL }),
     );
@@ -270,11 +279,11 @@ class StoreGraphSource implements GraphSource {
       }
     }
     const more = page.next !== undefined || pool.length >= OVERVIEW_POOL;
-    return this.window(page.items, inducedEdges(new Set(page.items.map((n) => n.id)), edges), [], more, page.next);
+    return this.window(reads.memo.watermark, page.items, inducedEdges(new Set(page.items.map((n) => n.id)), edges), [], more, page.next);
   }
 
-  private window(nodes: WireNode[], edges: WireEdge[], stubs: GraphWindow['stubs'], truncated: boolean, next: Cursor | undefined): GraphWindow {
-    const w: GraphWindow = { sourceId: this.id, nodes, edges, stubs, truncated, watermark: this.memo.watermark };
+  private window(watermark: string | null, nodes: WireNode[], edges: WireEdge[], stubs: GraphWindow['stubs'], truncated: boolean, next: Cursor | undefined): GraphWindow {
+    const w: GraphWindow = { sourceId: this.id, nodes, edges, stubs, truncated, watermark };
     if (next !== undefined) w.next = next;
     return w;
   }
@@ -329,7 +338,7 @@ class StoreGraphSource implements GraphSource {
 
   // ---------- neighbourhood ----------
 
-  neighbourhood(id: NodeId, q: NeighbourhoodQuery): Promise<GraphWindow> {
+  async neighbourhood(id: NodeId, q: NeighbourhoodQuery): Promise<GraphWindow> {
     if (![1, 2, 3].includes(q.depth)) throw createGraphSourceError('E_BAD_REQUEST', `depth must be 1, 2 or 3 (got ${String(q.depth)})`);
     const direction = requireDirection(q.direction);
     clampMaxNodes(q.maxNodes);
@@ -366,7 +375,7 @@ class StoreGraphSource implements GraphSource {
         const rec = records.get(row);
         return rec === undefined ? [] : [toWireNode(rec, { degree: degreeIn(row, incident.get(row)), communityId: communities.get(row)?.[0] })];
       });
-      const w = this.window(nodes, grown.window.edges, grown.window.stubs, grown.window.truncated, undefined);
+      const w = this.window(reads.memo.watermark, nodes, grown.window.edges, grown.window.stubs, grown.window.truncated, undefined);
       if (grown.window.clamped !== undefined) w.clamped = grown.window.clamped;
       return w;
     });
@@ -374,7 +383,7 @@ class StoreGraphSource implements GraphSource {
 
   // ---------- communities ----------
 
-  communityMembers(id: NodeId, q: { limit: number; cursor?: Cursor; signal: AbortSignal }): Promise<GraphWindow> {
+  async communityMembers(id: NodeId, q: { limit: number; cursor?: Cursor; signal: AbortSignal }): Promise<GraphWindow> {
     const limit = clampLimit(q.limit, SEARCH_DEFAULT_LIMIT);
     return this.run(q.signal, async (reads) => {
       const index = await communityIndex(reads);
@@ -409,7 +418,7 @@ class StoreGraphSource implements GraphSource {
         }
       }
       const external = aggregateExternal(index, id, pageRows, incident, (row) => records.get(row)?.uid);
-      const w = this.window(nodes, inducedEdges(new Set(nodes.map((n) => n.id)), edges), [], next !== undefined || external.truncated, next);
+      const w = this.window(reads.memo.watermark, nodes, inducedEdges(new Set(nodes.map((n) => n.id)), edges), [], next !== undefined || external.truncated, next);
       w.externalEdges = external.edges;
       return w;
     });
@@ -448,7 +457,7 @@ class StoreGraphSource implements GraphSource {
 
   // ---------- listing and search ----------
 
-  listNodes(q: { kind?: string; limit: number; cursor?: Cursor; signal: AbortSignal }): Promise<NodePage> {
+  async listNodes(q: { kind?: string; limit: number; cursor?: Cursor; signal: AbortSignal }): Promise<NodePage> {
     const limit = clampLimit(q.limit, SEARCH_DEFAULT_LIMIT);
     return this.run(q.signal, async (reads, ctx) => {
       const wanted = q.kind === undefined ? undefined : decodeWireName(q.kind);
@@ -469,7 +478,7 @@ class StoreGraphSource implements GraphSource {
     });
   }
 
-  search(q: { text: string; kinds?: readonly string[]; limit: number; cursor?: Cursor; signal: AbortSignal }): Promise<SearchPage> {
+  async search(q: { text: string; kinds?: readonly string[]; limit: number; cursor?: Cursor; signal: AbortSignal }): Promise<SearchPage> {
     const text = q.text.trim();
     if (text.length < 2) throw createGraphSourceError('E_BAD_REQUEST', 'search text must be at least 2 characters');
     const limit = clampLimit(q.limit, SEARCH_DEFAULT_LIMIT);
@@ -477,10 +486,11 @@ class StoreGraphSource implements GraphSource {
       const raw = await reads.rawKinds(q.kinds);
       if (raw.length === 0) return { hits: [] };
       const kind = `search:${text.toLowerCase()}`;
-      const offset = cursorNumber(q.cursor, kind) ?? 0;
-      const scored = ctx.backend.capabilities.fullTextSearch
-        ? await this.ftsHits(ctx, text, raw, limit + 1, offset)
-        : await this.scanHits(reads, ctx, text, raw, limit + 1, offset, this.memo.watermark);
+      const position = cursorNumber(q.cursor, kind) ?? 0;
+      const fts = ctx.backend.capabilities.fullTextSearch;
+      // FTS pages by match offset; the fallback pages by rowid, so every rowid is reachable however large the table.
+      const scanned = fts ? undefined : await this.scanHits(reads, ctx, text, raw, limit + 1, position, reads.memo.watermark);
+      const scored = scanned?.hits ?? (await this.ftsHits(ctx, text, raw, limit + 1, position));
       const pageHits = scored.slice(0, limit);
       const communities = await reads.membership(pageHits.map((h) => h.rec.id));
       const hits: SearchHit[] = pageHits.map((h) => {
@@ -490,7 +500,9 @@ class StoreGraphSource implements GraphSource {
         return hit;
       });
       const page: SearchPage = { hits };
-      if (scored.length > limit) page.next = encodeCursor({ kind, after: [offset + limit] });
+      const lastShown = pageHits[pageHits.length - 1];
+      if (scored.length > limit) page.next = encodeCursor({ kind, after: [scanned === undefined ? position + limit : (lastShown?.rec.id ?? position)] });
+      else if (scanned?.resume !== undefined) page.next = encodeCursor({ kind, after: [scanned.resume] });
       return page;
     });
   }
@@ -511,33 +523,44 @@ class StoreGraphSource implements GraphSource {
       .sort((a, b) => b.score - a.score || compareIds(a.rec.uid, b.rec.uid));
   }
 
-  /** Without FTS: a LIKE scan over a bounded rowid span per page (no index can serve it), flagged by the capability. */
+  /**
+   * Without FTS: a LIKE scan in rowid order, `scanSpan` rowids per statement (no index can serve a substring match, so
+   * each statement is bounded) and at most `SCAN_WINDOWS_PER_CALL` statements per call. `resume` is the rowid the scan
+   * stopped at when rowids remain unscanned and the page is not full, so a caller can always continue to the end.
+   */
   private async scanHits(
     reads: GraphReads,
     ctx: OpContext,
     text: string,
     kinds: string[],
     take: number,
-    offset: number,
+    after: number,
     watermark: string | null,
-  ): Promise<Array<{ rec: NodeRecord; score: number }>> {
+  ): Promise<{ hits: Array<{ rec: NodeRecord; score: number }>; resume?: number }> {
     const maxRow = Number(/^n(\d+)/.exec(watermark ?? '')?.[1] ?? 0);
     const like = `%${text.toLowerCase().replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
-    const span = Math.min(maxRow, SCAN_SPAN);
-    const rows = await ctx.step(() =>
-      ctx.reader.all<{ rowid: number }>(
-        `SELECT rowid FROM node
-          WHERE rowid <= ? AND t_invalid IS NULL AND COALESCE(is_superseded, 0) = 0 AND kind IN (${kinds.map(() => '?').join(',')})
-            AND (LOWER(COALESCE(name, '')) LIKE ? ESCAPE '\\' OR LOWER(COALESCE(summary, '')) LIKE ? ESCAPE '\\' OR LOWER(content) LIKE ? ESCAPE '\\')
-          ORDER BY rowid LIMIT ? OFFSET ?`,
-        [Math.max(span, 0), ...kinds, like, like, like, take, offset],
-      ),
-    );
-    const recs = await reads.records(rows.map((r) => r.rowid));
-    return rows.flatMap((r) => {
-      const rec = recs.get(r.rowid);
-      return rec === undefined ? [] : [{ rec, score: 1 }];
-    });
+    const hits: Array<{ rec: NodeRecord; score: number }> = [];
+    let low = after;
+    for (let window = 0; window < SCAN_WINDOWS_PER_CALL && low < maxRow && hits.length < take; window += 1) {
+      const high = Math.min(maxRow, low + this.scanSpan);
+      const from = low;
+      const rows = await ctx.step(() =>
+        ctx.reader.all<{ rowid: number }>(
+          `SELECT rowid FROM node
+            WHERE rowid > ? AND rowid <= ? AND t_invalid IS NULL AND COALESCE(is_superseded, 0) = 0 AND kind IN (${kinds.map(() => '?').join(',')})
+              AND (LOWER(COALESCE(name, '')) LIKE ? ESCAPE '\\' OR LOWER(COALESCE(summary, '')) LIKE ? ESCAPE '\\' OR LOWER(content) LIKE ? ESCAPE '\\')
+            ORDER BY rowid LIMIT ? OFFSET ?`,
+          [from, high, ...kinds, like, like, like, take - hits.length, 0],
+        ),
+      );
+      const recs = await reads.records(rows.map((r) => r.rowid));
+      for (const r of rows) {
+        const rec = recs.get(r.rowid);
+        if (rec !== undefined) hits.push({ rec, score: 1 });
+      }
+      low = high;
+    }
+    return low < maxRow && hits.length < take ? { hits, resume: low } : { hits };
   }
 }
 

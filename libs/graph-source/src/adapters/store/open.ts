@@ -31,16 +31,18 @@ export function lazyModule<T>(specifier: string): () => Promise<T> {
   return () => {
     if (cached === undefined) {
       // The specifier is held in a variable on purpose: a literal import() could be hoisted by a bundler (ADR-0019 D2).
-      cached = import(specifier).then(
-        (mod: unknown) => mod as T,
-        (cause: unknown) => {
+      cached = import(specifier)
+        .then((mod: unknown) => {
+          if (typeof mod !== 'object' || mod === null) throw createGraphSourceError('E_SOURCE_UNAVAILABLE', `'${specifier}' did not load as a module namespace`);
+          return mod as T;
+        })
+        .catch((cause: unknown) => {
           cached = undefined; // do not cache the failure: the package may be installed before the next attempt
           throw createGraphSourceError('E_SOURCE_UNAVAILABLE', `cannot load '${specifier}', which the graph-store source needs`, {
             cause,
             hint: `Install '${specifier}' next to @adhd/sox-graph-source, or inject a StoreOpener that does not need it.`,
           });
-        },
-      );
+        });
     }
     return cached;
   };

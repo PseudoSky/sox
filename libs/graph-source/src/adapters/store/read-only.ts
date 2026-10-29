@@ -9,12 +9,25 @@ import { createGraphSourceError } from '../../contract/errors';
 import type { GraphBackend, StoreAdapter } from './store-types';
 import type { OpenedStore, ReadBackend, StoreReader } from './types';
 
-/** Adapter members that mutate, hand out the raw driver handle, or create schema. Every one throws. */
-const BLOCKED_ADAPTER_MEMBERS: ReadonlySet<string> = new Set(['executeRun', 'exec', 'executeMany', 'transaction', 'pragmaSet', 'ensureFtsIndex', 'init', 'unwrap']);
+/**
+ * The only adapter methods graph-store may call on a read-only source. Every other method (`executeRun`, `exec`,
+ * `transaction`, `unwrap`, `backupTo`, and any verb the adapter grows later) is refused, so a new verb fails closed.
+ */
+const PERMITTED_ADAPTER_METHODS: ReadonlySet<string> = new Set(['executeAll', 'executeGet', 'ftsSearch', 'ftsCount', 'pragmaGet', 'close', 'constructor']);
+/** Refused even when the adapter at hand does not define them, so a caller probing `adapter.init?.()` still fails closed. */
+const REFUSED_WHEN_ABSENT: ReadonlySet<string> = new Set(['init', 'unwrap', 'backupTo']);
 
 /** A leading write verb, optionally behind comments, or a CTE that ends in a write. */
 const WRITE_STATEMENT = /^\s*(?:(?:--[^\n]*\n|\/\*[\s\S]*?\*\/)\s*)*(?:(?:INSERT|UPDATE|DELETE|REPLACE|CREATE|DROP|ALTER|ATTACH|DETACH|VACUUM|REINDEX|ANALYZE|BEGIN|COMMIT|ROLLBACK|SAVEPOINT|RELEASE)\b|PRAGMA\b[^;]*=)/i;
 const CTE_WRITE = /^\s*WITH\b[\s\S]*\b(?:INSERT|UPDATE|DELETE)\b/i;
+/** `PRAGMA [schema.]name` at the head of a statement (after comments). */
+const PRAGMA_HEAD = /^\s*(?:(?:--[^\n]*\n|\/\*[\s\S]*?\*\/)\s*)*PRAGMA\s+(?:\w+\s*\.\s*)?(\w+)/i;
+/** Pragmas whose call form `name(arg)` only inspects. Any other call form (`journal_mode(WAL)`) sets state. */
+const READ_PRAGMA_CALLS: ReadonlySet<string> = new Set([
+  'table_info', 'table_xinfo', 'table_list', 'index_list', 'index_info', 'index_xinfo', 'foreign_key_list', 'foreign_key_check', 'integrity_check', 'quick_check',
+]);
+/** Loads native code into the connection; refused anywhere in a statement. */
+const EXTENSION_LOAD = /\bload_extension\s*\(/i;
 
 const BLOCKED_HINT = 'This adapter never writes; a write call indicates a bug in the caller.';
 const blockedMessage = (what: string): string => `graph-store sources are read-only: ${what} was refused`;
@@ -30,23 +43,30 @@ function writeRefused(what: string): Promise<never> {
 
 /** Throws unless `sql` reads. Used on every statement that reaches the guarded adapter. */
 export function assertReadStatement(sql: string): void {
-  if (WRITE_STATEMENT.test(sql) || CTE_WRITE.test(sql)) writeBlocked(`statement '${sql.trim().slice(0, 60)}'`);
+  if (WRITE_STATEMENT.test(sql) || CTE_WRITE.test(sql) || EXTENSION_LOAD.test(sql) || isPragmaCallWrite(sql)) writeBlocked(`statement '${sql.trim().slice(0, 60)}'`);
+}
+
+function isPragmaCallWrite(sql: string): boolean {
+  const name = PRAGMA_HEAD.exec(sql)?.[1]?.toLowerCase();
+  return name !== undefined && sql.includes('(') && !READ_PRAGMA_CALLS.has(name);
 }
 
 /** A single SELECT with no statement separator: the only shape `StoreReader` accepts. */
 function assertSingleSelect(sql: string): void {
   const body = sql.trim().replace(/;\s*$/, '');
-  if (!/^SELECT\b/i.test(body) || body.includes(';')) writeBlocked(`reader statement '${body.slice(0, 60)}' (only a single SELECT is allowed)`);
+  if (!/^SELECT\b/i.test(body) || body.includes(';') || EXTENSION_LOAD.test(body)) writeBlocked(`reader statement '${body.slice(0, 60)}' (only a single SELECT is allowed)`);
 }
 
 /**
  * Wraps `adapter` so no write can pass through it. Reads, `ftsSearch`/`ftsCount`, `pragmaGet`, `capabilities`,
- * `config` and `close` pass unchanged; the members in `BLOCKED_ADAPTER_MEMBERS` throw a `GraphSourceError`.
+ * `config` and `close` pass unchanged; every other method (`PERMITTED_ADAPTER_METHODS` is the whole allowlist) is
+ * refused with a `GraphSourceError`.
  */
 export function guardReadOnlyAdapter(adapter: StoreAdapter): StoreAdapter {
   return new Proxy(adapter, {
     get(target, prop): unknown {
-      if (typeof prop === 'string' && BLOCKED_ADAPTER_MEMBERS.has(prop)) {
+      const member: unknown = Reflect.get(target, prop, target);
+      if (typeof prop === 'string' && (typeof member === 'function' || REFUSED_WHEN_ABSENT.has(prop)) && !PERMITTED_ADAPTER_METHODS.has(prop)) {
         // `unwrap` is synchronous (it hands out the raw driver), so it throws; every other verb returns a promise.
         return prop === 'unwrap' ? (): never => writeBlocked(`adapter.${prop}()`) : (): Promise<never> => writeRefused(`adapter.${prop}()`);
       }
@@ -60,8 +80,7 @@ export function guardReadOnlyAdapter(adapter: StoreAdapter): StoreAdapter {
           return prop === 'executeAll' ? target.executeAll(sql, args) : target.executeGet(sql, args);
         };
       }
-      const value: unknown = Reflect.get(target, prop, target);
-      return typeof value === 'function' ? (value as (...a: unknown[]) => unknown).bind(target) : value;
+      return typeof member === 'function' ? (member as (...a: unknown[]) => unknown).bind(target) : member;
     },
   });
 }

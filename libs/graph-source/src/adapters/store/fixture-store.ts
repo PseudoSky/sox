@@ -175,6 +175,8 @@ export class SqlRecorder {
   readonly opens: StoreOpenRequest[] = [];
   /** Every call that reached the read backend, in order. */
   readonly calls: Array<{ method: string; args: unknown[] }> = [];
+  /** Rows each `backend.getEdges(...)` call returned, in call order. */
+  readonly edgeRowCounts: number[] = [];
   closes = 0;
 
   /** Arguments of every `backend.getEdges(...)` call. */
@@ -241,7 +243,11 @@ export function recordingOpener(recorder: SqlRecorder = new SqlRecorder(), overr
         queryNodes: record('queryNodes', b.queryNodes),
         searchNodes: record('searchNodes', b.searchNodes),
         countBy: record('countBy', b.countBy),
-        getEdges: record('getEdges', b.getEdges),
+        getEdges: record('getEdges', async (...args: Parameters<typeof b.getEdges>) => {
+          const rows = await b.getEdges(...args);
+          recorder.edgeRowCounts.push(rows.length);
+          return rows;
+        }),
       },
     };
   };

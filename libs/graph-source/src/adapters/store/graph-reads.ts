@@ -15,6 +15,7 @@ import type { NodeId } from '../../contract/wire';
 import { compareIds } from '../../window';
 import { encodeWireName, decodeWireName } from './wire-names';
 import type { OpContext } from './session';
+import type { CommunityIndex } from './communities';
 
 /** graph-store's EDGE_READ_CHUNK (500): redefined locally so no value is imported from the lazily loaded package. */
 export const CHUNK = 500;
@@ -43,24 +44,20 @@ export interface CommunityEntry {
 }
 
 /**
- * Aggregates derived from the store (community directory, kind and rel counts, the community index). Dropped when the
- * watermark moves or the store is released. Per-node eligibility is NOT kept here: it is read per operation, so an
- * in-place invalidate is seen by the next operation even though the watermark cannot see it.
+ * Aggregates derived from the store (community directory, kind and rel counts, the community index) for ONE watermark.
+ * The source replaces it with a fresh instance when the watermark moves or the store is released, so an operation
+ * still running against the old instance can only fill the old one and never a newer watermark's. Per-node
+ * eligibility is NOT kept here: it is read per operation, so an in-place invalidate is seen by the next operation even
+ * though the watermark cannot see it.
  */
 export class StoreMemo {
-  watermark: string | null = null;
   directory: Map<number, CommunityEntry> | undefined;
   kinds: Record<string, number> | undefined;
   rels: Array<{ rel: string; count: number }> | undefined;
-  extra = new Map<string, unknown>();
+  propertyKeys: Map<string, string[]> | undefined;
+  communityIndex: CommunityIndex | undefined;
 
-  reset(watermark: string | null): void {
-    this.watermark = watermark;
-    this.directory = undefined;
-    this.kinds = undefined;
-    this.rels = undefined;
-    this.extra = new Map();
-  }
+  constructor(readonly watermark: string | null = null) {}
 }
 
 const LIGHT_LIMIT = 250_000;

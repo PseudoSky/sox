@@ -48,7 +48,7 @@ export function mapStoreError(error: unknown, sourceId: string): Error {
   const code = typeof e?.code === 'string' ? e.code : '';
   const message = typeof e?.message === 'string' ? e.message : String(error);
   if (name === 'ConstraintError') return createGraphSourceError('E_BAD_REQUEST', message, { cause: error });
-  if (/BUSY|LOCKED/i.test(code) || /database is locked|\bbusy\b|lease/i.test(message)) {
+  if (/BUSY|LOCKED/i.test(code) || /database is locked|\bbusy\b|\blease\b/i.test(message)) {
     return createGraphSourceError('E_SOURCE_BUSY', `source '${sourceId}' is busy: ${message}`, { cause: error, hint: 'Retry shortly; another process holds the store.' });
   }
   if (/CANTOPEN|ENOENT|ERR_MODULE_NOT_FOUND|no such file/i.test(`${code} ${message}`)) {
@@ -60,6 +60,8 @@ export function mapStoreError(error: unknown, sourceId: string): Error {
 export class StoreSession {
   private store: OpenedStore | undefined;
   private opening: Promise<OpenedStore> | undefined;
+  /** The handle being closed by `release()`. A new handle is not opened until it settles. */
+  private closing: Promise<void> | undefined;
   private readonly inflight = new Set<Promise<unknown>>();
   private running = 0;
   private idleTimer: ReturnType<typeof setTimeout> | undefined;
@@ -159,6 +161,7 @@ export class StoreSession {
   }
 
   private async acquire(): Promise<OpenedStore> {
+    while (this.closing !== undefined) await Promise.allSettled([this.closing]);
     if (this.store !== undefined) return this.store;
     this.opening ??= this.openNow();
     return this.opening;
@@ -203,6 +206,15 @@ export class StoreSession {
     this.store = undefined;
     if (this.state.state !== 'unavailable') this.state = { state: 'idle' };
     this.options.onReleased?.();
-    if (store !== undefined) await store.close();
+    if (store === undefined) {
+      await Promise.allSettled([this.closing]);
+      return;
+    }
+    const closing = store.close();
+    this.closing = closing;
+    void Promise.allSettled([closing]).then(() => {
+      if (this.closing === closing) this.closing = undefined;
+    });
+    await closing;
   }
 }
