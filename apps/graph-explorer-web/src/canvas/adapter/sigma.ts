@@ -82,7 +82,7 @@ function webgl2Available(): boolean {
 
 class SigmaAdapter implements RendererAdapter {
   readonly capabilities = SIGMA_CAPABILITIES;
-  private readonly graph = new Graph<NodeAttrs, EdgeAttrs>({ type: 'directed', multi: false, allowSelfLoops: false });
+  private readonly graph = new Graph<NodeAttrs, EdgeAttrs>({ type: 'directed', multi: true, allowSelfLoops: false });
   private readonly nodes = new Map<NodeId, RenderNode>();
   private readonly edges = new Map<string, RenderEdge>();
   private sigma: Sigma<NodeAttrs, EdgeAttrs> | null = null;
@@ -148,6 +148,8 @@ class SigmaAdapter implements RendererAdapter {
           size: { attribute: 'size' },
           opacity: { attribute: 'opacity' },
           visibility: (a: EdgeAttrs) => (a.hidden ? 'hidden' : 'visible'),
+          // `extremityArrow()` registers under the name 'arrow' (sigma/rendering); 'none' is the default head.
+          head: (a: EdgeAttrs) => (a.arrow ? 'arrow' : 'none'),
         },
         stage: { background: () => self.theme?.bg ?? '#ffffff' },
       },
@@ -251,6 +253,9 @@ class SigmaAdapter implements RendererAdapter {
     this.theme = t;
     for (const [id, n] of this.nodes) if (this.graph.hasNode(id)) this.graph.replaceNodeAttributes(id, this.nodeAttrs(n));
     for (const [id, e] of this.edges) if (this.graph.hasEdge(id)) this.graph.replaceEdgeAttributes(id, this.edgeAttrs(e));
+    // Sigma re-evaluates the stage style only on a graph-state change and `refreshStageStyle` is private, so a theme
+    // switch sets the container background itself (measured in a real browser by src/canvas/perf/run.mjs).
+    if (this.el !== null) this.el.style.backgroundColor = t.bg;
     this.sigma?.refresh();
   }
 

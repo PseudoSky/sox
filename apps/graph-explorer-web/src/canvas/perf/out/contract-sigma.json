@@ -1,0 +1,53 @@
+{
+  "ac": "7aa7ca41 AC-UI3",
+  "host": {
+    "loadavg": [
+      7.5,
+      5.9,
+      6.1
+    ],
+    "cpus": 10,
+    "gl": {
+      "webgl2": true,
+      "renderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)"
+    }
+  },
+  "results": [
+    {
+      "name": "RendererAdapter contract > 7aa7ca41 AC-UI3 apply is idempotent: applying the same delta twice leaves one node and one edge per id",
+      "ok": true
+    },
+    {
+      "name": "RendererAdapter contract > 7aa7ca41 AC-UI3 nodePositions reads back the positions that were applied",
+      "ok": true
+    },
+    {
+      "name": "RendererAdapter contract > 7aa7ca41 AC-UI3 updateNodes changes only the given fields and removeNodes drops the node",
+      "ok": true
+    },
+    {
+      "name": "RendererAdapter contract > 7aa7ca41 AC-UI3 setPositions moves existing nodes and ignores unknown ids",
+      "ok": true
+    },
+    {
+      "name": "RendererAdapter contract > 7aa7ca41 AC-UI3 a camera set without animation reads back through getCamera",
+      "ok": true
+    },
+    {
+      "name": "RendererAdapter contract > 7aa7ca41 AC-UI3 nearestInDirection finds the neighbour on that side and null where there is none",
+      "ok": true
+    },
+    {
+      "name": "RendererAdapter contract > 7aa7ca41 AC-UI3 setTheme and setHulls accept their input without throwing and fitTo accepts ids and all",
+      "ok": true
+    },
+    {
+      "name": "RendererAdapter contract > 7aa7ca41 AC-UI3 graphToClient returns finite coordinates",
+      "ok": true
+    },
+    {
+      "name": "RendererAdapter contract > 7aa7ca41 AC-UI3 destroy is idempotent",
+      "ok": true
+    }
+  ]
+}

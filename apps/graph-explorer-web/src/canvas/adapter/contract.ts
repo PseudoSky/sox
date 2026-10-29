@@ -125,8 +125,11 @@ export function runRendererAdapterContract(makeAdapter: () => RendererAdapter, t
         a.apply({ addNodes: GRID });
         expect(a.nearestInDirection('a', 'right')).toBe('b');
         expect(a.nearestInDirection('a', 'left')).toBe('d');
-        expect(a.nearestInDirection('a', 'up')).toBe('e');
-        expect(a.nearestInDirection('a', 'down')).toBe('c');
+        // "Up" is a screen direction: renderers differ on whether graph y grows up or down, so ask where each node is drawn.
+        const clientY = (id: string): number => a.graphToClient(a.nodePositions().get(id) as { x: number; y: number }).y;
+        const [upId, downId] = clientY('e') < clientY('c') ? ['e', 'c'] : ['c', 'e'];
+        expect(a.nearestInDirection('a', 'up')).toBe(upId);
+        expect(a.nearestInDirection('a', 'down')).toBe(downId);
         expect(a.nearestInDirection('b', 'right')).toBeNull();
       }));
 
