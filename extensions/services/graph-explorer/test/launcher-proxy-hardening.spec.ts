@@ -40,7 +40,7 @@ async function started(options: Parameters<typeof makeHarness>[0] = {}): Promise
 const domainCode = (r: { json: unknown }): unknown => (r.json as { details?: { domainCode?: unknown } } | undefined)?.details?.domainCode;
 const CSP = "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; connect-src 'self'; frame-ancestors 'none'";
 
-describe(`${ID} F4: cross-site browser requests never reach the front`, () => {
+describe(`${ID} AC-G30 hardening F4: cross-site browser requests never reach the front`, () => {
   it.each(['cross-site', 'same-site'])('Sec-Fetch-Site: %s on /api/** is 403 E_FORBIDDEN_HOST and the front sees nothing', async (site) => {
     const h = await started();
     const r = await send(h.port, 'GET', API, { 'sec-fetch-site': site });
@@ -63,7 +63,7 @@ describe(`${ID} F4: cross-site browser requests never reach the front`, () => {
   });
 });
 
-describe(`${ID} F4: the in-flight upstream cap`, () => {
+describe(`${ID} AC-G32 hardening F4: the in-flight upstream cap`, () => {
   it('the 33rd concurrent /api request is 500 E_SOURCE_BUSY (retryable) without reaching the front; a freed slot is reusable', async () => {
     const h = await started();
     const held: http.ServerResponse[] = [];
@@ -93,7 +93,7 @@ describe(`${ID} F4: the in-flight upstream cap`, () => {
   });
 });
 
-describe(`${ID} F5: hardening headers on every response; only an allowlist of upstream headers is relayed`, () => {
+describe(`${ID} AC-G32 hardening F5: hardening headers on every response; only an allowlist of upstream headers is relayed`, () => {
   it('proxied: upstream cookies, redirects, downloads and its own CSP/frame/CORP are dropped; ours win; end-to-end headers pass', async () => {
     const h = await started();
     h.front.handler = (_req, res) => {
@@ -143,7 +143,7 @@ describe(`${ID} F5: hardening headers on every response; only an allowlist of up
   });
 });
 
-describe(`${ID} F6: double-encoded dot segments and slashes in the /api path are refused`, () => {
+describe(`${ID} AC-G32 hardening F6: double-encoded dot segments and slashes in the /api path are refused`, () => {
   it.each(['/api/%252e%252e/x', '/api/%252E%252E/x', '/api/a%252fb', '/api/graph%252f..%252fx'])('%s is 404 and never reaches the front', async (path) => {
     const h = await started();
     const r = await send(h.port, 'GET', path);
@@ -159,7 +159,7 @@ describe(`${ID} F6: double-encoded dot segments and slashes in the /api path are
   });
 });
 
-describe(`${ID} F8: an attacker-controlled /api path is truncated in the logs`, () => {
+describe(`${ID} AC-G32 hardening F8: an attacker-controlled /api path is truncated in the logs`, () => {
   it('an unreachable front logs at most 256 characters of a 5 000-character path', async () => {
     const h = await started();
     await h.front.stop();

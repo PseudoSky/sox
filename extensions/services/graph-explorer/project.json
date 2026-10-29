@@ -80,7 +80,9 @@
       "cache": true,
       "inputs": [
         "default",
-        "^production"
+        "^production",
+        "{workspaceRoot}/scripts/validate-manifests.ts",
+        "{workspaceRoot}/libs/manifest/src/**/*"
       ],
       "dependsOn": [
         "^build"

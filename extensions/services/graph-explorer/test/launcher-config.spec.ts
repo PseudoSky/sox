@@ -2,10 +2,9 @@
  * Failure mode guarded: the launcher is configured from somewhere other than the typed, host-injected `SOX_CONFIG_*` values,
  * accepts config the runtime would reject (so the failure shows up per request instead of at startup), starts with an
  * unknown flavor, or ships a manifest the host would not accept or that drifts from the documented config surface.
- * Tier: S (pure parsing over injected objects; a syntax-tree scan of this extension's launcher sources; the repo's own
- * manifest validator run as a subprocess over a copy of the manifest).
- * Gap statement: none required at tier S. (The validator runs against a hermetic copy with a stub entrypoint, so this file
- * does not depend on `nx build` having run; `dist/index.js` itself is checked by the build step and the smoke test.)
+ * Tier: S (pure parsing over injected objects; a syntax-tree scan of this extension's launcher sources). The repo's own
+ * manifest validator, which needs a real process, is exercised at tier P in `manifest-validate.e2e.spec.ts`.
+ * Gap statement: none required at tier S. (`dist/index.js` itself is checked by the build step and the smoke test.)
  * Cites: item 29965fde (G-5), AC-G36 (no env reads except SOX_CONFIG_*; ADR-0013), AC-G72 (manifest + config schema +
  * unknown flavor is a startup error).
  * Tags: contract
@@ -18,9 +17,7 @@
  *   AC-G72 -> a manifest key outside {port, idle_release_ms, query_timeout_ms, sources}; wrong defaults; singleton false; a health
  *             endpoint that is not /_meta/health; a flavor list that drifts from the runtime's; an unknown flavor accepted.
  */
-import { spawnSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { resolveExtensionDir } from '@adhd/sox-host-runtime';
 import ts from 'typescript';
@@ -217,37 +214,6 @@ describe(`${ID} AC-G72: extension.json`, () => {
     });
     expect(props['sources']?.type).toBe('array');
     expect(props['sources']?.items?.properties.flavor.enum.sort()).toEqual([...KNOWN_FLAVORS].sort());
-  });
-
-  /** The repo's validator, run as the repo runs it (its CLI is disabled under VITEST, so that variable is dropped). */
-  function validate(dir: string): { status: number; out: string } {
-    const env: Record<string, string> = {};
-    for (const [k, v] of Object.entries(process.env)) if (v !== undefined && k !== 'VITEST') env[k] = v;
-    const r = spawnSync(process.execPath, ['--import', 'tsx', join(REPO, 'scripts', 'validate-manifests.ts'), dir], { cwd: REPO, env, encoding: 'utf8' });
-    return { status: r.status ?? -1, out: `${r.stdout}${r.stderr}` };
-  }
-  /** `<tmp>/services/graph-explorer` holding a copy of the manifest and package.json plus a stub entrypoint. */
-  function stage(patch?: (m: Record<string, unknown>) => void): string {
-    const dir = join(mkdtempSync(join(tmpdir(), 'ge-manifest-')), 'services', 'graph-explorer');
-    mkdirSync(join(dir, 'dist'), { recursive: true });
-    writeFileSync(join(dir, 'dist', 'index.js'), '// stub entrypoint\n');
-    copyFileSync(join(EXT, 'package.json'), join(dir, 'package.json'));
-    const m = JSON.parse(readFileSync(join(EXT, 'extension.json'), 'utf8')) as Record<string, unknown>;
-    patch?.(m);
-    writeFileSync(join(dir, 'extension.json'), JSON.stringify(m, null, 2));
-    return dir;
-  }
-
-  it('validates under scripts/validate-manifests.ts (exit 0)', () => {
-    const r = validate(stage());
-    expect({ status: r.status, ok: r.out.includes('validate-manifests: OK') }).toEqual({ status: 0, ok: true });
-    expect(r.out).not.toContain('does not appear to be invocation-guidance-shaped'); // the description keeps the "use this ..." shape
-  });
-
-  it('negative control: the same validator rejects an id that ends with its type name (exit 1), so the check above can fail', () => {
-    const r = validate(stage((m) => (m['id'] = 'graph-explorer-service')));
-    expect(r.status).toBe(1);
-    expect(r.out).toContain('validate-manifests: FAILED');
   });
 });
 

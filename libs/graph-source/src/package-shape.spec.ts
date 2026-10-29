@@ -111,11 +111,11 @@ describe('404cb35a AC-G5 (superseded by AC-G15..G27): adapter subpaths export re
  *   "AssertionError: typesVersions[\"*\"][\"wire\"]: expected undefined to deeply equal [ './dist/contract/wire.d.ts' ]"
  * Light risk map: exports subpath with a types entry but no typesVersions entry; typesVersions target diverging from exports.types.
  */
-describe('graph-source typesVersions: parity with exports', () => {
+describe('404cb35a AC-G5: graph-source typesVersions parity with exports', () => {
   const pkg = readJson(join(root, 'package.json'));
   const typed = Object.entries<{ types?: string }>(pkg.exports).filter(([k, v]) => k !== '.' && typeof v === 'object' && v.types);
 
-  it('graph-source typesVersions: every typed exports subpath has a typesVersions mapping to the same d.ts', () => {
+  it('404cb35a AC-G5: graph-source typesVersions: every typed exports subpath has a typesVersions mapping to the same d.ts', () => {
     expect(typed.length).toBeGreaterThan(0);
     const map = pkg.typesVersions?.['*'] ?? {};
     for (const [subpath, cond] of typed) {
@@ -123,7 +123,7 @@ describe('graph-source typesVersions: parity with exports', () => {
     }
   });
 
-  it('graph-source typesVersions: no typesVersions entry lacks a matching exports subpath', () => {
+  it('404cb35a AC-G5: graph-source typesVersions: no typesVersions entry lacks a matching exports subpath', () => {
     const map = pkg.typesVersions?.['*'] ?? {};
     const exported = new Set(typed.map(([k]) => k.slice(2)));
     for (const key of Object.keys(map)) expect(exported.has(key), `stray typesVersions key ${key}`).toBe(true);

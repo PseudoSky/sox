@@ -103,7 +103,7 @@ async function settles<T>(promise: Promise<T>, ms: number): Promise<'settled' | 
   return Promise.race([promise.then(() => 'settled' as const, () => 'settled' as const), new Promise<'pending'>((r) => setTimeout(() => r('pending'), ms))]);
 }
 
-describe(`${ID} m1: a download that ends abnormally releases the file descriptor and settles serve()`, () => {
+describe(`${ID} AC-G73 hardening m1: a download that ends abnormally releases the file descriptor and settles serve()`, () => {
   it('a client that aborts mid-download destroys the read stream and serve() settles', async () => {
     const { root } = makeRoot();
     writeFileSync(join(root, 'big.bin'), Buffer.alloc(24 * 1024 * 1024, 7));
@@ -136,7 +136,7 @@ describe(`${ID} m1: a download that ends abnormally releases the file descriptor
   });
 });
 
-describe(`${ID} F3: nothing outside the web root, no dotfiles, no dot segments`, () => {
+describe(`${ID} AC-G86 hardening F3: nothing outside the web root, no dotfiles, no dot segments`, () => {
   it.each(['/leak.txt', '/linkdir/secret.txt', '/linkdir%2fsecret.txt'])('%s: a symlink out of the web root is refused', async (path) => {
     const { root } = makeRoot();
     const { port } = await serveStatic(root);
@@ -177,7 +177,7 @@ describe(`${ID} F3: nothing outside the web root, no dotfiles, no dot segments`,
   });
 });
 
-describe(`${ID} F5: static responses carry the browser-hardening headers`, () => {
+describe(`${ID} AC-G37 hardening F5: static responses carry the browser-hardening headers`, () => {
   it.each(['/', '/assets/app.abc.js'])('%s: nosniff, same-origin CORP, frame denial and the restrictive CSP', async (path) => {
     const { root } = makeRoot();
     const { port } = await serveStatic(root);
@@ -192,7 +192,7 @@ describe(`${ID} F5: static responses carry the browser-hardening headers`, () =>
   });
 });
 
-describe(`${ID} F8: attacker-controlled paths are truncated before they are logged`, () => {
+describe(`${ID} AC-G37 hardening F8: attacker-controlled paths are truncated before they are logged`, () => {
   it('a 5 000-character malformed escape is logged at most 256 characters long', async () => {
     const { root } = makeRoot();
     const debug = vi.spyOn(log, 'debug').mockImplementation(() => undefined);
