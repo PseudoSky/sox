@@ -24,46 +24,46 @@
         "id": "memory-usage"
       }
     ],
-    "builtFromCommit": "db0c3c7688a29b987cd76c6ac4e7c90616b53c6b"
+    "builtFromCommit": "d9398200145f666033b6fbba50efc7b4af27294b"
   },
   {
     "id": "memory-cli",
     "type": "command",
-    "version": "0.4.0",
+    "version": "0.4.1",
     "title": "Memory CLI",
     "description": "Use this when you need to manage the sox-memory store from the shell — provides memory init|status|list|registry subcommands for store lifecycle, scope selection, and registry inspection. Fully deterministic; zero LLM calls.",
-    "source": "npm-package:@adhd/sox-extension-memory-cli@0.4.0",
-    "checksum": "sha256:ef80b750a86efa35074e075d93b41cf6a70b2b3c3a356c01e14443f81ef0f53d",
+    "source": "npm-package:@adhd/sox-extension-memory-cli@0.4.1",
+    "checksum": "sha256:33719526bf2fd314164c675d698a1a6f0825cec34a13ab92a37fa6bd7f7f3bc6",
     "compatibility": {
       "host": ">=1.0.0 <2.0.0"
     },
     "visibility": "internal",
     "bundleId": "sox-memory-bundle",
-    "builtFromCommit": "db0c3c7688a29b987cd76c6ac4e7c90616b53c6b"
+    "builtFromCommit": "d9398200145f666033b6fbba50efc7b4af27294b"
   },
   {
     "id": "memory-flush",
     "type": "hook",
-    "version": "0.2.9",
+    "version": "0.2.10",
     "title": "Memory Session Flush",
     "description": "Use this when you need session memory durably persisted at conversation end and scope promotions reviewed — binds SessionEnd (persists working memory, enqueues episodes, nudges memoryd) and ScopePromotionProposed (runs promotion approval policy). Deterministic; zero LLM calls.",
-    "source": "npm-package:@adhd/sox-extension-memory-flush@0.2.9",
-    "checksum": "sha256:9c4aba423b845ee089c828ae8a3c150b6cdb683e8a01b92552be1cbb59817b30",
+    "source": "npm-package:@adhd/sox-extension-memory-flush@0.2.10",
+    "checksum": "sha256:bcb8184f37552846e21b0bebac5a2e13bc67b34bc375f90a82d61de859a5637f",
     "compatibility": {
       "host": ">=1.0.0 <2.0.0"
     },
     "visibility": "internal",
     "bundleId": "sox-memory-bundle",
-    "builtFromCommit": "db0c3c7688a29b987cd76c6ac4e7c90616b53c6b"
+    "builtFromCommit": "d9398200145f666033b6fbba50efc7b4af27294b"
   },
   {
     "id": "memory-server",
     "type": "mcp-server",
-    "version": "1.6.0",
+    "version": "1.6.1",
     "title": "Agent Memory Server",
     "description": "Use this when an agent needs durable, searchable memory across sessions — exposes 29 memory_* tools over a single-file SQLite graph store with hybrid recall (vec+BM25+temporal, <50ms, zero LLM), write-enqueue, session state, community lookup, bi-temporal invalidation, atomic claims, and an observable global re-cluster.",
-    "source": "npm-package:@adhd/sox-extension-memory-server@1.6.0",
-    "checksum": "sha256:5b841d6ffc8fe85c921cfaac4890376a6e825e39bdc72f71e1cc97ecf7b54930",
+    "source": "npm-package:@adhd/sox-extension-memory-server@1.6.1",
+    "checksum": "sha256:78d749217f3b500bb82d5ba0dad02fe9aaf134c49dd9bd00639af21150ea64e0",
     "compatibility": {
       "host": ">=1.0.0 <2.0.0"
     },
@@ -73,7 +73,7 @@
     },
     "visibility": "internal",
     "bundleId": "sox-memory-bundle",
-    "builtFromCommit": "db0c3c7688a29b987cd76c6ac4e7c90616b53c6b"
+    "builtFromCommit": "d9398200145f666033b6fbba50efc7b4af27294b"
   },
   {
     "id": "memory-usage",
@@ -88,7 +88,7 @@
     },
     "visibility": "internal",
     "bundleId": "sox-memory-bundle",
-    "builtFromCommit": "db0c3c7688a29b987cd76c6ac4e7c90616b53c6b"
+    "builtFromCommit": "d9398200145f666033b6fbba50efc7b4af27294b"
   },
   {
     "id": "sox",
@@ -101,6 +101,6 @@
     "compatibility": {
       "host": ">=1.0.0 <2.0.0"
     },
-    "builtFromCommit": "db0c3c7688a29b987cd76c6ac4e7c90616b53c6b"
+    "builtFromCommit": "d9398200145f666033b6fbba50efc7b4af27294b"
   }
 ]
