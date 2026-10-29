@@ -1,0 +1,111 @@
+{
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "name": "graph-explorer-web",
+  "projectType": "application",
+  "root": "apps/graph-explorer-web",
+  "sourceRoot": "apps/graph-explorer-web/src",
+  "tags": ["type:app", "area:platform"],
+  "implicitDependencies": [],
+  "targets": {
+    "generate": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "tsx apps/graph-explorer-web/scripts/schema.ts generate",
+        "cwd": "."
+      },
+      "cache": true,
+      "inputs": [
+        "{workspaceRoot}/extensions/services/graph-explorer/src/generated/openapi.json",
+        "{projectRoot}/scripts/schema.ts",
+        "{projectRoot}/package.json"
+      ],
+      "outputs": ["{projectRoot}/src/api/generated/schema.d.ts"]
+    },
+    "generate-check": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "tsx apps/graph-explorer-web/scripts/schema.ts check",
+        "cwd": "."
+      },
+      "cache": true,
+      "inputs": [
+        "{workspaceRoot}/extensions/services/graph-explorer/src/generated/openapi.json",
+        "{projectRoot}/src/api/generated/schema.d.ts",
+        "{projectRoot}/scripts/schema.ts",
+        "{projectRoot}/package.json"
+      ]
+    },
+    "build": {
+      "executor": "nx:run-commands",
+      "options": {
+        "commands": [
+          "vite build --config apps/graph-explorer-web/vite.config.ts",
+          "tsx apps/graph-explorer-web/scripts/scan-dist.ts"
+        ],
+        "parallel": false,
+        "cwd": "."
+      },
+      "cache": true,
+      "dependsOn": ["^build", "generate-check"],
+      "inputs": [
+        "{projectRoot}/index.html",
+        "{projectRoot}/vite.config.ts",
+        "{projectRoot}/package.json",
+        "{projectRoot}/src/**/*.ts",
+        "{projectRoot}/src/**/*.tsx",
+        "{projectRoot}/src/**/*.css",
+        "!{projectRoot}/src/**/*.spec.ts",
+        "!{projectRoot}/src/**/*.spec.tsx",
+        "!{projectRoot}/src/test/**",
+        "{projectRoot}/scripts/scan-dist.ts"
+      ],
+      "outputs": ["{projectRoot}/dist"]
+    },
+    "test": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "vitest run --config apps/graph-explorer-web/vitest.config.ts",
+        "cwd": "."
+      },
+      "cache": true,
+      "dependsOn": ["^build", "build"],
+      "inputs": ["default", "^production"],
+      "outputs": ["{projectRoot}/test-results"]
+    },
+    "lint": {
+      "executor": "@nx/eslint:lint",
+      "options": {
+        "lintFilePatterns": [
+          "apps/graph-explorer-web/src/**/*.{ts,tsx}",
+          "apps/graph-explorer-web/scripts/**/*.ts",
+          "apps/graph-explorer-web/vite.config.ts",
+          "apps/graph-explorer-web/vitest.config.ts"
+        ]
+      }
+    },
+    "typecheck": {
+      "executor": "nx:noop",
+      "dependsOn": ["^build", "typecheck-tests"]
+    },
+    "typecheck-src": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "tsc -p apps/graph-explorer-web/tsconfig.app.json --noEmit",
+        "cwd": "."
+      },
+      "cache": true,
+      "inputs": ["default", "^production"],
+      "dependsOn": ["^build"]
+    },
+    "typecheck-tests": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "tsc -p apps/graph-explorer-web/tsconfig.json --noEmit",
+        "cwd": "."
+      },
+      "cache": true,
+      "inputs": ["default", "^production"],
+      "dependsOn": ["^build", "typecheck-src"]
+    }
+  }
+}
