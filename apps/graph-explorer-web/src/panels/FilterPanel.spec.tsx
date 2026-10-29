@@ -3,7 +3,7 @@
  * (GraphExplorerApp: store, UrlStateBridge, query client) with a fake `GraphApi`, so the request parameters and the URL
  * are observed, not inferred. Seeded faults (red before green, recorded 2026-10-29):
  *   F13 FilterPanelConnected toggles kinds on the rel handler     -> "toggling a kind hides it" / URL tests failed
- *   F14 store selectServerFilters ignores applyFiltersToServer    -> "turning off apply-to-server" failed
+ *   F14 apply-to-server toggle is a no-op                         -> "turning off Also apply to new requests" failed
  *   F15 FilterPanel renders the Reset button always enabled       -> "Reset is disabled when nothing is hidden" failed
  */
 import type { SourceInfo } from '@adhd/sox-graph-source/wire';

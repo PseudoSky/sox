@@ -4,7 +4,7 @@
  *   F16 PropertyValue renders objects as "[object Object]"   -> "renders every key, nested objects and arrays included" failed
  *   F17 inspector omits `edge.props`                          -> "a selected edge shows rel, weight, createdAt and props" failed
  *   F18 community line always prints the raw id               -> "community line is a link when the meta-node is loaded" failed
- *   F19 buildExpandOptions always sends rels                  -> "rels is sent only after the user changed the selection" failed
+ *   F19 expander's default choice sends every relation name   -> "the default click sends only depth 1 and direction both" failed
  *   F20 connected navigate() skips expandNeighbourhood        -> "related links select that node and load its neighbourhood" failed
  */
 import type { NodeDetail, WireEdge, WireNode } from '@adhd/sox-graph-source/wire';

@@ -1,8 +1,8 @@
 /**
  * SearchBox (1fdcd72f; AC-G45, AC-UI13..UI16, plus AC-G46 axe). Fake timers drive the debounce; the network is a fake
  * `GraphApi`. Seeded faults (red before green, recorded 2026-10-29):
- *   F7 SEARCH_DEBOUNCE_MS use replaced by 0 in SearchBox  -> "issues no request before 250 ms" failed
- *   F8 min-length check removed (`searchable` ignores length) -> "fewer than 2 characters" failed
+ *   F7 SEARCH_DEBOUNCE_MS use replaced by 0 in SearchBox  -> "issues exactly one searchNodes request 250 ms after" failed
+ *   F8 input never disabled for an unsupported source      -> "an unsupported source disables the input" failed
  *   F9 aria-activedescendant removed                       -> "aria-activedescendant tracks the option" failed
  *   F10 connected pick skips expandNeighbourhood           -> "picking a hit ... loads its neighbourhood" failed
  */

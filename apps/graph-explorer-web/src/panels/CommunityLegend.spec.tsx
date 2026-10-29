@@ -2,7 +2,7 @@
  * CommunityOverview and Legend (1fdcd72f; AC-UI26, AC-UI27, AC-G46 axe). Seeded faults (red before green, recorded
  * 2026-10-29):
  *   F25 rankCommunities sorts ascending                        -> "lists meta-nodes by memberCount descending" failed
- *   F26 loadMoreOverview ignores the cursor (store call stubbed)-> "Load more requests getOverview with the last next cursor" failed
+ *   F26 connected Load more calls loadOverview() with no cursor -> "Load more requests getOverview with the last next cursor" failed
  *   F27 Legend ignores the StyleBook and uses colorKey % 12 / circle -> "legend entries use the StyleBook's slot and shape" failed
  */
 import type { KindInfo, RelInfo } from '@adhd/sox-graph-source/wire';

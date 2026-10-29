@@ -3,7 +3,7 @@
  * ids, AC-UI39 / AC-UI40 banners end to end). Only the assembled render can catch duplicate landmark names, a banner
  * that never reaches the screen, or a slot the shell does not honour. Seeded faults (red before green, recorded
  * 2026-10-29):
- *   F28 createPanelSlots omits `banners`                         -> "a clamped window raises a banner" failed
+ *   F28 createPanelSlots omits `banners` (shell falls back)      -> "a truncated and clamped window raises banners that the BannerStack renders" failed
  *   F29 RefreshControlConnected ignores store.refreshing         -> "Refresh shows busy while the store is refreshing" failed
  *   F30 FilterPanel root drops data-testid="filter-panel"       -> "stable test ids" failed
  */

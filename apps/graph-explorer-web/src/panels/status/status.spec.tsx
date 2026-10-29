@@ -2,7 +2,7 @@
  * Status surfaces (1fdcd72f; AC-UI24, AC-UI32, AC-UI33, AC-UI39 render half, AC-UI40 offline banner, AC-G46 axe).
  * Rendered from a fake store, no client. Seeded faults (red before green, recorded 2026-10-29):
  *   F1 RefreshControl ignores `refreshing`            -> the busy-state test failed
- *   F2 store `announce` throttle interval 5000 -> 0   -> the AC-UI33 throttle test failed
+ *   F2 LiveAnnouncer shows the FIRST polite message   -> the AC-UI33 latest-message test failed
  *   F3 ERROR_COPY.E_SOURCE_TIMEOUT action 'retry'     -> the table-driven AC-UI24 test failed for that code
  *   F4 BannerStack shows every banner (no cap)        -> the "+N notices" test failed
  */
@@ -193,6 +193,22 @@ describe('StatusBar', () => {
 
 const ALL_CODES: ReadonlyArray<UiError['code']> = [...ERROR_CODES, 'E_NETWORK', 'E_ABORTED', 'E_SCHEMA_MISMATCH'];
 
+/** UI-SPEC-states section 4, "Structured error presentation", written out independently of `ERROR_COPY`. */
+const SPEC: Record<UiError['code'], { headline: string; action: 'none' | 'retry' | 'copy' | 'reload' | 'smaller-window' }> = {
+  E_BAD_REQUEST: { headline: 'The request was rejected', action: 'copy' },
+  E_NOT_FOUND: { headline: 'Not found', action: 'retry' },
+  E_FORBIDDEN_HOST: { headline: 'This host name is not allowed', action: 'none' },
+  E_METHOD_NOT_ALLOWED: { headline: 'Unexpected method', action: 'copy' },
+  E_SOURCE_UNAVAILABLE: { headline: 'Source cannot be opened right now', action: 'retry' },
+  E_SOURCE_BUSY: { headline: 'Source is busy', action: 'retry' },
+  E_SOURCE_TIMEOUT: { headline: 'The query took too long', action: 'smaller-window' },
+  E_UNSUPPORTED: { headline: 'Not supported by this source', action: 'none' },
+  E_INTERNAL: { headline: 'Server error', action: 'retry' },
+  E_NETWORK: { headline: 'Cannot reach the server', action: 'retry' },
+  E_ABORTED: { headline: 'Request cancelled', action: 'none' },
+  E_SCHEMA_MISMATCH: { headline: 'Server and app versions differ', action: 'reload' },
+};
+
 describe('ErrorDetails', () => {
   it('1fdcd72f AC-UI24 the presentation table covers every UiError code', () => {
     expect(Object.keys(ERROR_COPY).sort()).toEqual([...ALL_CODES].sort());
@@ -204,7 +220,7 @@ describe('ErrorDetails', () => {
       const onAction = vi.fn();
       const error: UiError = { code, message: `msg for ${code}`, retryable: code === 'E_NETWORK', status: 500, sourceId: 'memory', hint: 'try later' };
       render(<ErrorDetails error={error} onRetry={onRetry} onAction={onAction} />);
-      const copy = ERROR_COPY[code];
+      const copy = SPEC[code];
       const root = screen.getByTestId('error-details');
       expect(within(root).getByRole('heading', { name: copy.headline })).toBeInTheDocument();
       expect(root).toHaveTextContent(code);
