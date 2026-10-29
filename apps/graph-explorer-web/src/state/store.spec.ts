@@ -566,3 +566,82 @@ describe('request sequence', () => {
     expect(f.store.getState().nextSeq()).toBe(afterLoad + 1);
   });
 });
+
+describe('reconcile, eviction and caps (correction bucket G-6c)', () => {
+  it('9ff9ba0e AC-UI38 reconcileRoot with a refetched first page keeps nodes loaded from later pages (M3)', async () => {
+    const f = setup({
+      getOverview: async (_s, q) => (q?.cursor === undefined ? win([node('a'), node('b')], [], { next: 'p2' }) : win([node('c'), node('d')])),
+    });
+    await f.store.getState().setSource('s', SOURCE);
+    await f.store.getState().loadMoreOverview();
+    expect(ids(f.store)).toEqual(['a', 'b', 'c', 'd']);
+    f.store.getState().reconcileRoot('overview', win([node('a'), node('b')], [], { next: 'p2' }), f.store.getState().nextSeq());
+    expect(ids(f.store)).toEqual(['a', 'b', 'c', 'd']);
+  });
+
+  it('9ff9ba0e AC-G40 reconcileRoot with a seq older than the root changes nothing (M3)', async () => {
+    const f = setup({ getOverview: async () => win([node('a'), node('b')]) });
+    await f.store.getState().setSource('s', SOURCE);
+    const stale = f.store.getState().roots['overview']?.seq ?? 0;
+    f.store.getState().nextSeq();
+    f.store.getState().reconcileRoot('overview', win([node('a')]), stale - 1);
+    expect(ids(f.store)).toEqual(['a', 'b']);
+  });
+
+  const members = async (_s: string, id: string, q?: { cursor?: string }) =>
+    q?.cursor === undefined ? win([node(`${id}-a`), node(`${id}-b`)], [], { next: 'p2' }) : win(many(`${id}-p2-`, VISIBLE_SOFT_CAP - 3));
+
+  it('9ff9ba0e AC-UI10 loading more members never evicts the community that is being loaded (M4)', async () => {
+    const f = setup({ getOverview: async () => win([meta('c1', 3), meta('c2', 3)]), getCommunityMembers: members });
+    await f.store.getState().setSource('s', SOURCE);
+    await f.store.getState().expandCommunity('c1');
+    await f.store.getState().expandCommunity('c2');
+    await f.store.getState().loadMoreMembers('c1');
+    const st = f.store.getState();
+    expect(st.expansions['c1']?.memberIds).toEqual(expect.arrayContaining(['c1-a', 'c1-b', 'c1-p2-0']));
+    expect(st.nodes['c1-a']).toBeDefined();
+    expect(st.expansions['c2']).toBeUndefined();
+  });
+
+  it('9ff9ba0e AC-UI10 eviction skips the expansion that owns the selected node (M4)', async () => {
+    const f = setup({
+      getOverview: async () => win([meta('c1', 3), meta('c2', 3)]),
+      getCommunityMembers: async (_s, id) => win([node(`${id}-a`), node(`${id}-b`)]),
+      getNeighbourhood: async () => win(many('big', VISIBLE_SOFT_CAP - 3)),
+    });
+    await f.store.getState().setSource('s', SOURCE);
+    await f.store.getState().expandCommunity('c1');
+    f.store.getState().select('c1-a');
+    await f.store.getState().expandCommunity('c2');
+    await f.store.getState().expandNeighbourhood('c2-a');
+    expect(f.store.getState().expansions['c1']).toBeDefined();
+    expect(f.store.getState().expansions['c2']).toBeUndefined();
+  });
+
+  it('9ff9ba0e AC-UI10 eviction skips the expansion that owns a pinned node (M4)', async () => {
+    const f = setup({
+      getOverview: async () => win([meta('c1', 3), meta('c2', 3)]),
+      getCommunityMembers: async (_s, id) => win([node(`${id}-a`), node(`${id}-b`)]),
+      getNeighbourhood: async () => win(many('big', VISIBLE_SOFT_CAP - 3)),
+    });
+    await f.store.getState().setSource('s', SOURCE);
+    await f.store.getState().expandCommunity('c1');
+    await f.store.getState().expandCommunity('c2');
+    f.store.getState().pin('c1-a', { x: 1, y: 1 });
+    await f.store.getState().expandNeighbourhood('c2-a');
+    expect(f.store.getState().expansions['c1']).toBeDefined();
+    expect(f.store.getState().expansions['c2']).toBeUndefined();
+  });
+
+  it('9ff9ba0e AC-UI39 loading more overview pages cannot grow the view past the hard cap and says so in a banner (m1)', async () => {
+    const f = setup({
+      getOverview: async (_s, q) => (q?.cursor === undefined ? win(many('o', VISIBLE_HARD_CAP - 100), [], { next: 'p2' }) : win(many('q', 600))),
+    });
+    await f.store.getState().setSource('s', SOURCE);
+    expect(ids(f.store)).toHaveLength(VISIBLE_HARD_CAP - 100);
+    await f.store.getState().loadMoreOverview();
+    expect(ids(f.store)).toHaveLength(VISIBLE_HARD_CAP - 100);
+    expect(f.store.getState().banners.find((b) => b.id === 'cap')?.severity).toBe('error');
+    expect(f.store.getState().roots['overview']?.next).toBe('p2');
+  });
+});

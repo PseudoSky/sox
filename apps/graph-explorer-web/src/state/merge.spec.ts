@@ -179,4 +179,34 @@ describe('edges-between and reconcile', () => {
     expect(data.nodes['c']?.owners).toEqual([nbr('c').key, OV.key].sort());
     expect(Object.keys(data.edges)).toEqual([edge('c', 'd').id]);
   });
+
+  it('9ff9ba0e AC-G40 a reconcile whose seq is older than the root it targets changes nothing (M3 stale seq)', () => {
+    const d = mergeWindowData(emptyGraphData(), win([node('a'), node('b')]), OV, 5);
+    const { data, removed } = reconcileData(d, win([node('a')]), OV, 3);
+    expect(removed).toEqual([]);
+    expect(data).toBe(d);
+  });
+
+  it('9ff9ba0e AC-UI38 a refetched first page never removes nodes loaded from later pages (M3 paginated root)', () => {
+    let d = mergeWindowData(emptyGraphData(), win([node('a'), node('b')], [edge('a', 'b')], { next: 'p2' }), OV, 1);
+    d = mergeWindowData(d, win([node('c'), node('d')], [edge('c', 'd')], { next: 'p3' }), OV, 2);
+    const { data, removed } = reconcileData(d, win([node('a'), node('b')], [edge('a', 'b')], { next: 'p2' }), OV, 3);
+    expect(removed).toEqual([]);
+    expect(Object.keys(data.nodes).sort()).toEqual(['a', 'b', 'c', 'd']);
+    expect(Object.keys(data.edges).sort()).toEqual([edge('a', 'b').id, edge('c', 'd').id].sort());
+  });
+
+  it('9ff9ba0e AC-UI38 a refetch that was cut off without a cursor cannot prove absence either (M3 truncated)', () => {
+    const d = mergeWindowData(emptyGraphData(), win([node('a'), node('b')]), OV, 1);
+    const { data, removed } = reconcileData(d, win([node('a')], [], { truncated: true }), OV, 2);
+    expect(removed).toEqual([]);
+    expect(Object.keys(data.nodes).sort()).toEqual(['a', 'b']);
+  });
+
+  it('9ff9ba0e AC-UI38 a complete refetch (no cursor, not truncated) still removes what the root no longer reports (M3 control)', () => {
+    const d = mergeWindowData(emptyGraphData(), win([node('a'), node('b')], [], { next: 'p2' }), OV, 1);
+    const { data, removed } = reconcileData(d, win([node('a')]), OV, 2);
+    expect(removed.map((n) => n.id)).toEqual(['b']);
+    expect(Object.keys(data.nodes)).toEqual(['a']);
+  });
 });

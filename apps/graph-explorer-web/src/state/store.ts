@@ -305,9 +305,26 @@ export function createGraphStore(deps: GraphStoreDeps): GraphStore {
 
     const visibleCount = (): number => selectVisibleGraph(get()).nodes.length;
 
-    const evictLru = (): NodeId | null => {
+    /**
+     * Expansions that eviction must not collapse: those owning the selected node or a pinned node, an expanded
+     * community that is itself selected, and `extra` (the expansion whose window is being admitted).
+     */
+    const evictionKeep = (s: GraphStoreState, extra: ReadonlySet<NodeId>): Set<NodeId> => {
+      const keep = new Set<NodeId>(extra);
+      const data = pickGraphData(s);
+      for (const id of protectedIds(s)) {
+        for (const c of expansionsOwning(data, id)) keep.add(c);
+        if (s.expansions[id] !== undefined) keep.add(id);
+      }
+      return keep;
+    };
+
+    const evictOne = (extra: ReadonlySet<NodeId>): NodeId | null => {
       const s = get();
-      const candidates = Object.entries(s.expansions).sort(([ia, a], [ib, b]) => a.touched - b.touched || (ia < ib ? -1 : 1));
+      const keep = evictionKeep(s, extra);
+      const candidates = Object.entries(s.expansions)
+        .filter(([id]) => !keep.has(id))
+        .sort(([ia, a], [ib, b]) => a.touched - b.touched || (ia < ib ? -1 : 1));
       const first = candidates[0];
       if (first === undefined) return null;
       const [id] = first;
@@ -326,6 +343,8 @@ export function createGraphStore(deps: GraphStoreDeps): GraphStore {
       return id;
     };
 
+    const evictLru = (): NodeId | null => evictOne(new Set());
+
     const collapse = (id: NodeId): void => {
       update((s) => ({ ...collapseData(pickGraphData(s), id, protectedIds(s)) }));
     };
@@ -337,7 +356,7 @@ export function createGraphStore(deps: GraphStoreDeps): GraphStore {
     const admitIncoming = (win: GraphWindow, spec: RootSpec): boolean => {
       const s = get();
       const incoming = win.nodes.filter((n) => s.nodes[n.id] === undefined).length;
-      if (incoming === 0 || spec.kind === 'overview') return true;
+      if (incoming === 0) return true;
       if (visibleCount() + incoming > VISIBLE_HARD_CAP) {
         pushBanner({
           id: 'cap',
@@ -348,8 +367,10 @@ export function createGraphStore(deps: GraphStoreDeps): GraphStore {
         });
         return false;
       }
+      // The community whose own members are being admitted is never the one that makes room for them.
+      const admitting = new Set<NodeId>(spec.kind === 'members' ? [String(spec.params['nodeId'] ?? '')] : []);
       while (visibleCount() + incoming > VISIBLE_SOFT_CAP) {
-        if (evictLru() === null) break;
+        if (evictOne(admitting) === null) break;
       }
       return true;
     };
@@ -447,10 +468,16 @@ export function createGraphStore(deps: GraphStoreDeps): GraphStore {
       const sourceId = s.activeSourceId;
       if (sourceId === null) return;
       const kinds = overviewKinds(s);
+      const spec: RootSpec = {
+        key: 'overview',
+        kind: 'overview',
+        params: { limit: OVERVIEW_PAGE_SIZE, ...(kinds !== undefined && { kinds }) },
+      };
       await runWindowJob({
         key: 'overview',
         scope: 'overview',
-        spec: { key: 'overview', kind: 'overview', params: { limit: OVERVIEW_PAGE_SIZE, ...(kinds !== undefined && { kinds }) } },
+        spec,
+        admit: (win) => admitIncoming(win, spec),
         load: (signal) =>
           api.getOverview(
             sourceId,
@@ -490,12 +517,13 @@ export function createGraphStore(deps: GraphStoreDeps): GraphStore {
       const sourceId = s.activeSourceId;
       if (sourceId === null || s.expansions[id] !== undefined) return;
       const key = membersRootKey(id);
+      const spec: RootSpec = { key, kind: 'members', params: { nodeId: id, limit: MEMBERS_PAGE_SIZE } };
       await runWindowJob({
         key,
         scope: `root:${key}`,
-        spec: { key, kind: 'members', params: { nodeId: id, limit: MEMBERS_PAGE_SIZE } },
+        spec,
         load: (signal) => api.getCommunityMembers(sourceId, id, { limit: MEMBERS_PAGE_SIZE }, { signal }),
-        admit: (win) => admitIncoming(win, { key, kind: 'members', params: {} }),
+        admit: (win) => admitIncoming(win, spec),
         apply: (data, win, seq) =>
           withExpansion(data, id, win.nodes.map((n) => n.id), win.next, seq),
         afterMerge: (win) => {
@@ -512,12 +540,13 @@ export function createGraphStore(deps: GraphStoreDeps): GraphStore {
       if (sourceId === null || exp?.next === undefined) return;
       const cursor = exp.next;
       const key = membersRootKey(id);
+      const spec: RootSpec = { key, kind: 'members', params: { nodeId: id, limit: MEMBERS_PAGE_SIZE } };
       await runWindowJob({
         key,
         scope: `root:${key}`,
-        spec: { key, kind: 'members', params: { nodeId: id, limit: MEMBERS_PAGE_SIZE } },
+        spec,
         load: (signal) => api.getCommunityMembers(sourceId, id, { limit: MEMBERS_PAGE_SIZE, cursor }, { signal }),
-        admit: (win) => admitIncoming(win, { key, kind: 'members', params: {} }),
+        admit: (win) => admitIncoming(win, spec),
         apply: (data, win, seq) => withExpansion(data, id, win.nodes.map((n) => n.id), win.next, seq),
       });
     };

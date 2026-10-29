@@ -235,9 +235,18 @@ export interface ReconcileResult {
 /**
  * Merge a refetched root, then remove everything the root no longer reports: a node owned ONLY by `key` and absent
  * from `win` goes away; a node owned by several roots just loses `key`. Edges follow the same rule.
+ *
+ * Absence is only provable from the FULL current root, so two guards apply (9ff9ba0e AC-G40, AC-UI38):
+ *  - a refetch older than the root record it targets (`seq` below the record's) is ignored entirely, because a newer
+ *    response has already decided what the root contains;
+ *  - a refetch that is itself one page (`win.next` set) or cut off (`win.truncated`) is merged but removes nothing:
+ *    the nodes it does not list may simply live on pages it did not fetch.
  */
 export function reconcileData(data: GraphData, win: GraphWindow, root: RootSpec, seq: number): ReconcileResult {
+  const prior = data.roots[root.key];
+  if (prior !== undefined && seq < prior.seq) return { data, removed: [] };
   const merged = mergeWindowData(data, win, root, seq);
+  if (win.next !== undefined || win.truncated) return { data: merged, removed: [] };
   const present = new Set(win.nodes.map((n) => n.id));
   const presentEdges = new Set(win.edges.map((e) => e.id));
   const nodes: Record<NodeId, StoredNode> = {};
