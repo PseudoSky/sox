@@ -34,6 +34,23 @@
       "default": "./dist/conformance/index.js"
     }
   },
+  "//typesVersions": "`exports` maps are invisible to TypeScript's legacy node10 moduleResolution (attw NoResolution under node10). typesVersions exposes each subpath's types to those consumers and mirrors `exports` one-for-one; runtime resolution still goes through `exports`.",
+  "typesVersions": {
+    "*": {
+      "wire": [
+        "./dist/contract/wire.d.ts"
+      ],
+      "store": [
+        "./dist/adapters/store/index.d.ts"
+      ],
+      "gitnexus": [
+        "./dist/adapters/gitnexus/index.d.ts"
+      ],
+      "conformance": [
+        "./dist/conformance/index.d.ts"
+      ]
+    }
+  },
   "dependencies": {
     "@adhd/sox-graph-store": "workspace:^",
     "@adhd/sox-telemetry": "workspace:^"

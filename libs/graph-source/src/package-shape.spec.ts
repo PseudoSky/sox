@@ -100,3 +100,32 @@ describe('404cb35a AC-G5 (superseded by AC-G15..G27): adapter subpaths export re
     expect((caught as GraphSourceError).code).toBe('E_BAD_REQUEST');
   });
 });
+
+/**
+ * Failure mode guarded: a subpath is added to `exports` without a `typesVersions` mapping, so node10 consumers (and
+ * attw under node10) get NoResolution for it.
+ * Tier: S (reads package.json only). Gap statement: P/H/X - none; static manifest.
+ * Cites: the exports preflight (tools/verify-exports-publint-attw.mjs), run id dispatch-2026-10-14-a1c4.
+ * Red run (seeded fault: `typesVersions` deleted from package.json, restored after; unbroken tree exit 0):
+ *   `npx nx test graph-source` -> "Tests  1 failed | 564 passed | 1 expected fail (566)":
+ *   "AssertionError: typesVersions[\"*\"][\"wire\"]: expected undefined to deeply equal [ './dist/contract/wire.d.ts' ]"
+ * Light risk map: exports subpath with a types entry but no typesVersions entry; typesVersions target diverging from exports.types.
+ */
+describe('graph-source typesVersions: parity with exports', () => {
+  const pkg = readJson(join(root, 'package.json'));
+  const typed = Object.entries<{ types?: string }>(pkg.exports).filter(([k, v]) => k !== '.' && typeof v === 'object' && v.types);
+
+  it('graph-source typesVersions: every typed exports subpath has a typesVersions mapping to the same d.ts', () => {
+    expect(typed.length).toBeGreaterThan(0);
+    const map = pkg.typesVersions?.['*'] ?? {};
+    for (const [subpath, cond] of typed) {
+      expect(map[subpath.slice(2)], `typesVersions["*"]["${subpath.slice(2)}"]`).toEqual([cond.types]);
+    }
+  });
+
+  it('graph-source typesVersions: no typesVersions entry lacks a matching exports subpath', () => {
+    const map = pkg.typesVersions?.['*'] ?? {};
+    const exported = new Set(typed.map(([k]) => k.slice(2)));
+    for (const key of Object.keys(map)) expect(exported.has(key), `stray typesVersions key ${key}`).toBe(true);
+  });
+});
