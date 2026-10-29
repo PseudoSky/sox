@@ -123,7 +123,7 @@ export interface GraphStoreDeps {
   windowConcurrency?: number;
 }
 
-const DEFAULT_CAMERA: CameraState = { x: 0.5, y: 0.5, ratio: 1, angle: 0 };
+export const DEFAULT_CAMERA: CameraState = { x: 0.5, y: 0.5, ratio: 1, angle: 0 };
 
 export function pickGraphData(s: GraphData): GraphData {
   return {

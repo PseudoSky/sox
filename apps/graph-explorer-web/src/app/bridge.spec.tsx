@@ -1,10 +1,10 @@
-import type { SourceInfo } from '@adhd/sox-graph-source/wire';
+import type { GraphWindow, SourceInfo } from '@adhd/sox-graph-source/wire';
 import { act, render } from '@testing-library/react';
 import { StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GraphStoreProvider } from '../state/context';
 import { createGraphStore, type GraphStore } from '../state/store';
-import { SOURCE, fakeApi, meta, node, source, win } from '../test/builders';
+import { SOURCE, deferred, fakeApi, meta, node, source, win } from '../test/builders';
 import { CAMERA_WRITE_INTERVAL_MS, UrlStateBridge, defaultSourceId } from './UrlStateBridge';
 
 const T = source('t');
@@ -134,5 +134,59 @@ describe('UrlStateBridge', () => {
     await flush();
     expect(store.getState().activeSourceId).toBeNull();
     expect(f.mocks.getOverview).not.toHaveBeenCalled();
+  });
+
+  it('9ff9ba0e AC-UI22 a popstate during an in-flight restore supersedes it: the stale restore never writes the URL or applies its steps (M1)', async () => {
+    window.history.replaceState(null, '', '/?s=t&x=c1');
+    const members = deferred<GraphWindow>();
+    const overviewU = deferred<GraphWindow>();
+    const f = fakeApi({
+      getOverview: (sid) => (sid === 'u' ? overviewU.promise : Promise.resolve(win([meta('c1', 2)]))),
+      getCommunityMembers: (_s, id) => (id === 'c1' ? members.promise : Promise.resolve(win([node(`${id}-m`)]))),
+    });
+    const store = createGraphStore({ api: f.api });
+    const replace = vi.spyOn(window.history, 'replaceState');
+    render(
+      <GraphStoreProvider store={store}>
+        <UrlStateBridge api={f.api} sources={[SOURCE, T, source('u')]} />
+      </GraphStoreProvider>,
+    );
+    await flush();
+    expect(f.mocks.getCommunityMembers).toHaveBeenCalledTimes(1);
+
+    window.history.replaceState(null, '', '/?s=u&x=c9');
+    replace.mockClear();
+    act(() => void window.dispatchEvent(new PopStateEvent('popstate')));
+    await flush();
+    expect(store.getState().activeSourceId).toBe('u');
+
+    // The superseded restore finishes now, while the second one is still waiting for its overview.
+    members.resolve(win([node('m1')]));
+    await flush();
+    expect(replace).not.toHaveBeenCalled();
+    expect(window.location.search).toBe('?s=u&x=c9');
+
+    overviewU.resolve(win([meta('c9', 2)]));
+    await flush();
+    expect(Object.keys(store.getState().expansions)).toEqual(['c9']);
+    expect(window.location.search).toBe('?s=u&x=c9');
+  });
+
+  it('9ff9ba0e AC-UI22 a URL source that is not in the source list falls back to the default source with a notice (m2)', async () => {
+    const { store } = setup('s=gone&x=c1&n=m1');
+    await flush();
+    expect(store.getState().activeSourceId).toBe('s');
+    expect(store.getState().banners.some((b) => b.kind === 'info' && b.text.includes('gone'))).toBe(true);
+    expect(window.location.search).toBe('');
+  });
+
+  it('9ff9ba0e AC-UI22 a popstate to an unknown source also falls back with a notice (m2)', async () => {
+    const { store } = setup('s=t');
+    await flush();
+    window.history.replaceState(null, '', '/?s=gone');
+    act(() => void window.dispatchEvent(new PopStateEvent('popstate')));
+    await flush();
+    expect(store.getState().activeSourceId).toBe('s');
+    expect(store.getState().banners.some((b) => b.text.includes('gone'))).toBe(true);
   });
 });

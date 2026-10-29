@@ -5,7 +5,9 @@
  *    restore the state in the specified order, then rewrite the URL from what actually restored.
  *  - Afterwards: every store change is mirrored into the URL. A change of source or selection pushes a history
  *    entry; everything else replaces it; camera-only changes are throttled to one write per 500 ms.
- *  - Back/forward (`popstate`) restores the URL's state.
+ *  - Back/forward (`popstate`) restores the URL's state. Every restore takes a generation number; a restore that a
+ *    newer one superseded stops between steps and never clears `restoring` or writes the URL.
+ *  - A URL `s` that is not in the source list falls back to the default source and says so in an info banner.
  */
 import type { SourceInfo } from '@adhd/sox-graph-source/wire';
 import { useEffect, useRef, type ReactElement } from 'react';
@@ -48,6 +50,7 @@ export function UrlStateBridge(props: UrlStateBridgeProps): ReactElement | null 
     let extra: UrlState['extra'] = [];
     let cameraTimer: ReturnType<typeof setTimeout> | undefined;
     let disposed = false;
+    let generation = 0;
 
     const currentUrlState = (): UrlState => {
       const u = urlStateFromStore(store.getState(), extra);
@@ -93,14 +96,27 @@ export function UrlStateBridge(props: UrlStateBridgeProps): ReactElement | null 
     };
 
     const restore = async (search: string): Promise<void> => {
+      const mine = ++generation;
+      const superseded = (): boolean => disposed || mine !== generation;
       restoring = true;
       const parsed = parseUrl(search);
       extra = parsed.extra;
-      const target = parsed.s ?? fallback;
-      const url: UrlState = { ...parsed, s: target };
-      await restoreUrlState(store, api, url, sources, () => disposed);
-      if (disposed) return;
+      const unknown = parsed.s !== null && !sources.some((s) => s.id === parsed.s);
+      const requested = parsed.s;
+      // Ids in `x`, `f` and `n` belong to the source the URL named; they mean nothing on the fallback source.
+      const url: UrlState = unknown
+        ? { ...parsed, s: fallback, x: [], f: [], n: null }
+        : { ...parsed, s: parsed.s ?? fallback };
+      await restoreUrlState(store, api, url, sources, superseded);
+      if (superseded()) return;
+      if (unknown && requested !== null && url.s !== null) {
+        const text = `Source "${requested}" is not available; showing ${url.s} instead`;
+        store.getState().pushBanner({ id: 'source-fallback', kind: 'info', severity: 'info', text, dismissible: true });
+        store.getState().announce(text);
+      }
       restoring = false;
+      // What is really on screen (the browser navigated, or the URL named an unknown source), so `write` corrects it.
+      lastWritten = win.location.search.replace(/^\?/, '');
       write('replace');
     };
 

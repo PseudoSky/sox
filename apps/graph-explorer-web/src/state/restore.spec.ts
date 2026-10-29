@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { UiRequestError } from '../api/errors';
-import { SCHEMA, SOURCE, edge, fakeApi, meta, node, source, win } from '../test/builders';
+import { SCHEMA, SOURCE, deferred, edge, fakeApi, meta, node, source, win } from '../test/builders';
 import { restoreUrlState } from './restore';
 import { selectExpandedCommunities, selectVisibleGraph } from './selectors';
-import { createGraphStore } from './store';
+import { DEFAULT_CAMERA, createGraphStore } from './store';
 import { parseUrl, serializeUrl, urlStateFromStore } from './url';
 
 const world = (log: string[] = []) =>
@@ -130,5 +130,75 @@ describe('URL round trip through the store', () => {
     await restoreUrlState(s, f.api, parseUrl('v=table'), [SOURCE]);
     expect(f.mocks.getOverview).not.toHaveBeenCalled();
     expect(s.getState().activeSourceId).toBeNull();
+  });
+});
+
+describe('restore supersession and source continuity', () => {
+  it('9ff9ba0e AC-UI22 a restore cancelled while an expansion is in flight applies nothing from that step on (M1)', async () => {
+    const members = deferred<ReturnType<typeof win>>();
+    const f = fakeApi({
+      getOverview: async () => win([meta('c1', 2)]),
+      getCommunityMembers: () => members.promise,
+      getNeighbourhood: async (_s, id) => win([node(id)]),
+      getNode: async (_s, id) => ({ node: node(id), props: {}, degree: { in: 0, out: 0, byRel: {} } }),
+    });
+    const s = createGraphStore({ api: f.api });
+    let cancelled = false;
+    const run = restoreUrlState(s, f.api, parseUrl('s=s&x=c1&f=lone:1:both&n=deep&cam=0.1,0.2,0.3'), [source('s')], () => cancelled);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(f.mocks.getCommunityMembers).toHaveBeenCalledTimes(1);
+    cancelled = true;
+    members.resolve(win([node('m1')]));
+    await run;
+    expect(f.mocks.getNeighbourhood).not.toHaveBeenCalled();
+    expect(f.mocks.getNode).not.toHaveBeenCalled();
+    expect(s.getState().selectedId).toBeNull();
+    expect(s.getState().camera).toEqual(DEFAULT_CAMERA);
+  });
+
+  it('9ff9ba0e AC-UI22 a restore cancelled during the selection lookup does not select or move the camera (M1)', async () => {
+    const lookup = deferred<{ node: ReturnType<typeof node>; props: Record<string, never>; degree: { in: number; out: number; byRel: Record<string, never> } }>();
+    const f = fakeApi({ getOverview: async () => win([meta('c1', 2)]), getNode: () => lookup.promise });
+    const s = createGraphStore({ api: f.api });
+    let cancelled = false;
+    const run = restoreUrlState(s, f.api, parseUrl('s=s&n=deep&cam=0.1,0.2,0.3'), [source('s')], () => cancelled);
+    await new Promise((r) => setTimeout(r, 0));
+    cancelled = true;
+    lookup.resolve({ node: node('deep'), props: {}, degree: { in: 0, out: 0, byRel: {} } });
+    await run;
+    expect(s.getState().selectedId).toBeNull();
+    expect(s.getState().camera).toEqual(DEFAULT_CAMERA);
+  });
+
+  it('9ff9ba0e AC-UI22 restoring the source that is already active keeps the loaded graph (m3)', async () => {
+    const f = world();
+    const s = createGraphStore({ api: f.api });
+    await restoreUrlState(s, f.api, parseUrl('s=s&x=c1'), [SOURCE]);
+    const overviewCalls = f.mocks.getOverview.mock.calls.length;
+    const epoch = s.getState().epoch;
+    await restoreUrlState(s, f.api, parseUrl('s=s&x=c1&n=c1-m1'), [SOURCE]);
+    expect(s.getState().epoch).toBe(epoch);
+    expect(f.mocks.getOverview.mock.calls.length).toBe(overviewCalls);
+    expect(s.getState().nodes['c1-m1']).toBeDefined();
+    expect(s.getState().selectedId).toBe('c1-m1');
+  });
+
+  it('9ff9ba0e AC-UI22 restoring a URL without n clears the selection and without cam resets the camera (m3)', async () => {
+    const f = world();
+    const s = createGraphStore({ api: f.api });
+    await restoreUrlState(s, f.api, parseUrl('s=s&n=lone&cam=0.1,0.2,0.3'), [SOURCE]);
+    expect(s.getState().selectedId).toBe('lone');
+    expect(s.getState().camera).toMatchObject({ x: 0.1 });
+    await restoreUrlState(s, f.api, parseUrl('s=s'), [SOURCE]);
+    expect(s.getState().selectedId).toBeNull();
+    expect(s.getState().camera).toEqual(DEFAULT_CAMERA);
+  });
+
+  it('9ff9ba0e AC-UI22 restoring a different source switches to it (m3)', async () => {
+    const f = world();
+    const s = createGraphStore({ api: f.api });
+    await restoreUrlState(s, f.api, parseUrl('s=s'), [source('s'), source('t')]);
+    await restoreUrlState(s, f.api, parseUrl('s=t'), [source('s'), source('t')]);
+    expect(s.getState().activeSourceId).toBe('t');
   });
 });
