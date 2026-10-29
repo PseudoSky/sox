@@ -1,5 +1,6 @@
 import type { DomainErrorDetails, ErrorCode } from '@adhd/sox-graph-source/wire';
 import { describe, expect, it, vi } from 'vitest';
+import { createLimiter } from '../state/limiter';
 import { RETRY_MAX_RETRIES } from '../state/limits';
 import { BASE, errorResponse, fakeFetch, jsonResponse, recordingSleep } from '../test/fakes';
 import { createApiClient, retryDelay } from './client';
@@ -201,6 +202,64 @@ describe('error mapping and retry policy', () => {
     const client = createApiClient({ fetch: f.fetch });
     await client.GET(OPS.getSchema, { params: { query: { sourceId: 's' } }, baseUrl: BASE });
     expect(new URL(f.calls[0]?.url ?? '').pathname).toBe('/api/client/client/get-schema');
+  });
+});
+
+/** A 200 JSON response whose body delivers `chunks` (one per `gapMs`) and then either ends or stalls forever. */
+function slowBody(chunks: readonly string[], opts: { gapMs?: number; stall?: boolean } = {}): Response {
+  const enc = new TextEncoder();
+  let i = 0;
+  const body = new ReadableStream<Uint8Array>({
+    async pull(c) {
+      if (i > 0 && opts.gapMs !== undefined) await new Promise((r) => setTimeout(r, opts.gapMs));
+      const chunk = chunks[i++];
+      if (chunk !== undefined) c.enqueue(enc.encode(chunk));
+      else if (opts.stall === true) await new Promise<void>(() => undefined);
+      else c.close();
+    },
+  });
+  return new Response(body, { status: 200, headers: { 'content-type': 'application/json' } });
+}
+
+describe('response body lifetime (m4)', () => {
+  const HALF = JSON.stringify(SCHEMA).slice(0, 20);
+
+  it('9ff9ba0e AC-UI40 a caller abort cancels a body that stalls after the headers arrived', async () => {
+    const { api } = clientWith(() => slowBody([HALF], { stall: true }), { timeoutMs: 60_000 });
+    const controller = new AbortController();
+    const pending = rejection(api.getSchema('s', { signal: controller.signal }));
+    await new Promise((r) => setTimeout(r, 20));
+    controller.abort();
+    expect((await pending).code).toBe('E_ABORTED');
+  }, 1000);
+
+  it('9ff9ba0e AC-UI40 a body that stalls longer than the timeout rejects with E_SOURCE_TIMEOUT', async () => {
+    const { api } = clientWith(() => slowBody([HALF], { stall: true }), { timeoutMs: 40 });
+    const err = await rejection(api.getSchema('s'));
+    expect(err.code).toBe('E_SOURCE_TIMEOUT');
+    expect(err.retryable).toBe(false);
+  }, 1000);
+
+  it('9ff9ba0e AC-UI40 a stalled body releases its limiter slot when it times out', async () => {
+    const { api } = clientWith(() => slowBody([HALF], { stall: true }), { timeoutMs: 40 });
+    const limiter = createLimiter(1);
+    const first = rejection(limiter.run(() => api.getSchema('s')));
+    expect(limiter.inFlight).toBe(1);
+    await first;
+    expect(limiter.inFlight).toBe(0);
+    await expect(limiter.run(async () => 'next')).resolves.toBe('next');
+  }, 1000);
+
+  it('9ff9ba0e AC-UI40 a slow but progressing body is not cut off: the timeout is per chunk, not per request', async () => {
+    const text = JSON.stringify(SCHEMA);
+    const parts = [text.slice(0, 10), text.slice(10, 20), text.slice(20)];
+    const { api } = clientWith(() => slowBody(parts, { gapMs: 25 }), { timeoutMs: 60 });
+    await expect(api.getSchema('s')).resolves.toMatchObject({ sourceId: 's' });
+  }, 1000);
+
+  it('9ff9ba0e AC-UI40 a response without a body and a normal JSON response are unaffected', async () => {
+    const { api } = clientWith(() => jsonResponse(SCHEMA));
+    await expect(api.getSchema('s')).resolves.toMatchObject({ sourceId: 's' });
   });
 });
 

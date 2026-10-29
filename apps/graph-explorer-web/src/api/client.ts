@@ -8,9 +8,11 @@
  *  - a request is retried only when the normalised error says `retryable` (from `details.retryable`, or a
  *    transport failure `E_NETWORK`), never from the HTTP status; delay = min(8 s, 500 ms * 2^n) with jitter,
  *    at most `RETRY_MAX_RETRIES` retries after the first attempt;
- *  - the caller's `AbortSignal` aborts both an in-flight attempt and a backoff sleep (`E_ABORTED`, never retried);
+ *  - the caller's `AbortSignal` aborts an in-flight attempt, a response body that is still being read, and a
+ *    backoff sleep (`E_ABORTED`, never retried);
  *  - a request unanswered after `REQUEST_TIMEOUT_MS` is aborted client-side (`E_SOURCE_TIMEOUT`, not retried:
- *    the user decides whether to ask again with a smaller window);
+ *    the user decides whether to ask again with a smaller window); the same bound applies between body chunks, so
+ *    a stalled body cannot hold a limiter slot forever;
  *  - no credentials, no auth header (owner decision 2026-10-22).
  */
 import createClient, { type Client } from 'openapi-fetch';
@@ -66,6 +68,28 @@ function abortableSleep(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
+/** Settle with `promise`, or reject with an `AbortError` as soon as `signal` aborts; the listener never outlives the race. */
+function raceAbort<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = (): void => reject(new DOMException('Aborted', 'AbortError'));
+    if (signal.aborted) {
+      onAbort();
+      return;
+    }
+    signal.addEventListener('abort', onAbort, { once: true });
+    promise.then(
+      (value) => {
+        signal.removeEventListener('abort', onAbort);
+        resolve(value);
+      },
+      (error: unknown) => {
+        signal.removeEventListener('abort', onAbort);
+        reject(error);
+      },
+    );
+  });
+}
+
 export function createApiClient(options: ApiClientOptions = {}): ApiClient {
   const transport = options.fetch ?? ((input: Request): Promise<Response> => fetch(input));
   const sleep = options.sleep ?? abortableSleep;
@@ -73,7 +97,11 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
   const timeoutMs = options.timeoutMs ?? REQUEST_TIMEOUT_MS;
   const maxRetries = options.maxRetries ?? RETRY_MAX_RETRIES;
 
-  /** One attempt: transport failures, caller aborts and the client-side timeout become `UiRequestError`s. */
+  /**
+   * One attempt: transport failures, caller aborts and the client-side timeout become `UiRequestError`s. The abort
+   * forwarder and the timeout stay armed until the response BODY is fully consumed (or fails, or is cancelled): the
+   * returned response carries a guarded body whose reads race the abort and whose idle timer restarts per chunk.
+   */
   async function attemptOnce(request: Request, operationId: string): Promise<Response> {
     const caller = request.signal;
     if (caller.aborted) throw abortedError(operationId);
@@ -81,22 +109,23 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     let timedOut = false;
     const forwardAbort = (): void => controller.abort();
     caller.addEventListener('abort', forwardAbort, { once: true });
-    const timer = setTimeout(() => {
+    const onTimeout = (): void => {
       timedOut = true;
       controller.abort();
-    }, timeoutMs);
-    // A transport that ignores its signal must still be cancellable, so the attempt races against the abort.
-    const aborted = new Promise<never>((_resolve, reject) => {
-      controller.signal.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')), {
-        once: true,
-      });
-    });
-    try {
-      return await Promise.race([transport(new Request(request, { signal: controller.signal })), aborted]);
-    } catch (error) {
-      if (caller.aborted) throw abortedError(operationId);
+    };
+    let timer = setTimeout(onTimeout, timeoutMs);
+    const rearm = (): void => {
+      clearTimeout(timer);
+      timer = setTimeout(onTimeout, timeoutMs);
+    };
+    const release = (): void => {
+      clearTimeout(timer);
+      caller.removeEventListener('abort', forwardAbort);
+    };
+    const failure = (error: unknown): UiRequestError => {
+      if (caller.aborted) return abortedError(operationId);
       if (timedOut) {
-        throw new UiRequestError({
+        return new UiRequestError({
           code: 'E_SOURCE_TIMEOUT',
           message: `No response after ${timeoutMs} ms`,
           retryable: false,
@@ -104,11 +133,51 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
           hint: 'Retry with a smaller window.',
         });
       }
-      throw new UiRequestError(toUiError(error, operationId));
-    } finally {
-      clearTimeout(timer);
-      caller.removeEventListener('abort', forwardAbort);
+      return new UiRequestError(toUiError(error, operationId));
+    };
+    let response: Response;
+    try {
+      // A transport that ignores its signal must still be cancellable, so the attempt races against the abort.
+      response = await raceAbort(transport(new Request(request, { signal: controller.signal })), controller.signal);
+    } catch (error) {
+      release();
+      throw failure(error);
     }
+    if (response.body === null) {
+      release();
+      return response;
+    }
+    const reader = response.body.getReader();
+    const cancelUpstream = (reason: unknown): void => {
+      reader.cancel(reason).catch((error: unknown) => {
+        console.warn('graph-explorer: could not cancel the response body', error);
+      });
+    };
+    const guarded = new ReadableStream<Uint8Array>({
+      async pull(out) {
+        rearm();
+        try {
+          const { done, value } = await raceAbort(reader.read(), controller.signal);
+          if (done) {
+            release();
+            out.close();
+          } else {
+            out.enqueue(value);
+          }
+        } catch (error) {
+          release();
+          const err = failure(error);
+          cancelUpstream(err);
+          out.error(err);
+        }
+      },
+      cancel(reason) {
+        release();
+        controller.abort();
+        cancelUpstream(reason);
+      },
+    });
+    return new Response(guarded, { status: response.status, statusText: response.statusText, headers: response.headers });
   }
 
   async function retryingFetch(request: Request): Promise<Response> {
