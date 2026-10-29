@@ -25,10 +25,34 @@ describe('GraphExplorerApp shell', () => {
     render(<GraphExplorerApp apiBase={BASE} fetch={f.fetch} probeWebGl2={() => true} />);
     expect(screen.getByRole('banner')).toBeTruthy();
     expect(screen.getByRole('main')).toBeTruthy();
-    expect(screen.getByRole('navigation', { name: 'Filters' })).toBeTruthy();
+    expect(screen.getByRole('region', { name: 'Filters' })).toBeTruthy();
     expect(screen.getByRole('complementary', { name: 'Inspector' })).toBeTruthy();
     expect(screen.getByRole('contentinfo')).toBeTruthy();
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Graph explorer');
+  });
+
+  it('9ff9ba0e AC-G38 landmarks use their native elements: no redundant role attributes, no filter rail posing as navigation', () => {
+    const f = transport();
+    const { container } = render(<GraphExplorerApp apiBase={BASE} fetch={f.fetch} probeWebGl2={() => true} />);
+    expect(container.querySelector('header')?.hasAttribute('role')).toBe(false);
+    expect(container.querySelector('footer')?.hasAttribute('role')).toBe(false);
+    expect(screen.getByRole('banner')).toBe(container.querySelector('header'));
+    expect(screen.getByRole('contentinfo')).toBe(container.querySelector('footer'));
+    expect(screen.queryByRole('navigation')).toBeNull();
+    expect(screen.getAllByRole('complementary').map((e) => e.getAttribute('aria-label'))).toEqual(['Inspector']);
+  });
+
+  it('9ff9ba0e AC-UI42 a skip link is the first focusable element and targets the focusable stage', () => {
+    const f = transport();
+    const { container } = render(<GraphExplorerApp apiBase={BASE} fetch={f.fetch} probeWebGl2={() => true} slots={{ header: <button type="button">H</button> }} />);
+    const link = screen.getByRole('link', { name: /skip to/i });
+    expect(link.getAttribute('href')).toBe('#gx-stage');
+    expect(container.querySelector('a, button, [tabindex]')).toBe(link);
+    const target = container.querySelector('#gx-stage') as HTMLElement | null;
+    expect(target?.tagName).toBe('MAIN');
+    expect(target?.getAttribute('tabindex')).toBe('-1');
+    target?.focus();
+    expect(document.activeElement).toBe(target);
   });
 
   it('9ff9ba0e AC-G38 mounts sibling work items through slots, and the stage slot sees the view and WebGL2 state', async () => {
@@ -50,8 +74,8 @@ describe('GraphExplorerApp shell', () => {
       />,
     );
     expect(within(screen.getByRole('banner')).getByText('HEADER')).toBeTruthy();
-    expect(within(screen.getByRole('navigation')).getByText('RAIL')).toBeTruthy();
-    expect(within(screen.getByRole('complementary')).getByText('INSPECTOR')).toBeTruthy();
+    expect(within(screen.getByRole('region', { name: 'Filters' })).getByText('RAIL')).toBeTruthy();
+    expect(within(screen.getByRole('complementary', { name: 'Inspector' })).getByText('INSPECTOR')).toBeTruthy();
     expect(within(screen.getByRole('contentinfo')).getByText('STATUS')).toBeTruthy();
     expect(screen.getByText('BANNERS')).toBeTruthy();
     expect(screen.getByTestId('overlay')).toBeTruthy();

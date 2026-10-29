@@ -118,6 +118,22 @@ samp {
   outline-offset: 2px;
 }
 
+.gx-skip-link {
+  position: absolute;
+  z-index: 10;
+  top: var(--gx-space-2);
+  left: var(--gx-space-2);
+  padding: var(--gx-space-2) var(--gx-space-3);
+  border-radius: var(--gx-radius);
+  background: var(--gx-surface);
+  color: var(--gx-text);
+  transform: translateY(-200%);
+}
+
+.gx-skip-link:focus {
+  transform: none;
+}
+
 .gx-visually-hidden {
   position: absolute;
   width: 1px;

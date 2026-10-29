@@ -65,13 +65,16 @@ function Shell(props: ShellProps): ReactElement {
   const { slots } = props;
   return (
     <div className="gx-app">
+      <a className="gx-skip-link" href="#gx-stage">
+        Skip to the graph
+      </a>
       <UrlStateBridge
         api={api}
         sources={sources.data}
         {...(props.initialSearch !== undefined && { initialSearch: props.initialSearch })}
         {...(props.win !== undefined && { win: props.win })}
       />
-      <header className="gx-header" role="banner">
+      <header className="gx-header">
         <h1 className="gx-visually-hidden">Graph explorer</h1>
         {slots.header}
       </header>
@@ -88,17 +91,17 @@ function Shell(props: ShellProps): ReactElement {
           {slots.banners}
         </div>
       )}
-      <nav className="gx-rail" aria-label="Filters">
+      <section className="gx-rail" aria-label="Filters">
         {slots.rail}
-      </nav>
-      <main className="gx-stage" id="gx-stage">
+      </section>
+      <main className="gx-stage" id="gx-stage" tabIndex={-1}>
         <WebGl2Gate {...(props.probeWebGl2 !== undefined && { probe: props.probeWebGl2 })} />
         {slots.stage?.({ view, webgl2Available })}
       </main>
       <aside className="gx-inspector" aria-label="Inspector">
         {slots.inspector}
       </aside>
-      <footer className="gx-status" role="contentinfo">
+      <footer className="gx-status">
         {slots.statusBar}
       </footer>
       {slots.overlays}
