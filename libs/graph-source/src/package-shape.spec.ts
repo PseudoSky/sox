@@ -1,7 +1,7 @@
 /**
  * Failure mode guarded: the lib loses a required nx target, stops being private, drops the platform tag, or a
  * subpath (`./wire`, `./store`, `./gitnexus`, `./conformance`) stops resolving.
- * Tier: S (reads project.json / package.json / tsconfig.base.json; imports the stub adapter entries).
+ * Tier: S (reads project.json / package.json / tsconfig.base.json; imports the adapter entries).
  * Gap statement: P/H/X - none; these are static manifests.
  * Cites: item 404cb35a, AC-G5 (the strict + exactOptionalPropertyTypes typecheck itself is the `typecheck` target gate).
  * Red run (assertion-level, seeded fault reverted after the run; unbroken tree exit 0): `"private": false` in package.json:
@@ -10,7 +10,7 @@
  *
  * Light risk map:
  *   AC-G5 -> missing build/lint/test/typecheck target; private:false; no area:platform tag; missing subpath export or
- *            tsconfig path; stub adapter returning instead of throwing NOT_IMPLEMENTED; strictness flags weakened.
+ *            tsconfig path; a gitnexus factory that stops returning a gitnexus source or accepts a flag-shaped repo; strictness flags weakened.
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -18,6 +18,7 @@ import { describe, expect, it } from 'vitest';
 import { createGitNexusGraphSource } from './adapters/gitnexus';
 import { createStoreGraphSource } from './adapters/store';
 import { isGraphSourceError } from './contract/errors';
+import type { GraphSourceError } from './contract/errors';
 
 const root = join(__dirname, '..');
 const repo = join(root, '..', '..');
@@ -64,10 +65,10 @@ describe('404cb35a AC-G5: project shape', () => {
   });
 });
 
-describe('404cb35a AC-G5: adapter subpaths are stubs that throw NOT_IMPLEMENTED', () => {
+describe('404cb35a AC-G5 (superseded by AC-G15..G27): adapter subpaths export real factories', () => {
   const cfg = { id: 's', label: 'S', idleReleaseMs: 30_000, queryTimeoutMs: 10_000 };
 
-  it('404cb35a AC-G5: ./store factory throws a GraphSourceError whose message names NOT_IMPLEMENTED', () => {
+  it('404cb35a AC-G5 / AC-G22: ./store factory still throws a NOT_IMPLEMENTED GraphSourceError (replaced by G-2)', () => {
     let caught: unknown;
     try {
       createStoreGraphSource({ ...cfg, dbPath: '/nonexistent.db' });
@@ -78,14 +79,19 @@ describe('404cb35a AC-G5: adapter subpaths are stubs that throw NOT_IMPLEMENTED'
     expect((caught as Error).message).toContain('NOT_IMPLEMENTED');
   });
 
-  it('404cb35a AC-G5: ./gitnexus factory throws a GraphSourceError whose message names NOT_IMPLEMENTED', () => {
+  it('404cb35a AC-G5 / AC-G15..G27: ./gitnexus factory returns a gitnexus-flavored GraphSource', () => {
+    const source = createGitNexusGraphSource({ ...cfg, repo: 'sox', registryPath: '/registry.json', readText: async () => '[]' });
+    expect(source.flavor).toBe('gitnexus');
+  });
+
+  it('404cb35a AC-G5 / AC-G22: ./gitnexus factory rejects a flag-shaped repo with E_BAD_REQUEST', () => {
     let caught: unknown;
     try {
-      createGitNexusGraphSource({ ...cfg, repo: 'sox' });
+      createGitNexusGraphSource({ ...cfg, repo: '--help', registryPath: '/registry.json', readText: async () => '[]' });
     } catch (e) {
       caught = e;
     }
     expect(isGraphSourceError(caught)).toBe(true);
-    expect((caught as Error).message).toContain('NOT_IMPLEMENTED');
+    expect((caught as GraphSourceError).code).toBe('E_BAD_REQUEST');
   });
 });
