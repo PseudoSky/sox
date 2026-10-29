@@ -18,7 +18,8 @@ export interface RegistryEntry {
   path: string;
   indexedAt: string;
   lastCommit: string;
-  communities: number;
+  /** `undefined` when the registry entry carries no `stats.communities` (the count is unknown, not zero). */
+  communities: number | undefined;
 }
 
 export type RegistryLookup = { ok: true; entry: RegistryEntry } | { ok: false; error: GraphSourceError };
@@ -33,7 +34,7 @@ function entryFrom(value: unknown): RegistryEntry | undefined {
   if (typeof value !== 'object' || value === null) return undefined;
   const v = value as { name?: unknown; path?: unknown; indexedAt?: unknown; lastCommit?: unknown; stats?: { communities?: unknown } };
   if (typeof v.name !== 'string') return undefined;
-  const communities = typeof v.stats?.communities === 'number' ? v.stats.communities : 0;
+  const communities = typeof v.stats?.communities === 'number' ? v.stats.communities : undefined;
   return { name: v.name, path: typeof v.path === 'string' ? v.path : '', indexedAt: typeof v.indexedAt === 'string' ? v.indexedAt : '', lastCommit: typeof v.lastCommit === 'string' ? v.lastCommit : '', communities };
 }
 

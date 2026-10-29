@@ -116,13 +116,14 @@ export function toPropValue(value: unknown): PropValue | undefined {
     return items.every((v) => v !== undefined) ? (items as PropValue[]) : undefined;
   }
   if (typeof value === 'object') {
-    const out: Record<string, PropValue> = {};
+    // Built from entries: `out['__proto__'] = ...` on an object would set the prototype and drop the key.
+    const entries: Array<[string, PropValue]> = [];
     for (const [k, v] of Object.entries(value)) {
       const pv = toPropValue(v);
       if (pv === undefined) return undefined;
-      out[k] = pv;
+      entries.push([k, pv]);
     }
-    return out;
+    return Object.fromEntries(entries);
   }
   return undefined;
 }

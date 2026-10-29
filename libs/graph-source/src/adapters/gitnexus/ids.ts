@@ -82,3 +82,31 @@ export function toSearchNeedle(text: unknown): string {
   }
   return trimmed.toLowerCase();
 }
+
+// ---------- cursor positions (the `after` tuple of a keyset cursor is caller-controlled text and numbers) ----------
+const NO_LITERAL_ESCAPE = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/;
+
+function badCursor(reason: string): never {
+  throw createGraphSourceError('E_BAD_REQUEST', `invalid cursor: ${reason}`, { hint: 'Restart from the first page (omit the cursor).' });
+}
+
+function cursorId(value: unknown): string {
+  if (typeof value !== 'string' || value.length === 0) return badCursor('position is not an id');
+  if (value.length > MAX_ID_LENGTH) return badCursor(`position id is longer than ${MAX_ID_LENGTH} characters`);
+  if (NO_LITERAL_ESCAPE.test(value)) return badCursor('position id contains a control character');
+  return value;
+}
+
+/** The `after` tuple `[rawId]` of an id-ordered cursor, validated before it can reach a query. Ids here are RAW (as stored in the index). */
+export function cursorAfterId(after: ReadonlyArray<string | number>): string {
+  if (after.length !== 1) return badCursor('position has the wrong shape');
+  return cursorId(after[0]);
+}
+
+/** The `after` tuple `[count, rawId]` of a count-ranked cursor: `count` an integer in `0..max`, `rawId` as `cursorAfterId`. */
+export function cursorAfterCountId(after: ReadonlyArray<string | number>, max = Number.MAX_SAFE_INTEGER): readonly [number, string] {
+  if (after.length !== 2) return badCursor('position has the wrong shape');
+  const count = after[0];
+  if (typeof count !== 'number' || !Number.isSafeInteger(count) || count < 0 || count > max) return badCursor('position rank is not a valid count');
+  return [count, cursorId(after[1])];
+}

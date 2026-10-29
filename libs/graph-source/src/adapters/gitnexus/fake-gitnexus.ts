@@ -381,7 +381,8 @@ export class FakeGitNexus {
         r(Q.search('x', withKind ? ['K'] : undefined, withAfter ? [1, 'x'] : undefined, 1), (args, nums) => {
           const needle = asStr(args[0]);
           const kinds = withKind ? new Set(asList(args[1])) : undefined;
-          const after = withAfter ? { sc: nums[0] as number, id: asStr(args[withKind ? 2 : 1]) } : undefined;
+          // The needle literal appears three times in the query (CONTAINS, =, STARTS WITH), so the keyset id is the LAST literal.
+          const after = withAfter ? { sc: nums[0] as number, id: asStr(args[args.length - 1]) } : undefined;
           const limit = nums[nums.length - 1] as number;
           return this.graph.nodes
             .filter((n) => (n.name ?? '').toLowerCase().includes(needle) && (kinds === undefined || kinds.has(n.kind)))

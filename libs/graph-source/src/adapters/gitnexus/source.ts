@@ -48,7 +48,7 @@ import type { CommunityInput } from '../../window';
 import { ABORT_CODE, ABORT_MESSAGE } from './abort';
 import { GitNexusBackend } from './backend';
 import type { QueryObserver } from './backend';
-import { encodeWire, toIdentifier, toRawId, toSearchNeedle } from './ids';
+import { cursorAfterCountId, cursorAfterId, encodeWire, toIdentifier, toRawId, toSearchNeedle } from './ids';
 import {
   CONTENT_MAX_BYTES,
   EDGE_ROW_CAP,
@@ -61,7 +61,7 @@ import {
   wireId,
 } from './model';
 import { readNeighbourhood } from './neighbourhood';
-import { num, str, optStr } from './parse';
+import { isRow, num, str, optStr } from './parse';
 import type { Row } from './parse';
 import { Q, COMMUNITY_TABLE } from './queries';
 import { defaultRegistryPath, lookupRegistry, readUtf8, watermarkOf } from './registry';
@@ -88,6 +88,14 @@ const MAX_OUTPUT_BYTES = 32 * 1024 * 1024;
 const REPO_NAME = /^(?:\/[A-Za-z0-9._@+/ -]{1,500}|[A-Za-z0-9._][A-Za-z0-9._@/-]{0,127})$/;
 const NODE_PROPERTY_KEYS = ['name', 'filePath', 'startLine', 'endLine'];
 const SCORE: Record<number, number> = { 3: 1, 2: 0.75, 1: 0.5 };
+const MAX_SCORE = 3;
+
+/** Member-kind counts keyed by wire-safe kind, in a stable order. */
+function wireKindCounts(kinds: ReadonlyMap<string, number>): Record<string, number> {
+  const entries: Array<[string, number]> = [...kinds].map(([k, n]) => [encodeWire(k), n]);
+  entries.sort(([a], [b]) => compareIds(a, b));
+  return Object.fromEntries(entries);
+}
 
 function requireInteger(name: string, value: unknown, min: number): number {
   if (typeof value !== 'number' || !Number.isInteger(value) || value < min) {
@@ -187,7 +195,7 @@ export class GitNexusGraphSource implements GraphSource {
       readOnly: true,
       health,
       watermark: reg.ok ? watermarkOf(reg.entry) : null,
-      capabilities: { search: true, communities: reg.ok && reg.entry.communities > 0, temporal: false },
+      capabilities: { search: true, communities: reg.ok && (reg.entry.communities ?? 0) > 0, temporal: false },
     };
   }
 
@@ -234,12 +242,16 @@ export class GitNexusGraphSource implements GraphSource {
       id: wireId(c.id),
       label: c.label,
       memberCount: c.memberCount,
-      memberKinds: Object.fromEntries([...c.kinds].map(([k, n]) => [encodeWire(k), n]).sort(([a], [b]) => compareIds(a as string, b as string))) as Record<string, number>,
+      memberKinds: wireKindCounts(c.kinds),
     }));
     const rawOf = new Map(communities.map((c) => [wireId(c.id), c.id]));
     const metas = communityMetaNodes(inputs, inputs.length);
     const page = paginate(metas, { kind: 'overview', limit, cursor: q.cursor, key: (n) => [0 - (n.meta?.memberCount ?? 0), n.id] });
-    const pageRaw = page.items.map((n) => rawOf.get(n.id) as string);
+    const pageRaw = page.items.map((n) => {
+      const raw = rawOf.get(n.id);
+      if (raw === undefined) throw createGraphSourceError('E_INTERNAL', `community meta-node ${n.id} has no raw id`);
+      return raw;
+    });
     const edges = pageRaw.length < 2 ? [] : await this.communityEdges(pageRaw, s);
     const window: GraphWindow = {
       sourceId: this.id,
@@ -277,8 +289,7 @@ export class GitNexusGraphSource implements GraphSource {
 
   /** A graph without communities: the top `limit` nodes by number of distinct (rel, neighbour) pairs. */
   private async overviewFallback(kinds: readonly string[] | undefined, limit: number, cursor: Cursor | undefined, signal: AbortSignal): Promise<GraphWindow> {
-    const after = cursor === undefined ? undefined : decodeCursor(cursor, 'overview:top').after;
-    const afterKey = after === undefined ? undefined : ([Number(after[0]), String(after[1])] as const);
+    const afterKey = cursor === undefined ? undefined : cursorAfterCountId(decodeCursor(cursor, 'overview:top').after);
     const rows = await this.backend.rows(Q.topByDegree(kinds, afterKey, limit + 1), signal);
     const more = rows.length > limit;
     const pageRows = rows.slice(0, limit);
@@ -307,20 +318,22 @@ export class GitNexusGraphSource implements GraphSource {
     const row = bagRows[0];
     if (row === undefined) return this.communityDetail(raw, s);
     const bag = row['bag'];
-    if (typeof bag !== 'object' || bag === null || Array.isArray(bag)) throw createGraphSourceError('E_INTERNAL', 'node detail row has no property bag');
-    const props: Record<string, PropValue> = {};
+    if (!isRow(bag)) throw createGraphSourceError('E_INTERNAL', 'node detail row has no property bag');
+    // A Map, not an object literal: `props['__proto__'] = ...` on an object would set the prototype and drop the property.
+    const propMap = new Map<string, PropValue>();
     let content: string | undefined;
-    for (const [key, value] of Object.entries(bag as Record<string, unknown>)) {
+    for (const [key, value] of Object.entries(bag)) {
       if (value === null || value === undefined || key === 'id' || key.startsWith('_')) continue;
       if (key === 'content' && typeof value === 'string') {
         content = value;
         continue;
       }
       const pv = toPropValue(value);
-      if (pv !== undefined) props[key] = pv;
+      if (pv !== undefined) propMap.set(key, pv);
     }
+    const props: Record<string, PropValue> = Object.fromEntries(propMap);
     const deg = degrees.get(raw) ?? { in: 0, out: 0, byRel: {} };
-    const { node } = nodeFromRow({ id: raw, k: str(row, 'k'), nm: props['name'], fp: props['filePath'], sl: props['startLine'], cid: row['cid'] }, deg.in + deg.out);
+    const { node } = nodeFromRow({ id: raw, k: str(row, 'k'), nm: propMap.get('name'), fp: propMap.get('filePath'), sl: propMap.get('startLine'), cid: row['cid'] }, deg.in + deg.out);
     const detail: NodeDetail = { node, props, degree: { in: deg.in, out: deg.out, byRel: deg.byRel } };
     if (content !== undefined) {
       const clipped = clipUtf8(content, CONTENT_MAX_BYTES);
@@ -377,6 +390,7 @@ export class GitNexusGraphSource implements GraphSource {
     if (kindRow === undefined) throw createGraphSourceError('E_NOT_FOUND', `node not found: ${wireId(raw)}`);
     if (str(kindRow, 'k') !== COMMUNITY_TABLE) {
       const reg = await this.registry(s);
+      // Only a registry that REPORTS zero communities proves the source has none; a missing count is unknown.
       if (reg.ok && reg.entry.communities === 0) throw createGraphSourceError('E_UNSUPPORTED', 'this source has no communities');
       throw createGraphSourceError('E_BAD_REQUEST', `node ${wireId(raw)} is not a community`);
     }
@@ -430,7 +444,7 @@ export class GitNexusGraphSource implements GraphSource {
       throw createGraphSourceError('E_BAD_REQUEST', 'community meta-nodes are listed by overview, not listNodes');
     }
     const cursorKind = `list:${kind ?? '*'}`;
-    const after = q.cursor === undefined ? undefined : String(decodeCursor(q.cursor, cursorKind).after[0]);
+    const after = q.cursor === undefined ? undefined : cursorAfterId(decodeCursor(q.cursor, cursorKind).after);
     const rows = await this.backend.rows(Q.list(kind, after, limit + 1), s);
     const more = rows.length > limit;
     const pageRows = rows.slice(0, limit);
@@ -447,8 +461,7 @@ export class GitNexusGraphSource implements GraphSource {
     const limit = clampLimit(q.limit, 20, 50);
     const kinds = q.kinds?.map((k) => toIdentifier(k, 'kind'));
     const cursorKind = `search:${needle}:${(kinds ?? []).join(',')}`;
-    const cursorAfter = q.cursor === undefined ? undefined : decodeCursor(q.cursor, cursorKind).after;
-    const after = cursorAfter === undefined ? undefined : ([Number(cursorAfter[0]), String(cursorAfter[1])] as const);
+    const after = q.cursor === undefined ? undefined : cursorAfterCountId(decodeCursor(q.cursor, cursorKind).after, MAX_SCORE);
     const rows = await this.backend.rows(Q.search(needle, kinds, after, limit + 1), s);
     const more = rows.length > limit;
     const pageRows = rows.slice(0, limit);

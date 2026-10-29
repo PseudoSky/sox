@@ -16,10 +16,13 @@ import type { GraphSourceError } from '../../contract/errors';
 
 export type Row = Record<string, unknown>;
 
+/** Whole words only: 'block', 'clock' and 'unlock' are not a held lock. */
+const BUSY = /\b(?:lock|locked|locking|busy)\b|\bin use\b|\banother process\b/i;
+
 /** Maps the text of a `{"error": ...}` payload onto the closed ErrorCode set. */
 export function mapQueryError(message: string): GraphSourceError {
   const text = message.length > 400 ? `${message.slice(0, 400)}...` : message;
-  if (/lock|busy|in use|another process/i.test(message)) {
+  if (BUSY.test(message)) {
     return createGraphSourceError('E_SOURCE_BUSY', `gitnexus index is busy: ${text}`, { hint: 'Retry shortly; an analyze run may hold the index.' });
   }
   if (/not ready|corrupt|\bwal\b|checkpoint/i.test(message)) {
@@ -47,6 +50,11 @@ export function mapProcessFailure(code: number | null, signal: string | null, st
   });
 }
 
+/** A JSON object (not null, not an array): the only shape a row cell may have. */
+export function isRow(value: unknown): value is Row {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
 function malformed(why: string, cause?: unknown): never {
   throw createGraphSourceError('E_INTERNAL', `unparseable gitnexus output: ${why}`, cause === undefined ? {} : { cause });
 }
@@ -62,8 +70,10 @@ function parseEnvelope(stdout: string): unknown {
     if (start > 0) {
       try {
         return JSON.parse(text.slice(start));
-      } catch {
-        // fall through to the single, informative failure below
+      } catch (secondError) {
+        // Both attempts failed: the later error is the cause, the first is named in the message, neither is dropped.
+        const first = firstError instanceof Error ? firstError.message : String(firstError);
+        return malformed(`stdout is not JSON (whole document: ${first})`, secondError);
       }
     }
     return malformed('stdout is not JSON', firstError);
@@ -100,8 +110,8 @@ export function parseCliOutput(stdout: string): Row[] {
     } catch (cause) {
       return malformed(`row ${i} is not JSON`, cause);
     }
-    if (typeof cell !== 'object' || cell === null || Array.isArray(cell)) return malformed(`row ${i} is not an object`);
-    return cell as Row;
+    if (!isRow(cell)) return malformed(`row ${i} is not an object`);
+    return cell;
   });
 }
 
