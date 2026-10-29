@@ -88,6 +88,17 @@ peerDependencies: @react-sigma/core 6.0.0 -> react ^18||^19, sigma ^4.0.0, graph
 The renderer rows are pinned by the architect (sigma 4.0.3, @react-sigma/core 6.0.0, cytoscape 3.34.4 + fcose 2.2.0)
 and verified above to exist at those versions.
 
+Re-run 2026-10-28 (`npm view <pkg> version license`, every package in the table above, all exited 0): existence and licence
+are unchanged for every package; `latest` has moved for four packages and the table keeps the 2026-10-21 pins (G-6
+pins exactly and owns any bump; the sigma row is architect-pinned and G-0 may revise it):
+
+```
+sigma                    4.0.3  -> 4.0.4   (patch; architect pin stays 4.0.3 until G-0 decides)
+@tanstack/react-query    5.104.5 -> 5.105.0
+zustand                  5.0.15 -> 5.0.16
+@tanstack/react-virtual  3.14.21 -> 3.14.23
+```
+
 ## 3. Information architecture and layout
 
 Single route `/`; all state in the query string (components spec §5). Landmarks: `banner` (header),
@@ -402,7 +413,7 @@ an item has no AC covering the area, that is flagged in section 11 (G-1).
 
 | ID | Criterion | Maps to |
 |---|---|---|
-| AC-UI44 | Stable `data-testid`s exist: `source-picker`, `search-input`, `graph-canvas`, `node-inspector`, `filter-panel`, `community-overview`, `legend`, `live-status`, `node-table`, `status-bar`, `error-details`, `stub-<anchor>`. | G-12 AC-G59 |
+| AC-UI44 | Stable `data-testid`s exist: `source-picker`, `search-input`, `graph-canvas`, `node-inspector`, `filter-panel`, `community-overview`, `legend`, `refresh-control`, `node-table`, `status-bar`, `error-details`, `stub-<anchor>`. | G-12 AC-G59 |
 | AC-UI46 | Shared e2e (Playwright): load overview, expand a community, search, select, filter, switch to table, reload from URL; 0 console errors and only loopback requests. | G-12 AC-G59 |
 
 ### Contract-gap ACs added with the amendment (owners are proposals; ITEMS.md currently lists AC-UI1..46 only)
@@ -420,7 +431,7 @@ These are the G-7 ACs in ITEMS.md (the architect added them there; they are repr
 |---|---|
 | AC-UIH1 | `UI-SPEC.md` and the two split files exist in `docs/design/graph-explorer/` and contain: layout wireframes, component tree with TypeScript props, store model, hooks table, state tables, interaction/keyboard tables, visual language, accessibility, budgets, test plan, AC list, contract gaps. |
 | AC-UIH2 | Every operation of API-CONTRACT.md B0 (**9**: `listSources`, `getSchema`, `getOverview`, `getNode`, `getNeighbourhood`, `getCommunityMembers`, `getEdgesBetween`, `listNodes`, `searchNodes`) appears in the hooks table. |
-| AC-UIH3 | Every AC id of G-8 (AC-G41..44, AC-G75), G-9 (AC-G45..48) and G-10 (AC-G49..51) is cited in the Maps-to column of at least one AC-UI. |
+| AC-UIH3 | Every AC id of G-8 (AC-G41..44, AC-G75), G-9 (AC-G45..48) and G-10 (AC-G49, AC-G51, AC-G85b, AC-G85c) is cited in the Maps-to column of at least one AC-UI. |
 | AC-UIH4 | Each third-party package named in section 2 has a recorded `npm view` result. |
 | AC-UIH5 | Contract gaps are listed in section 11 and the handoff commit did not modify `API-CONTRACT.md`, `ARCHITECTURE.md`, `ITEMS.md`. |
 | AC-UIH6 | The three UI-SPEC files are amended for the gap resolutions and the 2026-10-22 owner decisions: 9-operation hooks table incl. `getEdgesBetween` and `getOverview.kinds`; `listSources(probeIds?)`; typed `OPS` path keys under the same-origin `/api` mount (no `/api/v1/graph/<operationId>` string); `communityId`, `validTo`, `WireEdge.props`/`createdAt`, `externalEdges` consumed; `propertyFilter` removed; `details.domainCode` error normalisation; no `TokenGate`, auth, `E_UNAUTHORIZED` handling, WebSocket, `LiveStatus`, connection/stale state or 4401/stale banners; `RefreshControl` + focus refetch (AC-UI32, AC-UI51..53); `src/live/**` is refresh/refocus logic only; status components `StatusBar`, `BannerStack`, `LiveAnnouncer`, `RefreshControl`, `ErrorDetails` under `src/panels/status/**` (G-9); `LayoutEngine` interface in `src/state/layout-engine.ts` (G-6) tested through an injected spy. |
@@ -451,11 +462,9 @@ file); status components (`StatusBar`, `BannerStack`, `LiveAnnouncer`, `RefreshC
 
 **Open points for the architect (new):**
 
-1. ITEMS.md AC-UIH3 still names G-10's AC-G50, which was removed; the G-10 ACs this spec cites are AC-G49, AC-G51,
-   AC-G85b and AC-G85c (via AC-UI51..53), so AC-UIH3 should read "AC-G49, AC-G51, AC-G85b, AC-G85c".
-2. G-1b must still record the exact generated `operationId`/path strings and the array-parameter behaviour (AC-G77/G-78);
+1. G-1b must still record the exact generated `operationId`/path strings and the array-parameter behaviour (AC-G77/G-78);
    this spec is independent of the answer because of the `OPS` typing.
-3. `getEdgesBetween` has no `maxPerNode`/budget interplay with the visible-node caps: the client's soft/hard caps (section 7)
+2. `getEdgesBetween` has no `maxPerNode`/budget interplay with the visible-node caps: the client's soft/hard caps (section 7)
    bound the `toIds` set, so the cross product of 200-id chunks is acceptable, but the server's `HARD_MAX_PAGE` (500) truncation
    means dense windows will often show the "some edges not shown" note.
 
