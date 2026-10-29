@@ -8,9 +8,12 @@
   "dependencies": {
     "@adhd/sox-graph-source": "workspace:*",
     "@tanstack/react-query": "5.104.5",
+    "graphology": "0.26.0",
+    "graphology-layout-forceatlas2": "0.10.1",
     "openapi-fetch": "0.17.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
+    "sigma": "4.0.3",
     "zustand": "5.0.15"
   },
   "devDependencies": {
