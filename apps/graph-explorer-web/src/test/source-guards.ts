@@ -56,7 +56,39 @@ export function stripComments(src: string): string {
   return out;
 }
 
+/** Replace the contents of string and template literals with spaces (quotes kept) so words inside them cannot match. */
+export function blankStrings(code: string): string {
+  let out = '';
+  let i = 0;
+  const n = code.length;
+  while (i < n) {
+    const c = code[i] ?? '';
+    if (c === '"' || c === "'" || c === '`') {
+      out += c;
+      i++;
+      while (i < n && code[i] !== c) {
+        if (code[i] === '\\') {
+          out += ' ';
+          i++;
+        }
+        out += ' ';
+        i++;
+      }
+      out += c;
+      i++;
+    } else {
+      out += c;
+      i++;
+    }
+  }
+  return out;
+}
+
 const RAW_NETWORK = /\bfetch\s*\(|\bXMLHttpRequest\b/;
+/** The global `fetch` used as a value (`const f = fetch`, `run(fetch)`, `{ fetch }`): not a property (`.fetch`) and not a key (`fetch:`, `fetch?:`), but a ternary branch (`c ? fetch : g`) counts. */
+const FETCH_IDENTIFIER = /(?<![.\w$])fetch\b(?!\s*\??:)|(?<=\?\s*)fetch\b(?=\s*:)/;
+/** `globalThis.fetch`, `window?.fetch`, `self['fetch']`, ... */
+const FETCH_ON_GLOBAL = /\b(?:globalThis|window|self|top|parent|frames|global)\s*(?:\??\.\s*fetch\b|\[\s*['"`]fetch['"`]\s*\])/;
 const FORBIDDEN_CHANNEL = /\b(WebSocket|EventSource)\b|\bsendBeacon\b|\bAuthorization\b|\bBearer\b/;
 const PATH_LITERAL = /(['"`])\/api(\/|\1)/;
 const IMPORT_STATEMENT = /(?:^|[\n;])\s*(import|export)\s+(type\s+)?(?:[^;'"]*?\sfrom\s+)?['"]([^'"]+)['"]/g;
@@ -67,8 +99,11 @@ export function scanSources(files: readonly SourceFile[]): GuardViolation[] {
   const out: GuardViolation[] = [];
   for (const f of files) {
     const code = stripComments(f.text);
-    if (f.path !== CLIENT_FILE && RAW_NETWORK.test(code)) {
-      out.push({ rule: 'raw-network', path: f.path, detail: 'fetch( / XMLHttpRequest outside src/api/client.ts' });
+    if (
+      f.path !== CLIENT_FILE &&
+      (RAW_NETWORK.test(code) || FETCH_IDENTIFIER.test(blankStrings(code)) || FETCH_ON_GLOBAL.test(code))
+    ) {
+      out.push({ rule: 'raw-network', path: f.path, detail: 'fetch / XMLHttpRequest (called, aliased or reached through a global) outside src/api/client.ts' });
     }
     if (FORBIDDEN_CHANNEL.test(code)) {
       out.push({ rule: 'forbidden-channel', path: f.path, detail: 'WebSocket / EventSource / sendBeacon / Authorization / Bearer is not allowed (no auth, no sockets)' });

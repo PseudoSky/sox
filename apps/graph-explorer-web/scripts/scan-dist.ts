@@ -2,11 +2,15 @@
  * Build verification for `dist/` (9ff9ba0e AC-G37 + the UI-SPEC section 7 bundle budget). Run by the `build` target
  * after `vite build`, and imported by the AC-G37 spec to assert on the real artifact.
  *
- * AC-G37: `dist/index.html` exists and no file under `dist` references an `http(s)://` URL to a non-loopback host.
+ * AC-G37: `dist/index.html` exists and no file under `dist` references an `http(s)://`, `ws(s)://` or protocol-relative
+ * (`//host/path`) URL to a non-loopback host. JSON-escaped forms (`https:\/\/host`, `\u002f`) are normalised before
+ * matching.
  *
  * Policy, by file type:
- *  - `.html` / `.css` / `.json` / `.svg` / `.webmanifest`: zero tolerance. These are fetched by the browser, so any
- *    non-loopback `http(s)` URL is a violation (a CDN link, a web font, a tracker).
+ *  - `.html` / `.css` / `.json` / `.svg` / `.webmanifest` / `.map`: zero tolerance. These are fetched by the browser
+ *    (a source map embeds sources and is never allowlisted), so any non-loopback URL is a violation (a CDN link, a
+ *    web font, a tracker).
+ *  - `.woff` / `.woff2` / `.ttf` / `.otf` / `.wasm`: binary, decoded as latin1 and scanned with zero tolerance.
  *  - `.js`: URL-shaped string literals are not fetches. The only ones the bundle may carry are the entries of
  *    `NON_FETCHED_URL_ALLOWLIST` below, matched EXACTLY; every entry states why it is never requested. Adding an
  *    entry is a reviewed decision, not a way to make the scan pass.
@@ -36,10 +40,19 @@ export const NON_FETCHED_URL_ALLOWLIST: readonly AllowedUrl[] = [
   { url: 'https://react.dev/errors/', reason: 'prefix of the documentation link inside React production error messages; never requested' },
 ];
 
-const STRICT_EXTENSIONS = new Set(['.html', '.htm', '.css', '.json', '.svg', '.webmanifest', '.xml', '.txt']);
-const SCANNED_EXTENSIONS = new Set([...STRICT_EXTENSIONS, '.js', '.mjs', '.map']);
+const BINARY_EXTENSIONS = new Set(['.woff', '.woff2', '.ttf', '.otf', '.wasm']);
+const STRICT_EXTENSIONS = new Set(['.html', '.htm', '.css', '.json', '.svg', '.webmanifest', '.xml', '.txt', '.map', ...BINARY_EXTENSIONS]);
+const SCANNED_EXTENSIONS = new Set([...STRICT_EXTENSIONS, '.js', '.mjs']);
 
-const URL_PATTERN = /https?:\/\/[^\s"'`<>)\\]+/g;
+/**
+ * A scheme URL (`http`, `https`, `ws`, `wss`) or a protocol-relative one. The protocol-relative form needs a dotted
+ * host right after `//` and no word character, `:`, `/`, `.` or `\` before it, so comments (`// text`), `a//b` and the
+ * tail of a scheme URL are not matched. Control characters and everything above ASCII end a match, which keeps a
+ * scan of binary bytes from swallowing the file.
+ */
+const URL_PATTERN = /(?:(?:https?|wss?):\/\/|(?<![\w:/.\\-])\/\/(?=[A-Za-z0-9-]+\.[A-Za-z0-9-]))[^\s"'`<>)\\\u0000-\u001f\u007f-\uffff]+/g;
+/** JSON / JS string escapes of the slash, undone before matching. */
+const ESCAPED_SLASH = /\\u002f|\\\//gi;
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]']);
 
 export interface Violation {
@@ -65,7 +78,7 @@ function extensionOf(file: string): string {
 export function isLoopbackUrl(url: string): boolean {
   let host: string;
   try {
-    host = new URL(url).hostname;
+    host = new URL(url.startsWith('//') ? `http:${url}` : url).hostname;
   } catch (error) {
     // An unparseable URL-shaped string cannot be shown to be loopback, so it is reported as a violation.
     console.warn(`scan-dist: could not parse ${JSON.stringify(url)}; treating it as non-loopback`, error);
@@ -83,7 +96,7 @@ export function findViolations(file: string, text: string): { violations: Violat
   const strict = STRICT_EXTENSIONS.has(extensionOf(file));
   const violations: Violation[] = [];
   const allowedSeen: string[] = [];
-  for (const url of text.match(URL_PATTERN) ?? []) {
+  for (const url of text.replace(ESCAPED_SLASH, '/').match(URL_PATTERN) ?? []) {
     if (isLoopbackUrl(url)) continue;
     if (!strict && isAllowlisted(url)) {
       allowedSeen.push(url);
@@ -131,7 +144,8 @@ export async function scanDist(dist: string = DEFAULT_DIST): Promise<ScanResult>
     const buf = await readFile(file);
     result.filesScanned++;
     if (ext === '.js' || ext === '.mjs') result.jsGzipBytes += gzipSync(buf).length;
-    const { violations, allowedSeen } = findViolations(relative(dist, file), buf.toString('utf8'));
+    const text = BINARY_EXTENSIONS.has(ext) ? buf.toString('latin1') : buf.toString('utf8');
+    const { violations, allowedSeen } = findViolations(relative(dist, file), text);
     result.violations.push(...violations);
     result.allowedSeen.push(...allowedSeen);
   }

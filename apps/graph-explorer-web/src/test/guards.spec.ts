@@ -12,6 +12,46 @@ describe('guard scanner negative controls', () => {
     expect(scanSources([f('src/app/y.tsx', 'window.fetch ( url )')]).map((v) => v.rule)).toEqual(['raw-network']);
   });
 
+  it('9ff9ba0e AC-G38 aliasing the global fetch does not hide it: const f = fetch, bind, destructuring, shorthand (m6)', () => {
+    for (const code of [
+      'const f = fetch; f(u);',
+      'const f = fetch.bind(window);',
+      'const get = cond ? fetch : other;',
+      'run(fetch);',
+      'const { fetch } = globalThis;',
+      'const api = { fetch };',
+    ]) {
+      expect(scanSources([f('src/state/x.ts', code)]).map((v) => v.rule)).toEqual(['raw-network']);
+    }
+  });
+
+  it('9ff9ba0e AC-UI37 reaching fetch through a global object is caught: globalThis.fetch, window[\'fetch\'], self?.fetch (m6)', () => {
+    for (const code of [
+      'const f = globalThis.fetch;',
+      "const f = window['fetch'];",
+      'const f = window["fetch"];',
+      'const f = self?.fetch;',
+      'const f = globalThis [ `fetch` ];',
+      'const f = window.fetch.bind(window);',
+    ]) {
+      expect(scanSources([f('src/app/y.tsx', code)]).map((v) => v.rule)).toEqual(['raw-network']);
+    }
+  });
+
+  it('9ff9ba0e AC-G38 property names, option keys, strings and comments that merely mention fetch are not violations (m6)', () => {
+    for (const code of [
+      'const t = props.fetch;',
+      'const o = { fetch: props.fetch };',
+      "type T = ApiClientOptions['fetch'];",
+      'interface P { fetch?: Transport }',
+      "import createClient from 'openapi-fetch';",
+      "const m = 'Could not fetch the data';",
+      '// const f = fetch;\nconst a = 1;',
+    ]) {
+      expect(scanSources([f('src/app/z.tsx', code)])).toEqual([]);
+    }
+  });
+
   it('9ff9ba0e AC-G38 src/api/client.ts may call fetch(; comments, refetch( and fetchQuery( do not trip the rule', () => {
     expect(scanSources([f(CLIENT_FILE, 'return fetch(input);')])).toEqual([]);
     expect(scanSources([f('src/a.ts', '// never call fetch( here\n/* fetch( */ const a = 1;')])).toEqual([]);
