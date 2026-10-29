@@ -68,15 +68,20 @@ describe('404cb35a AC-G5: project shape', () => {
 describe('404cb35a AC-G5 (superseded by AC-G15..G27): adapter subpaths export real factories', () => {
   const cfg = { id: 's', label: 'S', idleReleaseMs: 30_000, queryTimeoutMs: 10_000 };
 
-  it('404cb35a AC-G5 / AC-G22: ./store factory still throws a NOT_IMPLEMENTED GraphSourceError (replaced by G-2)', () => {
+  it('404cb35a AC-G5 / AC-G15..G27: ./store factory returns a graph-store-flavored GraphSource', () => {
+    const source = createStoreGraphSource({ ...cfg, dbPath: '/nonexistent.db' });
+    expect(source.flavor).toBe('graph-store');
+  });
+
+  it('404cb35a AC-G5 / AC-G15..G27: ./store factory rejects an empty id with E_BAD_REQUEST', () => {
     let caught: unknown;
     try {
-      createStoreGraphSource({ ...cfg, dbPath: '/nonexistent.db' });
+      createStoreGraphSource({ ...cfg, id: '', dbPath: '/nonexistent.db' });
     } catch (e) {
       caught = e;
     }
     expect(isGraphSourceError(caught)).toBe(true);
-    expect((caught as Error).message).toContain('NOT_IMPLEMENTED');
+    expect((caught as GraphSourceError).code).toBe('E_BAD_REQUEST');
   });
 
   it('404cb35a AC-G5 / AC-G15..G27: ./gitnexus factory returns a gitnexus-flavored GraphSource', () => {
@@ -84,7 +89,7 @@ describe('404cb35a AC-G5 (superseded by AC-G15..G27): adapter subpaths export re
     expect(source.flavor).toBe('gitnexus');
   });
 
-  it('404cb35a AC-G5 / AC-G22: ./gitnexus factory rejects a flag-shaped repo with E_BAD_REQUEST', () => {
+  it('404cb35a AC-G5 / AC-G15..G27: ./gitnexus factory rejects a flag-shaped repo with E_BAD_REQUEST', () => {
     let caught: unknown;
     try {
       createGitNexusGraphSource({ ...cfg, repo: '--help', registryPath: '/registry.json', readText: async () => '[]' });
