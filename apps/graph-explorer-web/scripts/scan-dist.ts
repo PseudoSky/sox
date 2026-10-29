@@ -68,7 +68,7 @@ export function isLoopbackUrl(url: string): boolean {
     host = new URL(url).hostname;
   } catch (error) {
     // An unparseable URL-shaped string cannot be shown to be loopback, so it is reported as a violation.
-    void error;
+    console.warn(`scan-dist: could not parse ${JSON.stringify(url)}; treating it as non-loopback`, error);
     return false;
   }
   return LOOPBACK_HOSTS.has(host);

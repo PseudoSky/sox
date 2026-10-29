@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { URL_MAX_EXPANDED, URL_MAX_ROOTS } from './limits';
 import { emptyUrlState, parseUrl, serializeUrl, urlStateFromStore, type UrlState } from './url';
 
@@ -94,5 +94,19 @@ describe('URL state', () => {
     expect(serializeUrl(u)).toBe('s=memory&x=c9,c1');
     const moved = urlStateFromStore({ ...base, camera: { x: 0.4, y: 0.6, ratio: 0.25, angle: 0 } });
     expect(serializeUrl(moved)).toContain('cam=0.400,0.600,0.250');
+  });
+});
+
+describe('malformed values are traced, not swallowed (m5)', () => {
+  it('9ff9ba0e AC-UI22 a malformed percent sequence is dropped and traced with console.warn', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      expect(parseUrl('?n=%E0%A4%A&s=ok').n).toBeNull();
+      expect(parseUrl('?n=%E0%A4%A&s=ok').s).toBe('ok');
+      expect(warn).toHaveBeenCalled();
+      expect(String(warn.mock.calls[0]?.[0])).toContain('graph-explorer');
+    } finally {
+      warn.mockRestore();
+    }
   });
 });

@@ -45,8 +45,8 @@ function decode(raw: string): string | null {
   try {
     return decodeURIComponent(raw.replace(/\+/g, ' '));
   } catch (error) {
-    // A malformed percent sequence makes the value invalid; invalid values are dropped by contract.
-    void error;
+    // A malformed percent sequence makes the value invalid; invalid values are dropped by contract, and traced.
+    console.warn('graph-explorer: dropped a URL value with a malformed percent sequence', error);
     return null;
   }
 }

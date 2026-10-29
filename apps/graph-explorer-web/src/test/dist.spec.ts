@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   DEFAULT_DIST,
   INITIAL_JS_GZIP_BUDGET_BYTES,
@@ -76,6 +76,17 @@ describe('scanner negative controls', () => {
   it('9ff9ba0e AC-G37 loopback URLs are allowed and lookalike hosts are not', () => {
     for (const u of ['http://127.0.0.1:3199/api', 'http://localhost:5173/', 'http://[::1]:80/x']) expect(isLoopbackUrl(u)).toBe(true);
     for (const u of ['http://127.0.0.1.evil.com/', 'https://localhost.evil.com/', 'http://10.0.0.1/']) expect(isLoopbackUrl(u)).toBe(false);
+  });
+
+  it('9ff9ba0e AC-G37 an unparseable URL-shaped string is reported as a violation and traced (m5)', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      expect(isLoopbackUrl('http://[unclosed')).toBe(false);
+      expect(warn).toHaveBeenCalled();
+      expect(String(warn.mock.calls[0]?.[0])).toContain('scan-dist');
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   it('9ff9ba0e AC-G37 a missing dist or a dist without index.html is reported, not passed', async () => {
