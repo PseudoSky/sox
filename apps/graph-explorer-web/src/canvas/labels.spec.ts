@@ -1,6 +1,11 @@
 /**
+ * Tier: unit (pure function). Failure mode guarded: more labels than the level budget / the 150 ceiling, including the
+ * one label a renderer forces on its hovered node (L14: sigma shows `isHovered` labels whatever the reducer said).
+ * Fidelity gap: none for the reducer itself; whether a renderer really adds one hover label is a property of sigma
+ * (`labelVisibility: isHovered ? 'visible' : ...` in adapter/sigma.ts, asserted in adapter/sigma-mounted.spec.ts).
+ *
  * Seeded fault (red evidence, AC-G43/AC-UI6): `if (out.size >= budget * 100) break;` in labelReducer lifts the cap. The
- * budget, 150-ceiling, forced-id and viewport specs fail.
+ * budget, 150-ceiling, forced-id and viewport specs fail. Ignoring `reserve` fails the reserved-slot specs.
  */
 import { describe, expect, it } from 'vitest';
 import { seeded } from '../test/builders';
@@ -90,5 +95,19 @@ describe('labelReducer', () => {
     const a = labelReducer(nodes, ctx(2));
     const b = labelReducer([...nodes].reverse(), ctx(2));
     expect([...a].sort()).toEqual([...b].sort());
+  });
+
+  it('7aa7ca41 AC-G43 reserve keeps slots free for renderer-forced labels: chosen + reserve never exceeds the level budget', () => {
+    const nodes = population(400);
+    for (const lod of LEVELS) {
+      const out = labelReducer(nodes, ctx(lod, { reserve: 1, selectedId: nodes[0]!.id, focusedId: nodes[1]!.id }));
+      expect(out.size).toBe(BUDGET[lod] - 1);
+      expect(out.size + 1).toBeLessThanOrEqual(Math.min(BUDGET[lod], LABEL_BUDGET_MAX));
+      expect(out.has(nodes[0]!.id) && out.has(nodes[1]!.id)).toBe(true);
+    }
+  });
+
+  it('7aa7ca41 AC-G43 without a reserve the budget is used in full (renderers that force nothing)', () => {
+    expect(labelReducer(population(400), ctx(0)).size).toBe(LABEL_BUDGET_L0);
   });
 });

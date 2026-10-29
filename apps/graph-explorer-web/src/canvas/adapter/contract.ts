@@ -151,6 +151,31 @@ export function runRendererAdapterContract(makeAdapter: () => RendererAdapter, t
         expect(Number.isFinite(p.x) && Number.isFinite(p.y)).toBe(true);
       }));
 
+    it('7aa7ca41 AC-UI45 ensureVisible never changes the zoom, ignores unknown ids, and leaves the camera alone for a node that is on screen', () =>
+      withAdapter((a) => {
+        a.apply({ addNodes: GRID });
+        a.fitTo('all', { animate: false });
+        const before = a.getCamera();
+        a.ensureVisible('zzz', { animate: false });
+        a.ensureVisible('a', { animate: false });
+        const after = a.getCamera();
+        expect(after.ratio).toBeCloseTo(before.ratio, 6);
+        expect(after.x).toBeCloseTo(before.x, 6);
+        expect(after.y).toBeCloseTo(before.y, 6);
+      }));
+
+    it('7aa7ca41 AC-UI45 ensureVisible brings an off-screen node into the viewport without touching the zoom (real renderers only: the mock has no viewport)', () =>
+      withAdapter((a) => {
+        if (a.capabilities.id === 'mock') return;
+        a.apply({ addNodes: [...GRID, node('far', 4000, 0)] });
+        a.setCamera({ x: 0.5, y: 0.5, ratio: 0.02, angle: 0 }, { animate: false }); // zoomed far in: 'far' is way off screen
+        const before = a.getCamera();
+        a.ensureVisible('far', { animate: false });
+        const after = a.getCamera();
+        expect(after.ratio).toBeCloseTo(before.ratio, 6);
+        expect(after.x === before.x && after.y === before.y).toBe(false);
+      }));
+
     it('7aa7ca41 AC-UI3 destroy is idempotent', () => {
       const a = makeAdapter();
       a.mount(container(), noopEvents(), CONTRACT_THEME);

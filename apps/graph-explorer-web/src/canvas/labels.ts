@@ -38,11 +38,17 @@ export interface LabelContext {
    * Receives only candidates; return false to leave a node unlabelled.
    */
   inViewport?: ((id: NodeId) => boolean) | undefined;
+  /**
+   * Label slots to leave free for labels the renderer adds on its own (sigma labels the hovered node whatever this
+   * reducer chose). Chosen labels + `reserve` never exceed the level budget, so hovering cannot push the drawn labels past
+   * 150 / 12. Hover is deliberately NOT an input here: a hover must not cause a relabel (AC-G44).
+   */
+  reserve?: number | undefined;
 }
 
 /** Rank key: forced tiers first, then degree desc, importance desc, id asc. */
 export function labelReducer(nodes: readonly LabelCandidate[], ctx: LabelContext): Set<NodeId> {
-  const budget = labelBudget(ctx.lod);
+  const budget = Math.max(0, labelBudget(ctx.lod) - Math.max(0, ctx.reserve ?? 0));
   const tier = (id: NodeId): number => {
     if (id === ctx.selectedId) return 0;
     if (id === ctx.hoveredId) return 1;

@@ -19,7 +19,7 @@ import Sigma from 'sigma';
 import { extremityArrow, layerFill, pathLine, sdfCircle, sdfDiamond, sdfSquare, sdfTriangle } from 'sigma/rendering';
 import type { NodeId } from '@adhd/sox-graph-source/wire';
 import type { CameraState } from '../../state/types';
-import { DIMMED_ALPHA, EDGE_ALPHA, EXPIRED_ALPHA, HULL_FILL_ALPHA, HULL_PADDING_PX, HULL_STROKE_ALPHA, HULL_STROKE_PX } from '../limits';
+import { CAMERA_ANIMATION_MS, DIMMED_ALPHA, EDGE_ALPHA, EXPIRED_ALPHA, HULL_FILL_ALPHA, HULL_PADDING_PX, HULL_STROKE_ALPHA, HULL_STROKE_PX } from '../limits';
 import { boundsOf, centroid, convexHull, nearestInDirection, padPolygon } from './geometry';
 import {
   webgl2UnavailableError,
@@ -63,7 +63,34 @@ export const SIGMA_CAPABILITIES: RendererCapabilities = {
   hulls: true,
   nodeShapes: ['circle', 'square', 'diamond', 'triangle'],
   webgl2Required: true,
+  // `labelVisibility` below shows any `isHovered` node's label whatever the label reducer decided.
+  forcesHoverLabel: true,
 };
+
+/** A node closer than this to the viewport edge (px) is not "safely on screen" for keyboard navigation. */
+const VISIBLE_MARGIN_PX = 24;
+
+/**
+ * Call counters for the tier-P harness, which runs this adapter against real sigma in Chrome and needs to prove that a
+ * hover costs no graph write and no full refresh. Nothing in the app passes one.
+ */
+export interface SigmaProbe {
+  /** sigma's own `refresh()` (a full re-evaluation of every node and edge). */
+  refresh(): void;
+  /** sigma's own `scheduleRender()` (an incremental repaint). */
+  scheduleRender(): void;
+  /** One finished sigma render (the `afterRender` event). */
+  render(): void;
+}
+
+export interface SigmaAdapterOptions {
+  /**
+   * sigma hides every edge while the camera moves, which is what keeps big windows at frame rate. `true` is the shipped
+   * behaviour; a frame-rate measurement sets `false` to time frames with the edges drawn.
+   */
+  hideEdgesOnMove?: boolean;
+  probe?: SigmaProbe;
+}
 
 function hexToRgba(hex: string, alpha: number): string {
   const h = hex.replace('#', '');
@@ -71,27 +98,53 @@ function hexToRgba(hex: string, alpha: number): string {
   return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`;
 }
 
+/** Probes for WebGL2 and releases the probe context straight away (browsers cap live contexts, and every mount probes). */
 function webgl2Available(): boolean {
   try {
-    return document.createElement('canvas').getContext('webgl2') != null;
+    const gl = document.createElement('canvas').getContext('webgl2');
+    if (gl == null) return false;
+    gl.getExtension('WEBGL_lose_context')?.loseContext();
+    return true;
   } catch (error) {
     console.warn('graph-explorer: WebGL2 probe failed', error);
     return false;
   }
 }
 
+/** A pushed hull with everything the overlay would otherwise recompute every frame. */
+interface HullEntry {
+  hull: RenderHull;
+  /** Convex hull of the members, graph coordinates. */
+  polygon: XYPoint[];
+  /** Padded outline in viewport coordinates, valid while `view.key` equals the current camera / size / geometry key. */
+  view: { key: string; outline: XYPoint[]; label: XYPoint } | null;
+  colors: { fill: string; stroke: string } | null;
+}
+
 class SigmaAdapter implements RendererAdapter {
   readonly capabilities = SIGMA_CAPABILITIES;
   private readonly graph = new Graph<NodeAttrs, EdgeAttrs>({ type: 'directed', multi: true, allowSelfLoops: false });
   private readonly nodes = new Map<NodeId, RenderNode>();
+  /**
+   * Every edge the caller asked for, drawn or not. An edge whose endpoint is not (yet) in the graph is kept here and in
+   * `waiting` and is placed the moment that endpoint arrives: GraphCanvas's snapshot counts an applied edge as done and
+   * never sends it again.
+   */
   private readonly edges = new Map<string, RenderEdge>();
+  private readonly waiting = new Map<NodeId, Set<string>>();
   private sigma: Sigma<NodeAttrs, EdgeAttrs> | null = null;
   private el: HTMLElement | null = null;
   private overlay: HTMLCanvasElement | null = null;
   private theme: ThemeTokens | null = null;
-  private hulls: Array<{ hull: RenderHull; polygon: XYPoint[] }> = [];
+  private hulls: HullEntry[] = [];
+  private hullsByNode = new Map<NodeId, HullEntry[]>();
   private decorated = new Set<NodeId>();
   private cameraListener: ((s: CameraState) => void) | null = null;
+  /** Bumped whenever a node is added, removed or moved: sigma's graph -> viewport mapping depends on the graph's extent. */
+  private geometryVersion = 0;
+  private clientRectCache: DOMRect | null = null;
+
+  constructor(private readonly options: SigmaAdapterOptions = {}) {}
 
   private color(slot: number): string {
     const p = this.theme?.palette ?? [];
@@ -153,9 +206,10 @@ class SigmaAdapter implements RendererAdapter {
         },
         stage: { background: () => self.theme?.bg ?? '#ffffff' },
       },
-      settings: { renderEdgeLabels: false, enableNodeDrag: true, hideEdgesOnMove: true },
+      settings: { renderEdgeLabels: false, enableNodeDrag: true, hideEdgesOnMove: this.options.hideEdgesOnMove ?? true },
     });
     this.sigma = sigma;
+    this.attachProbe(sigma);
 
     const overlay = sigma.createCanvas(OVERLAY_ID, { style: { position: 'absolute', inset: '0', pointerEvents: 'none' } });
     overlay.setAttribute('aria-hidden', 'true');
@@ -182,6 +236,8 @@ class SigmaAdapter implements RendererAdapter {
       const y = this.graph.getNodeAttribute(node, 'y');
       const cur = this.nodes.get(node);
       if (cur !== undefined) this.nodes.set(node, { ...cur, x, y });
+      this.geometryVersion++;
+      this.refreshHullsFor([node]);
       events.onNodeDragEnd(node, { x, y });
     });
     sigma.on('webglContextLost', () => events.onContextLost());
@@ -201,51 +257,115 @@ class SigmaAdapter implements RendererAdapter {
     this.graph.clear();
     this.nodes.clear();
     this.edges.clear();
+    this.waiting.clear();
     this.decorated.clear();
     this.hulls = [];
+    this.hullsByNode.clear();
+    this.clientRectCache = null;
+  }
+
+  /** Counts sigma's own repaint work for the tier-P harness; a no-op unless a probe was given. */
+  private attachProbe(sigma: Sigma<NodeAttrs, EdgeAttrs>): void {
+    const probe = this.options.probe;
+    if (probe === undefined) return;
+    const refresh = sigma.refresh.bind(sigma);
+    sigma.refresh = (...args: Parameters<typeof sigma.refresh>) => {
+      probe.refresh();
+      return refresh(...args);
+    };
+    const scheduleRender = sigma.scheduleRender.bind(sigma);
+    sigma.scheduleRender = (...args: Parameters<typeof sigma.scheduleRender>) => {
+      probe.scheduleRender();
+      return scheduleRender(...args);
+    };
+    sigma.on('afterRender', () => probe.render());
+  }
+
+  /** Places `e` in the graph when both endpoints exist; otherwise leaves it waiting for the missing one. */
+  private placeEdge(e: RenderEdge): void {
+    const g = this.graph;
+    const missing = [e.source, e.target].filter((id) => !g.hasNode(id));
+    if (missing.length > 0) {
+      for (const id of missing) {
+        const set = this.waiting.get(id);
+        if (set === undefined) this.waiting.set(id, new Set([e.id]));
+        else set.add(e.id);
+      }
+      return;
+    }
+    if (g.hasEdge(e.id)) g.replaceEdgeAttributes(e.id, this.edgeAttrs(e));
+    else g.addDirectedEdgeWithKey(e.id, e.source, e.target, this.edgeAttrs(e));
+  }
+
+  /** A node arrived: place the edges that were waiting for it. */
+  private releaseWaitingEdges(id: NodeId): void {
+    const ids = this.waiting.get(id);
+    if (ids === undefined) return;
+    this.waiting.delete(id);
+    for (const eid of ids) {
+      const e = this.edges.get(eid);
+      if (e !== undefined) this.placeEdge(e);
+    }
   }
 
   apply(delta: GraphDelta): void {
     const g = this.graph;
+    // Ids whose graph position (or existence) changed: only hulls with one of them as a member are recomputed.
+    const moved = new Set<NodeId>();
     for (const n of delta.addNodes ?? []) {
+      const known = this.nodes.get(n.id);
+      if (known === undefined || known.x !== n.x || known.y !== n.y) moved.add(n.id);
       this.nodes.set(n.id, n);
       if (g.hasNode(n.id)) g.replaceNodeAttributes(n.id, this.nodeAttrs(n));
       else g.addNode(n.id, this.nodeAttrs(n));
       if (this.isDecorated(n)) this.decorated.add(n.id);
+      else this.decorated.delete(n.id);
     }
     for (const u of delta.updateNodes ?? []) {
       const cur = this.nodes.get(u.id);
       if (cur === undefined || !g.hasNode(u.id)) continue;
       const next: RenderNode = { ...cur, ...u };
+      if (next.x !== cur.x || next.y !== cur.y) moved.add(u.id);
       this.nodes.set(u.id, next);
       g.replaceNodeAttributes(u.id, this.nodeAttrs(next));
       if (this.isDecorated(next)) this.decorated.add(u.id);
       else this.decorated.delete(u.id);
     }
     for (const id of delta.removeNodes ?? []) {
-      if (g.hasNode(id)) g.dropNode(id);
+      if (g.hasNode(id)) {
+        // graphology drops the incident edges with the node; keep the ones still wanted so they return with it. O(degree).
+        g.forEachEdge(id, (key) => {
+          const set = this.waiting.get(id);
+          if (set === undefined) this.waiting.set(id, new Set([key]));
+          else set.add(key);
+        });
+        g.dropNode(id);
+        moved.add(id);
+      }
       this.nodes.delete(id);
       this.decorated.delete(id);
-      for (const [eid, e] of this.edges) if (e.source === id || e.target === id) this.edges.delete(eid);
     }
+    for (const n of delta.addNodes ?? []) this.releaseWaitingEdges(n.id);
     for (const e of delta.addEdges ?? []) {
-      if (!g.hasNode(e.source) || !g.hasNode(e.target) || e.source === e.target) continue;
+      if (e.source === e.target) continue;
       this.edges.set(e.id, e);
-      if (g.hasEdge(e.id)) g.replaceEdgeAttributes(e.id, this.edgeAttrs(e));
-      else g.addDirectedEdgeWithKey(e.id, e.source, e.target, this.edgeAttrs(e));
+      this.placeEdge(e);
     }
     for (const u of delta.updateEdges ?? []) {
       const cur = this.edges.get(u.id);
-      if (cur === undefined || !g.hasEdge(u.id)) continue;
+      if (cur === undefined) continue;
       const next: RenderEdge = { ...cur, ...u };
       this.edges.set(u.id, next);
-      g.replaceEdgeAttributes(u.id, this.edgeAttrs(next));
+      if (g.hasEdge(u.id)) g.replaceEdgeAttributes(u.id, this.edgeAttrs(next));
     }
     for (const id of delta.removeEdges ?? []) {
       if (g.hasEdge(id)) g.dropEdge(id);
       this.edges.delete(id);
     }
-    this.hulls = this.hulls.map(({ hull }) => ({ hull, polygon: this.hullPolygon(hull) }));
+    if (moved.size > 0) {
+      this.geometryVersion++;
+      this.refreshHullsFor(moved);
+    }
     this.sigma?.scheduleRender();
   }
 
@@ -253,6 +373,7 @@ class SigmaAdapter implements RendererAdapter {
     this.theme = t;
     for (const [id, n] of this.nodes) if (this.graph.hasNode(id)) this.graph.replaceNodeAttributes(id, this.nodeAttrs(n));
     for (const [id, e] of this.edges) if (this.graph.hasEdge(id)) this.graph.replaceEdgeAttributes(id, this.edgeAttrs(e));
+    for (const entry of this.hulls) entry.colors = null;
     // Sigma re-evaluates the stage style only on a graph-state change and `refreshStageStyle` is private, so a theme
     // switch sets the container background itself (measured in a real browser by src/canvas/perf/run.mjs).
     if (this.el !== null) this.el.style.backgroundColor = t.bg;
@@ -268,8 +389,26 @@ class SigmaAdapter implements RendererAdapter {
     return convexHull(pts);
   }
 
+  /** Recomputes the polygon of every hull that has one of `ids` as a member (a hull's members change position with them). */
+  private refreshHullsFor(ids: Iterable<NodeId>): void {
+    const touched = new Set<HullEntry>();
+    for (const id of ids) for (const entry of this.hullsByNode.get(id) ?? []) touched.add(entry);
+    for (const entry of touched) {
+      entry.polygon = this.hullPolygon(entry.hull);
+      entry.view = null;
+    }
+  }
+
   setHulls(h: readonly RenderHull[]): void {
-    this.hulls = h.map((hull) => ({ hull, polygon: this.hullPolygon(hull) }));
+    this.hulls = h.map((hull): HullEntry => ({ hull, polygon: this.hullPolygon(hull), view: null, colors: null }));
+    this.hullsByNode = new Map();
+    for (const entry of this.hulls) {
+      for (const id of entry.hull.memberIds) {
+        const list = this.hullsByNode.get(id);
+        if (list === undefined) this.hullsByNode.set(id, [entry]);
+        else list.push(entry);
+      }
+    }
     this.sigma?.scheduleRender();
   }
 
@@ -306,11 +445,26 @@ class SigmaAdapter implements RendererAdapter {
     this.setCamera({ x: (b.minX + b.maxX) / 2, y: (b.minY + b.maxY) / 2, ratio: Math.min(1, Math.max(0.02, span * 1.25, known.length === 1 ? 0.1 : 0)) }, opts);
   }
 
+  /**
+   * The container rect, read once per synchronous batch: callers project hundreds of points in one go (stub buttons, the
+   * focus-level label filter) and a `getBoundingClientRect` per point forces layout each time. The memo is dropped at the
+   * next microtask, so a later task always sees a fresh rect (the page may have scrolled or resized in between).
+   */
+  private clientRect(el: HTMLElement): DOMRect {
+    if (this.clientRectCache === null) {
+      this.clientRectCache = el.getBoundingClientRect();
+      queueMicrotask(() => {
+        this.clientRectCache = null;
+      });
+    }
+    return this.clientRectCache;
+  }
+
   graphToClient(p: XYPoint): XYPoint {
     const sigma = this.sigma;
     if (sigma === null || this.el === null) return { x: p.x, y: p.y };
     const v = sigma.graphToViewport(p);
-    const r = this.el.getBoundingClientRect();
+    const r = this.clientRect(this.el);
     return { x: r.left + v.x, y: r.top + v.y };
   }
 
@@ -321,13 +475,31 @@ class SigmaAdapter implements RendererAdapter {
   }
 
   setPositions(p: ReadonlyMap<NodeId, XYPoint>): void {
+    const moved: NodeId[] = [];
     for (const [id, pos] of p) {
       if (!this.graph.hasNode(id)) continue;
       this.graph.mergeNodeAttributes(id, { x: pos.x, y: pos.y });
       const cur = this.nodes.get(id);
       if (cur !== undefined) this.nodes.set(id, { ...cur, x: pos.x, y: pos.y });
+      moved.push(id);
+    }
+    if (moved.length > 0) {
+      this.geometryVersion++;
+      this.refreshHullsFor(moved);
     }
     this.sigma?.scheduleRender();
+  }
+
+  ensureVisible(id: NodeId, opts: { animate: boolean }): void {
+    const sigma = this.sigma;
+    if (sigma === null || !this.graph.hasNode(id)) return;
+    const at = { x: this.graph.getNodeAttribute(id, 'x'), y: this.graph.getNodeAttribute(id, 'y') };
+    const v = sigma.graphToViewport(at);
+    const { width, height } = sigma.getDimensions();
+    if (v.x >= VISIBLE_MARGIN_PX && v.x <= width - VISIBLE_MARGIN_PX && v.y >= VISIBLE_MARGIN_PX && v.y <= height - VISIBLE_MARGIN_PX) return;
+    // The camera lives in sigma's framed-graph space (as in `fitTo`); centring changes x / y only, never the zoom.
+    const framed = sigma.graphToFramedGraph(at);
+    this.setCamera({ x: framed.x, y: framed.y }, opts.animate ? { animate: true, durationMs: CAMERA_ANIMATION_MS } : { animate: false });
   }
 
   nearestInDirection(from: NodeId, dir: Direction): NodeId | null {
@@ -359,21 +531,29 @@ class SigmaAdapter implements RendererAdapter {
     if (theme === null) return;
     ctx.font = `12px ${FONT}`;
     ctx.textAlign = 'center';
-    for (const { hull, polygon } of this.hulls) {
-      if (polygon.length < 3) continue;
-      const poly = padPolygon(polygon.map((p) => sigma.graphToViewport(p)), HULL_PADDING_PX);
-      const base = this.color(hull.slot);
+    const cam = sigma.getCamera().getState();
+    const viewKey = `${cam.x}|${cam.y}|${cam.ratio}|${cam.angle}|${width}x${height}|${this.geometryVersion}`;
+    for (const entry of this.hulls) {
+      if (entry.polygon.length < 3) continue;
+      if (entry.view === null || entry.view.key !== viewKey) {
+        const outline = padPolygon(entry.polygon.map((p) => sigma.graphToViewport(p)), HULL_PADDING_PX);
+        entry.view = { key: viewKey, outline, label: centroid(outline) };
+      }
+      if (entry.colors === null) {
+        const base = this.color(entry.hull.slot);
+        entry.colors = { fill: hexToRgba(base, HULL_FILL_ALPHA), stroke: hexToRgba(base, HULL_STROKE_ALPHA) };
+      }
+      const { outline, label } = entry.view;
       ctx.beginPath();
-      poly.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+      outline.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
       ctx.closePath();
-      ctx.fillStyle = hexToRgba(base, HULL_FILL_ALPHA);
+      ctx.fillStyle = entry.colors.fill;
       ctx.fill();
       ctx.lineWidth = HULL_STROKE_PX;
-      ctx.strokeStyle = hexToRgba(base, HULL_STROKE_ALPHA);
+      ctx.strokeStyle = entry.colors.stroke;
       ctx.stroke();
-      const c = centroid(poly);
       ctx.fillStyle = theme.text;
-      ctx.fillText(hull.label, c.x, c.y);
+      ctx.fillText(entry.hull.label, label.x, label.y);
     }
     for (const id of this.decorated) {
       const n = this.nodes.get(id);
@@ -421,6 +601,6 @@ class SigmaAdapter implements RendererAdapter {
   }
 }
 
-export function createSigmaAdapter(): RendererAdapter {
-  return new SigmaAdapter();
+export function createSigmaAdapter(options: SigmaAdapterOptions = {}): RendererAdapter {
+  return new SigmaAdapter(options);
 }

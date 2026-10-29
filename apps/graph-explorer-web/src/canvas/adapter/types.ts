@@ -73,6 +73,11 @@ export interface RendererCapabilities {
   hulls: boolean;
   nodeShapes: readonly NodeShape[];
   webgl2Required: boolean;
+  /**
+   * The renderer itself labels the hovered node (sigma forces `isHovered` labels visible). The canvas then keeps one label
+   * slot free so the hovered node can never push the drawn labels past the level budget (AC-G43, AC-UI6).
+   */
+  forcesHoverLabel: boolean;
 }
 
 export interface RendererEvents {
@@ -113,6 +118,11 @@ export interface RendererAdapter {
   setPositions(p: ReadonlyMap<NodeId, XYPoint>): void;
   /** Keyboard navigation. */
   nearestInDirection(from: NodeId, dir: Direction): NodeId | null;
+  /**
+   * Pan (never zoom) the camera just enough that `id` is on screen; a node already inside the viewport leaves the
+   * camera untouched. Used after every keyboard-focus move, because `nearestInDirection` searches all nodes (AC-UI45).
+   */
+  ensureVisible(id: NodeId, opts: { animate: boolean }): void;
   screenshot?(): Promise<Blob>;
 }
 

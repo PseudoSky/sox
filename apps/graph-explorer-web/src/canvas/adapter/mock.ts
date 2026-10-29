@@ -29,17 +29,20 @@ export interface MockRendererOptions {
   failMount?: boolean;
   /** Fixed client offset added by `graphToClient` (default 0,0). */
   clientOrigin?: XYPoint;
+  /**
+   * Makes the mock camera-aware: `graphToViewport` becomes `(p - camera.xy) / ratio + size / 2` (graph units, a flat 2D
+   * simplification of sigma's framed graph) and `ensureVisible` pans for real. Without it projection is the identity.
+   */
+  viewport?: { width: number; height: number };
+  /** Reports `capabilities.forcesHoverLabel` (sigma does; the default mock does not). */
+  forcesHoverLabel?: boolean;
 }
 
+/** Margin (viewport px) inside which a node counts as "not safely on screen" for `ensureVisible`. */
+const VISIBLE_MARGIN_PX = 24;
+
 export class MockRendererAdapter implements RendererAdapter {
-  readonly capabilities: RendererCapabilities = {
-    id: 'mock',
-    maxComfortableNodes: 2000,
-    edgeDash: true,
-    hulls: true,
-    nodeShapes: ['circle', 'square', 'diamond', 'triangle'],
-    webgl2Required: false,
-  };
+  readonly capabilities: RendererCapabilities;
 
   readonly calls: MockCall[] = [];
   readonly nodes = new Map<NodeId, RenderNode>();
@@ -52,7 +55,17 @@ export class MockRendererAdapter implements RendererAdapter {
   private camera: CameraState = { x: 0.5, y: 0.5, ratio: 1, angle: 0 };
   private events: RendererEvents | null = null;
 
-  constructor(private readonly options: MockRendererOptions = {}) {}
+  constructor(private readonly options: MockRendererOptions = {}) {
+    this.capabilities = {
+      id: 'mock',
+      maxComfortableNodes: 2000,
+      edgeDash: true,
+      hulls: true,
+      nodeShapes: ['circle', 'square', 'diamond', 'triangle'],
+      webgl2Required: false,
+      forcesHoverLabel: options.forcesHoverLabel === true,
+    };
+  }
 
   private record(method: string, ...args: unknown[]): void {
     this.calls.push({ method, args });
@@ -127,9 +140,29 @@ export class MockRendererAdapter implements RendererAdapter {
     this.record('fitTo', ids, opts);
   }
 
+  /** Camera-aware only when `options.viewport` is set; the identity otherwise. */
+  graphToViewport(p: XYPoint): XYPoint {
+    const vp = this.options.viewport;
+    if (vp === undefined) return { x: p.x, y: p.y };
+    return { x: (p.x - this.camera.x) / this.camera.ratio + vp.width / 2, y: (p.y - this.camera.y) / this.camera.ratio + vp.height / 2 };
+  }
+
   graphToClient(p: XYPoint): XYPoint {
     const o = this.options.clientOrigin ?? { x: 0, y: 0 };
-    return { x: p.x + o.x, y: p.y + o.y };
+    const v = this.graphToViewport(p);
+    return { x: v.x + o.x, y: v.y + o.y };
+  }
+
+  ensureVisible(id: NodeId, opts: { animate: boolean }): void {
+    this.record('ensureVisible', id, opts);
+    const vp = this.options.viewport;
+    const n = this.nodes.get(id);
+    if (vp === undefined || n === undefined) return;
+    const v = this.graphToViewport(n);
+    const inside = v.x >= VISIBLE_MARGIN_PX && v.x <= vp.width - VISIBLE_MARGIN_PX && v.y >= VISIBLE_MARGIN_PX && v.y <= vp.height - VISIBLE_MARGIN_PX;
+    if (inside) return;
+    this.camera = { ...this.camera, x: n.x, y: n.y };
+    this.events?.onCameraChange({ ...this.camera });
   }
 
   nodePositions(): ReadonlyMap<NodeId, XYPoint> {
