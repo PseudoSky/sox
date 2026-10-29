@@ -23,7 +23,12 @@ export function describeNode(n: { label: string; kind: string; degree?: number }
   return `${n.label}, ${n.kind}${connections}`;
 }
 
-/** `NodeDetail.content` is cut at this many bytes by the server (the wire contract: "truncated to 64 KiB"). */
+/**
+ * `NodeDetail.content` is cut at this many bytes by the server (the wire contract, `NodeDetail.content` in
+ * `@adhd/sox-graph-source/wire`: "truncated to 64 KiB"; the adapter-side `CONTENT_MAX_BYTES` in
+ * `libs/graph-source/src/adapters/gitnexus/model.ts`). The wire entry the app imports carries types only, so the number
+ * is restated here once and every panel reads it from here.
+ */
 export const CONTENT_MAX_BYTES = 64 * 1024;
 
 /** "64 KiB" for a byte count that is a whole number of KiB. */

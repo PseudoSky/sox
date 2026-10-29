@@ -147,8 +147,9 @@ export function SearchBoxConnected(props: Pick<PanelOptions, 'onCenterNode' | 'o
     const id = hit.node.id;
     st.select(id);
     st.focus(id);
-    const load = hit.node.meta !== undefined ? st.expandCommunity(id) : st.expandNeighbourhood(id, { depth: 1, direction: 'both' });
-    void guarded(store, `root:nbr:${id}:search`, () => load).then(() => {
+    const load = (): Promise<unknown> =>
+      hit.node.meta !== undefined ? store.getState().expandCommunity(id) : store.getState().expandNeighbourhood(id, { depth: 1, direction: 'both' });
+    void guarded(store, hit.node.meta !== undefined ? `root:mem:${id}` : `root:nbr:${id}:search`, load).then(() => {
       if (store.getState().nodes[id] !== undefined) props.onCenterNode?.(id);
     });
   };

@@ -16,7 +16,7 @@ import { useState, type ReactElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { UiRequestError } from '../api/errors';
 import { SEARCH_DEBOUNCE_MS } from '../state/limits';
-import { SCHEMA, SOURCE, deferred, edge, node, source, win } from '../test/builders';
+import { SCHEMA, SOURCE, deferred, edge, meta, node, source, win } from '../test/builders';
 import { SearchBoxConnected } from './connected';
 import { renderPanel } from './render.testing';
 import { SearchBox } from './SearchBox';
@@ -44,11 +44,14 @@ beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
 
 describe('SearchBox never shows or picks results of another query or source (H1)', () => {
-  it('1fdcd72f AC-G45 AC-UI14 hides the previous query\'s hits while the new one is debounced and in flight, and cannot pick them', async () => {
+  it('1fdcd72f AC-G45 AC-UI14 hides the previous query\'s hits while the new one is debounced and in flight, and cannot pick them (connected)', async () => {
     const second = deferred<SearchPage>();
     const searchNodes = vi.fn(async (_s: string, q: string) => (q === 'val' ? page('n1', 'n2', 'n3') : second.promise));
-    const onPick = vi.fn();
-    renderPanel(<Host onPick={onPick} />, { api: { searchNodes } });
+    const onCenterNode = vi.fn();
+    const h = renderPanel(<SearchBoxConnected onCenterNode={onCenterNode} />, { api: { searchNodes } });
+    await act(async () => {
+      await h.store.getState().setSource('s', SOURCE);
+    });
     input().focus();
     type('val');
     await advance(SEARCH_DEBOUNCE_MS);
@@ -62,16 +65,45 @@ describe('SearchBox never shows or picks results of another query or source (H1)
     expect(hitsOnScreen()).toEqual([]);
     expect(input()).not.toHaveAttribute('aria-activedescendant');
     fireEvent.keyDown(input(), { key: 'Enter' });
-    expect(onPick).not.toHaveBeenCalled();
+    expect(h.store.getState().selectedId).toBeNull();
 
     await advance(SEARCH_DEBOUNCE_MS);
     // Request in flight: still no stale options (keepPreviousData would otherwise show the old page).
     expect(searchNodes.mock.calls.at(-1)?.[1]).toBe('valx');
     expect(hitsOnScreen()).toEqual([]);
+    fireEvent.keyDown(input(), { key: 'ArrowDown' });
+    fireEvent.keyDown(input(), { key: 'Enter' });
+    expect(h.store.getState().selectedId).toBeNull();
 
     second.resolve(page('m1'));
     await advance(0);
     expect(hitsOnScreen()).toEqual(['m1']);
+    expect(input()).not.toHaveAttribute('aria-activedescendant');
+  });
+
+  it('1fdcd72f AC-G45 clearing and retyping never resurfaces the cleared query\'s hits', async () => {
+    const again = deferred<SearchPage>();
+    let calls = 0;
+    const searchNodes = vi.fn(async () => (++calls === 1 ? page('n1', 'n2') : again.promise));
+    const h = renderPanel(<SearchBoxConnected />, { api: { searchNodes } });
+    await act(async () => {
+      await h.store.getState().setSource('s', SOURCE);
+    });
+    input().focus();
+    type('val');
+    await advance(SEARCH_DEBOUNCE_MS);
+    await advance(0);
+    expect(hitsOnScreen()).toEqual(['n1', 'n2']);
+    type('');
+    await advance(SEARCH_DEBOUNCE_MS);
+    expect(hitsOnScreen()).toEqual([]);
+    type('vb');
+    expect(hitsOnScreen()).toEqual([]);
+    await advance(SEARCH_DEBOUNCE_MS);
+    expect(hitsOnScreen()).toEqual([]);
+    again.resolve(page('b1'));
+    await advance(0);
+    expect(hitsOnScreen()).toEqual(['b1']);
   });
 
   it('1fdcd72f AC-G45 hides the previous source\'s hits after a source switch (searchQuery survives setSource) and does not pick them', async () => {
@@ -259,6 +291,50 @@ describe('connected pick centres only once the node is in the store (M1)', () =>
     await advance(0);
     await advance(0);
     expect(seen).toEqual([{ id: 'far1', inStore: true }]);
+  });
+
+  it('1fdcd72f AC-UI15 centres a loaded community hit after its members have loaded', async () => {
+    const onCenterNode = vi.fn();
+    const h = renderPanel(<SearchBoxConnected onCenterNode={onCenterNode} />, {
+      api: {
+        searchNodes: async () => ({ hits: [{ node: meta('c1', 9), score: 1 }] }),
+        getOverview: async () => win([meta('c1', 9)]),
+      },
+    });
+    await act(async () => {
+      await h.store.getState().setSource('s', SOURCE);
+    });
+    input().focus();
+    type('com');
+    await advance(SEARCH_DEBOUNCE_MS);
+    await advance(0);
+    fireEvent.click(screen.getByTestId('search-hit-c1'));
+    await advance(0);
+    await advance(0);
+    expect(h.fake.mocks.getCommunityMembers).toHaveBeenCalledTimes(1);
+    expect(onCenterNode).toHaveBeenCalledWith('c1');
+  });
+
+  it('1fdcd72f AC-UI15 a rejecting expand is reported once and its retry runs the expand again', async () => {
+    const h = renderPanel(<SearchBoxConnected onCenterNode={() => undefined} />, { api: { searchNodes: async () => page('far1') } });
+    await act(async () => {
+      await h.store.getState().setSource('s', SOURCE);
+    });
+    const expand = vi.fn(async () => Promise.reject(new Error('expand exploded')));
+    h.store.setState({ expandNeighbourhood: expand });
+    input().focus();
+    type('far');
+    await advance(SEARCH_DEBOUNCE_MS);
+    await advance(0);
+    fireEvent.click(screen.getByTestId('search-hit-far1'));
+    await advance(0);
+    await advance(0);
+    expect(expand).toHaveBeenCalledTimes(1);
+    expect(Object.values(h.store.getState().errors).map((e) => e.message).join('|')).toContain('expand exploded');
+    await act(async () => {
+      await h.store.getState().retryFailed();
+    });
+    expect(expand).toHaveBeenCalledTimes(2); // a fresh call, not the same rejected promise awaited again
   });
 
   it('1fdcd72f AC-UI15 never asks the camera to centre a node that failed to load, and leaks no rejection', async () => {

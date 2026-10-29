@@ -2,7 +2,7 @@
  * ErrorDetails (UI-SPEC-states section 4; 1fdcd72f AC-UI24): every `UiError` renders through this one component:
  * headline by code, then code, message, source, hint, status and retryable, then the action the table specifies.
  */
-import { useId, useState, type ReactElement } from 'react';
+import { useEffect, useId, useState, type ReactElement } from 'react';
 import type { UiError } from '../../api/errors';
 import { ERROR_ACTION_LABEL, ERROR_COPY } from './error-copy';
 
@@ -13,6 +13,23 @@ export interface ErrorDetailsProps {
 }
 
 type CopyState = 'idle' | 'copied' | 'failed';
+
+/**
+ * A polite live region that is already in the document, empty, when its text arrives. Assistive technology announces
+ * changes to an existing live region reliably, but often stays silent for one that is inserted already filled, and an
+ * error nearly always appears after the user acted.
+ */
+function LiveSummary(props: { text: string }): ReactElement {
+  const [announced, setAnnounced] = useState('');
+  useEffect(() => {
+    setAnnounced(props.text);
+  }, [props.text]);
+  return (
+    <span className="gx-visually-hidden" role="status" data-testid="error-live">
+      {announced}
+    </span>
+  );
+}
 
 export function ErrorDetails(props: ErrorDetailsProps): ReactElement {
   const { error, onRetry, onAction } = props;
@@ -90,13 +107,8 @@ export function ErrorDetails(props: ErrorDetailsProps): ReactElement {
       data-testid="error-details"
       data-error-code={error.code}
     >
-      {/* An error is usually inserted after the user acted, and a group is not announced on insertion: a polite status
-          carries the summary (a blocking error is already an assertive alert). */}
-      {blocking ? null : (
-        <span className="gx-visually-hidden" role="status">
-          {`${copy.headline}: ${error.message}`}
-        </span>
-      )}
+      {/* A group is not announced on insertion; the summary rides on a polite status (a blocking error is already an assertive alert). */}
+      {blocking ? null : <LiveSummary text={`${copy.headline}: ${error.message}`} />}
       <h3 id={headingId} className="gx-error__headline">
         {copy.headline}
       </h3>

@@ -2,7 +2,7 @@
  * Status-component corrections for 1fdcd72f (bucket G-9c). Seeded faults (red before green, recorded 2026-10-29):
  *   M3a LiveAnnouncer swapped text only: identical consecutive text caused no DOM mutation   -> both "mutates the live region" tests failed
  *   M2  ErrorDetails rendered 'Retry with fewer nodes' with no onAction to receive it        -> "offers ... only when" / inspector tests failed
- *   M3b ErrorDetails non-blocking errors had no live role when inserted after interaction   -> "announces a later-inserted non-blocking error" failed
+ *   M3b ErrorDetails non-blocking errors had no live region that existed before its text arrived -> "announces a later-inserted ..." / "exists empty first" failed
  *   L11 BannerStack dismissal dropped focus to body; `expanded` outlived the overflow        -> the two BannerStack tests failed
  */
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
@@ -120,6 +120,30 @@ describe('ErrorDetails', () => {
     expect(screen.queryByRole('alert')).toBeNull();
     // The structured section is still a labelled group for navigation.
     expect(screen.getByRole('group', { name: 'Source is busy' })).toBeInTheDocument();
+  });
+
+  it('1fdcd72f AC-G46 the live status exists empty first and receives its text afterwards (an existing live region, not one inserted filled)', () => {
+    const records: MutationRecord[] = [];
+    const mo = new MutationObserver((r) => records.push(...r));
+    mo.observe(document.body, { childList: true, characterData: true, subtree: true });
+    render(<ErrorDetails error={{ code: 'E_SOURCE_BUSY', message: 'busy right now', retryable: true }} onRetry={() => undefined} />);
+    records.push(...mo.takeRecords());
+    mo.disconnect();
+    const live = screen.getByTestId('error-live');
+    const insertedAt = records.findIndex((r) => [...r.addedNodes].some((n) => n === live || n.contains(live)));
+    const filledAt = records.findIndex((r) => r.target === live && [...r.addedNodes].some((n) => n.nodeType === Node.TEXT_NODE));
+    expect(insertedAt).toBeGreaterThanOrEqual(0);
+    expect(filledAt).toBeGreaterThan(insertedAt);
+    // At the moment the region was inserted it held no text.
+    expect(live).toHaveTextContent('Source is busy: busy right now');
+  });
+
+  it('1fdcd72f AC-G46 a changed error updates the same live region', () => {
+    const { rerender } = render(<ErrorDetails error={{ code: 'E_SOURCE_BUSY', message: 'first', retryable: true }} />);
+    const live = screen.getByTestId('error-live');
+    rerender(<ErrorDetails error={{ code: 'E_SOURCE_BUSY', message: 'second', retryable: true }} />);
+    expect(screen.getByTestId('error-live')).toBe(live);
+    expect(live).toHaveTextContent('Source is busy: second');
   });
 
   it('1fdcd72f AC-G46 a blocking error is one assertive alert and no extra status', () => {
