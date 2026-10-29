@@ -1,7 +1,10 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import type { ReactElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BASE, errorResponse, fakeFetch, jsonResponse } from '../test/fakes';
-import { SCHEMA, SOURCE, meta, win } from '../test/builders';
+import { SCHEMA, SOURCE, fakeApi, meta, win } from '../test/builders';
+import { UiRequestError } from '../api/errors';
+import { useGraphStore } from '../state/context';
 import type { LayoutEngine } from '../state/layout-engine';
 import { GraphExplorerApp } from './GraphExplorerApp';
 import { useTheme } from './theme';
@@ -153,12 +156,50 @@ describe('GraphExplorerApp shell', () => {
       return jsonResponse({ code: 'not_found', message: 'x' }, 404);
     });
     render(<GraphExplorerApp apiBase={BASE} fetch={f.fetch} probeWebGl2={() => true} />);
-    const alert = await screen.findByRole('alert');
+    const alert = await screen.findByTestId('banner-source-unavailable');
+    expect(alert.getAttribute('role')).toBe('alert');
     expect(alert.textContent).toContain('The graph service is down');
     expect(f.calls.some((r) => new URL(r.url).pathname.endsWith('/get-overview'))).toBe(false);
     fireEvent.click(within(alert).getByRole('button', { name: 'Retry' }));
     await waitFor(() => expect(f.calls.some((r) => new URL(r.url).pathname.endsWith('/get-overview'))).toBe(true));
     expect(listAttempts).toBe(2);
-    await waitFor(() => expect(screen.queryByTestId('sources-error')).toBeNull());
+    await waitFor(() => expect(screen.queryByTestId('banner-source-unavailable')).toBeNull());
+  });
+
+  it('9ff9ba0e AC-UI40 a source list that is unreachable raises the store offline banner with a Retry that refetches (M2)', async () => {
+    let attempts = 0;
+    const f = fakeApi({
+      listSources: async () => {
+        attempts++;
+        if (attempts === 1) throw new UiRequestError({ code: 'E_NETWORK', message: 'Failed to fetch', retryable: true });
+        return [SOURCE];
+      },
+      getOverview: async () => win([meta('c1', 3)]),
+    });
+    let banners: string[] = [];
+    function Probe(): null {
+      const ids = useGraphStore((s) => s.banners.map((b) => b.id).join(','));
+      banners = ids === '' ? [] : ids.split(',');
+      return null;
+    }
+    render(<GraphExplorerApp api={f.api} probeWebGl2={() => true} slots={{ overlays: <Probe /> }} />);
+    await waitFor(() => expect(banners).toEqual(['offline']));
+    expect(f.mocks.getOverview).not.toHaveBeenCalled();
+    fireEvent.click(await screen.findByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(f.mocks.getOverview).toHaveBeenCalled());
+    expect(attempts).toBe(2);
+    await waitFor(() => expect(banners).toEqual([]));
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('9ff9ba0e AC-UI39 the default banner renderer yields to a mounted banners slot, which receives the same store data (M2)', async () => {
+    const f = fakeApi({ listSources: async () => { throw new UiRequestError({ code: 'E_INTERNAL', message: 'down', retryable: false }); } });
+    function Slot(): ReactElement {
+      const ids = useGraphStore((s) => s.banners.map((b) => b.id).join(','));
+      return <span data-testid="slot">{ids}</span>;
+    }
+    render(<GraphExplorerApp api={f.api} probeWebGl2={() => true} slots={{ banners: <Slot /> }} />);
+    await waitFor(() => expect(screen.getByTestId('slot').textContent).toBe('source-unavailable'));
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 });

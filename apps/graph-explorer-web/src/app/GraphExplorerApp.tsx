@@ -5,14 +5,14 @@
  * No authentication, no WebSocket: the only traffic is the nine GET operations under `/api`.
  */
 import { QueryClientProvider } from '@tanstack/react-query';
-import { useMemo, type ReactElement, type ReactNode } from 'react';
+import { useEffect, useMemo, type ReactElement, type ReactNode } from 'react';
 import { createApiClient, type ApiClientOptions } from '../api/client';
-import { toUiError } from '../api/errors';
 import { createGraphApi, type GraphApi } from '../api/graph-api';
 import { GraphApiProvider, createQueryClient, useGraphApi, useSources } from '../api/hooks';
-import { GraphStoreProvider, useCreateGraphStore, useGraphStore } from '../state/context';
+import { GraphStoreProvider, useCreateGraphStore, useGraphStore, useGraphStoreApi } from '../state/context';
 import type { LayoutEngine } from '../state/layout-engine';
 import type { ViewMode } from '../state/types';
+import { DefaultBanners } from './DefaultBanners';
 import { ThemeProvider, type ThemeProviderProps } from './theme';
 import { UrlStateBridge, type UrlStateBridgeProps } from './UrlStateBridge';
 import { WebGl2Gate } from './webgl';
@@ -62,7 +62,20 @@ function Shell(props: ShellProps): ReactElement {
   const sources = useSources();
   const view = useGraphStore((s) => s.view);
   const webgl2Available = useGraphStore((s) => s.webgl2Available);
+  const store = useGraphStoreApi();
   const { slots } = props;
+  const { isError, isSuccess, error, errorUpdatedAt, refetch } = sources;
+  // A failed source list is store data like every other banner (AC-UI40); Retry refetches it, and the bridge boots
+  // from the first successful list.
+  useEffect(() => {
+    if (isError) {
+      store.getState().reportFailure('sources', error, async () => {
+        await refetch();
+      });
+    } else if (isSuccess) {
+      store.getState().reportRecovered('sources');
+    }
+  }, [store, isError, isSuccess, error, errorUpdatedAt, refetch]);
   return (
     <div className="gx-app">
       <a className="gx-skip-link" href="#gx-stage">
@@ -78,19 +91,7 @@ function Shell(props: ShellProps): ReactElement {
         <h1 className="gx-visually-hidden">Graph explorer</h1>
         {slots.header}
       </header>
-      {(slots.banners !== undefined || sources.isError) && (
-        <div className="gx-banners">
-          {sources.isError && (
-            <div role="alert" className="gx-banner gx-banner--error" data-testid="sources-error">
-              <span>{`Could not load the source list: ${toUiError(sources.error).message}`}</span>{' '}
-              <button type="button" onClick={() => void sources.refetch()} disabled={sources.isFetching}>
-                Retry
-              </button>
-            </div>
-          )}
-          {slots.banners}
-        </div>
-      )}
+      <div className="gx-banners">{slots.banners ?? <DefaultBanners />}</div>
       <section className="gx-rail" aria-label="Filters">
         {slots.rail}
       </section>

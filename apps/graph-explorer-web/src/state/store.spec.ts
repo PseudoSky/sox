@@ -670,3 +670,22 @@ describe('edge query chunker budget (parameter only; the byte-budget wiring is G
     expect(f.mocks.getEdgesBetween).toHaveBeenCalledTimes(4);
   });
 });
+
+describe('failures reported from outside the store (M2)', () => {
+  it('9ff9ba0e AC-UI40 reportFailure raises offline for E_NETWORK and source-unavailable otherwise, registers Retry, and reportRecovered clears it', async () => {
+    const { store } = setup();
+    let retried = 0;
+    store.getState().reportFailure('sources', new UiRequestError({ code: 'E_NETWORK', message: 'x', retryable: true }), async () => void retried++);
+    expect(store.getState().banners.map((b) => b.id)).toEqual(['offline']);
+    await store.getState().runBannerAction('offline', 'retry');
+    expect(retried).toBe(1);
+    store.getState().reportFailure('sources', new UiRequestError({ code: 'E_INTERNAL', message: 'boom', retryable: false }), async () => void retried++);
+    expect(store.getState().banners.map((b) => b.id)).toContain('source-unavailable');
+    expect(store.getState().errors['sources']?.code).toBe('E_INTERNAL');
+    await store.getState().runBannerAction('source-unavailable', 'retry');
+    expect(retried).toBe(2);
+    store.getState().reportRecovered('sources');
+    expect(store.getState().banners).toEqual([]);
+    expect(store.getState().errors['sources']).toBeUndefined();
+  });
+});

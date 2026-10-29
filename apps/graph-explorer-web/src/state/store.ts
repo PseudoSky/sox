@@ -110,6 +110,13 @@ export interface GraphStoreActions {
   clearError(scope: string): void;
   /** Re-issue the requests that failed with a retryable error (the offline banner's Retry). */
   retryFailed(): Promise<void>;
+  /**
+   * Report a failure that happened outside the store (the source list): records the error, raises the `offline` banner
+   * for `E_NETWORK` and a `source-unavailable` banner for every other error, and registers `retry` for the Retry action.
+   */
+  reportFailure(scope: string, error: unknown, retry: () => Promise<void>): void;
+  /** The counterpart of `reportFailure`: the work succeeded, so its error, retry and banners go away. */
+  reportRecovered(scope: string): void;
 }
 
 export type GraphStoreValue = GraphStoreState & GraphStoreActions;
@@ -287,11 +294,11 @@ export function createGraphStore(deps: GraphStoreDeps): GraphStore {
     };
 
     /** Record a failed call: ignore aborts, remember retryable work, raise the matching banner. */
-    const fail = (scope: string, e: unknown, retry?: () => Promise<void>): void => {
+    const fail = (scope: string, e: unknown, retry?: () => Promise<void>, forceBanner = false): void => {
       const err: UiError = isUiError(e) ? e : toUiError(e);
       if (err.code === 'E_ABORTED') return;
       update((s) => ({ errors: { ...s.errors, [scope]: err } }));
-      if (retry !== undefined && err.retryable) failedOps.set(scope, retry);
+      if (retry !== undefined && (err.retryable || forceBanner)) failedOps.set(scope, retry);
       if (err.code === 'E_NETWORK') {
         pushBanner({
           id: 'offline',
@@ -301,7 +308,7 @@ export function createGraphStore(deps: GraphStoreDeps): GraphStore {
           actions: [{ id: 'retry', label: 'Retry' }],
           dismissible: false,
         });
-      } else if (err.code === 'E_SOURCE_UNAVAILABLE' || err.code === 'E_SOURCE_BUSY') {
+      } else if (err.code === 'E_SOURCE_UNAVAILABLE' || err.code === 'E_SOURCE_BUSY' || forceBanner) {
         pushBanner({
           id: 'source-unavailable',
           kind: 'source-unavailable',
@@ -801,6 +808,8 @@ export function createGraphStore(deps: GraphStoreDeps): GraphStore {
       },
       announce,
       clearError,
+      reportFailure: (scope, error, retry) => fail(scope, error, retry, true),
+      reportRecovered: succeed,
       retryFailed: async () => {
         const ops = [...failedOps.values()];
         failedOps.clear();
