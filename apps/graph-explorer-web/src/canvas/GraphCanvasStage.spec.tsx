@@ -210,7 +210,7 @@ describe('visible caps through the canvas', () => {
 });
 
 describe('re-render discipline', () => {
-  it('7aa7ca41 AC-UI7 hover and camera moves change store state but re-render neither the stage nor GraphCanvas', async () => {
+  it('7aa7ca41 AC-UI7 hover and camera moves change store state but re-render neither the stage nor GraphCanvas; the camera move hides the tooltip', async () => {
     const renderProbe = vi.fn();
     const canvasRenderProbe = vi.fn();
     const { store, mock } = await mount({ getOverview: async () => win([node('a'), node('b')], [edge('a', 'b')]) }, { stage: { renderProbe, canvasRenderProbe } });
@@ -228,7 +228,7 @@ describe('re-render discipline', () => {
     });
     expect(store.getState().hoveredId).toBe('a');
     expect(store.getState().camera.x).toBe(0.3);
-    expect(screen.getByTestId('node-tooltip')).toBeInTheDocument();
+    expect(screen.queryByTestId('node-tooltip')).toBeNull(); // anchored to a pointer position the pan just left behind
     expect(renderProbe.mock.calls.length).toBe(stage);
     expect(canvasRenderProbe.mock.calls.length).toBe(canvas);
   });

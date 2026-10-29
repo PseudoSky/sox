@@ -32,6 +32,8 @@ export interface GraphCanvasStageProps {
   /** Test seam: called on every render of the inner `GraphCanvas`. */
   canvasRenderProbe?: () => void;
   onBook?: (book: PositionBook) => void;
+  /** `t` on the canvas: the shell (G-11) shows the table view. Omitted until the shell wires it; the key is then a no-op. */
+  onToggleTable?: () => void;
   children?: ReactElement | null;
 }
 
@@ -161,6 +163,7 @@ export function GraphCanvasStage(props: GraphCanvasStageProps): ReactElement {
           onDragEnd={onDragEnd}
           onRendererError={onRendererError}
           onBook={onBook}
+          {...(props.onToggleTable !== undefined && { onToggleTable: props.onToggleTable })}
           {...(props.canvasRenderProbe !== undefined && { renderProbe: props.canvasRenderProbe })}
         />
         {activeSourceId !== null && !loadedOverview && overviewError === undefined && (

@@ -21,6 +21,7 @@ import { CANVAS_INSTRUCTIONS, CANVAS_INSTRUCTIONS_ID, CanvasKeyboardLayer, type 
 import { diffRender, emptySnapshot, isEmptyDelta, type RenderSnapshot } from './delta';
 import { createHoverController } from './hover';
 import { labelReducer } from './labels';
+import { disposeLayoutEngine } from './layout/engine';
 import { CAMERA_ANIMATION_MS, CAMERA_MIRROR_THROTTLE_MS, PLACE_BUDGET_MS } from './limits';
 import { NodeTooltip } from './NodeTooltip';
 import { anchorFor, mergePositions, seedAround } from './layout/merge';
@@ -67,6 +68,11 @@ export interface GraphCanvasProps {
   renderProbe?: () => void;
   /** Hands the position book to the stage (camera controls) and to specs that read placed positions. */
   onBook?: (book: PositionBook) => void;
+  /**
+   * `t` on the canvas asks the shell to show the table view. The table is not part of the canvas: G-11 (the app shell)
+   * wires this to `store.setView('table')`. Until then the shortcut is a no-op.
+   */
+  onToggleTable?: () => void;
 }
 
 const EMPTY_SET: ReadonlySet<NodeId> = new Set();
@@ -89,6 +95,9 @@ export function GraphCanvas(props: GraphCanvasProps): ReactElement {
   const hullKey = useRef('');
   const controller = useRef<AbortController | null>(null);
   const firstApply = useRef(true);
+  /** The latest label/render pass, set once the first layout has settled; the camera handler re-runs it at LOD 3. */
+  const redrawRef = useRef<(() => void) | null>(null);
+  const scheduleRelabelRef = useRef<() => void>(() => undefined);
   const nodeIndex = useRef(new Map<NodeId, WireNode>());
   const [mountError, setMountError] = useState<UiError | null>(null);
 
@@ -108,14 +117,29 @@ export function GraphCanvas(props: GraphCanvasProps): ReactElement {
     if (host === null) return undefined;
     let last = 0;
     let trailing: ReturnType<typeof setTimeout> | null = null;
+    let relabelTimer: ReturnType<typeof setTimeout> | null = null;
     let pending: CameraState | null = null;
     const flush = (): void => {
-      trailing = null;
+      // A leading-edge flush (wait <= 0) can run while an older trailing timer is still armed; that timer would fire
+      // inside the next throttle window and mirror twice, so it dies with the flush that supersedes it.
+      if (trailing !== null) {
+        clearTimeout(trailing);
+        trailing = null;
+      }
       if (pending !== null) {
         last = Date.now();
         propsRef.current.onCameraChange(pending);
         pending = null;
       }
+    };
+    // At the focus LOD labels go to the nodes inside the viewport, so a camera move must redo that pass. Trailing-throttled
+    // (never leading): the renderer's projection is only current once it has rendered the new camera.
+    scheduleRelabelRef.current = (): void => {
+      if (relabelTimer !== null || propsRef.current.lod !== 3) return;
+      relabelTimer = setTimeout(() => {
+        relabelTimer = null;
+        if (propsRef.current.lod === 3) redrawRef.current?.();
+      }, CAMERA_MIRROR_THROTTLE_MS);
     };
     const events: RendererEvents = {
       onNodeClick(id, mods) {
@@ -139,6 +163,9 @@ export function GraphCanvas(props: GraphCanvasProps): ReactElement {
       onStageClick: () => propsRef.current.onSelect(null, 'pointer'),
       onCameraChange(c) {
         bus.emit();
+        // The tooltip is anchored to a pointer position that the camera has just moved away from.
+        hover.hide();
+        scheduleRelabelRef.current();
         pending = c;
         const wait = CAMERA_MIRROR_THROTTLE_MS - (Date.now() - last);
         if (wait <= 0) flush();
@@ -164,6 +191,9 @@ export function GraphCanvas(props: GraphCanvasProps): ReactElement {
     firstApply.current = true;
     return () => {
       if (trailing !== null) clearTimeout(trailing);
+      if (relabelTimer !== null) clearTimeout(relabelTimer);
+      scheduleRelabelRef.current = () => undefined;
+      redrawRef.current = null;
       controller.current?.abort();
       hover.dispose();
       renderer.destroy();
@@ -185,6 +215,17 @@ export function GraphCanvas(props: GraphCanvasProps): ReactElement {
   // ---- sync graph -> renderer ----
   const { graph, styleBook, lod, searchMatchIds, pinnedIds, temporal, community, layoutEngine } = props;
   const { selectedId, keyboardFocusId } = props.selection;
+
+  // The store owns the engine and it outlives this component (a source switch remounts the canvas), so disposal only
+  // releases what the engine holds (its idle worker); the next job lazily starts a new one.
+  useEffect(() => () => disposeLayoutEngine(layoutEngine), [layoutEngine]);
+
+  // Hulls depend on membership only (positions are read by the renderer), so a selection / focus / search change must
+  // not regroup every node: recompute when the nodes, the style book or the community lookup change.
+  const hullPlan = useMemo(() => {
+    const hulls = selectHulls(graph.nodes, styleBook, community);
+    return { hulls, key: hulls.map((h) => `${h.id}:${h.slot}:${h.label}:${h.memberIds.join(',')}`).join('|') };
+  }, [graph.nodes, styleBook, community]);
   useEffect(() => {
     if (mountError !== null) return undefined;
     controller.current?.abort();
@@ -194,6 +235,13 @@ export function GraphCanvas(props: GraphCanvasProps): ReactElement {
     const draw = (): void => {
       const now = (propsRef.current.now ?? Date.now)();
       const positions = book.snapshot();
+      // The initial camera goes in before anything reads the projection, or the first viewport-filtered label pass would
+      // run against the renderer's default camera.
+      const firstPaint = firstApply.current && graph.nodes.some((n) => positions.has(n.id));
+      if (firstPaint) {
+        firstApply.current = false;
+        renderer.setCamera(propsRef.current.camera, { animate: false });
+      }
       const neighbours = neighbourSet(graph.edges, selectedId);
       const labels = labelReducer(graph.nodes, {
         lod,
@@ -203,6 +251,7 @@ export function GraphCanvas(props: GraphCanvasProps): ReactElement {
         matchIds: searchMatchIds,
         neighborIds: neighbours,
         inViewport: viewportFilter(renderer, stageRef.current, book, lod),
+        reserve: renderer.capabilities.forcesHoverLabel ? 1 : 0,
       });
       const ctx: RenderContext = {
         styleBook,
@@ -218,23 +267,23 @@ export function GraphCanvas(props: GraphCanvasProps): ReactElement {
       const { delta, next } = diffRender(snapshot.current, buildRenderNodes(graph, ctx), buildRenderEdges(graph, ctx));
       snapshot.current = next;
       if (!isEmptyDelta(delta)) renderer.apply(delta);
-      const hulls = selectHulls(graph.nodes, styleBook, community);
-      const key = hulls.map((h) => `${h.id}:${h.slot}:${h.label}:${h.memberIds.join(',')}`).join('|');
-      if (key !== hullKey.current) {
-        hullKey.current = key;
-        renderer.setHulls(hulls);
-      }
-      if (firstApply.current && next.nodes.size > 0) {
-        firstApply.current = false;
-        renderer.setCamera(propsRef.current.camera, { animate: false });
+      if (hullPlan.key !== hullKey.current) {
+        hullKey.current = hullPlan.key;
+        renderer.setHulls(hullPlan.hulls);
       }
       bus.emit();
+      // The renderer's projection is only current after its first render of the nodes just applied.
+      if (firstPaint) scheduleRelabelRef.current();
     };
 
     const missing = graph.nodes.filter((n) => !book.has(n.id));
     if (missing.length === 0) {
       draw();
-      return () => ac.abort();
+      redrawRef.current = draw;
+      return () => {
+        ac.abort();
+        if (redrawRef.current === draw) redrawRef.current = null;
+      };
     }
     void (async () => {
       try {
@@ -258,16 +307,21 @@ export function GraphCanvas(props: GraphCanvasProps): ReactElement {
         const left = missing.filter((n) => !book.has(n.id)).map((n) => n.id);
         if (left.length > 0) book.setMany(seedAround(anchorFor(missing, graph.edges, existing) ?? { x: 0, y: 0 }, left));
         draw();
+        redrawRef.current = draw;
       } catch (error) {
         if (isAbort(error) || ac.signal.aborted) return;
         console.warn('graph-explorer: layout failed', error);
         const fallback = seedAround(anchorFor(missing, graph.edges, book.snapshot()) ?? { x: 0, y: 0 }, missing.map((n) => n.id));
         book.setMany(mergePositions(book.snapshot(), fallback).added);
         draw();
+        redrawRef.current = draw;
       }
     })();
-    return () => ac.abort();
-  }, [renderer, graph, styleBook, lod, selectedId, keyboardFocusId, searchMatchIds, pinnedIds, temporal, community, layoutEngine, book, bus, mountError]);
+    return () => {
+      ac.abort();
+      if (redrawRef.current !== null) redrawRef.current = null;
+    };
+  }, [renderer, graph, styleBook, lod, selectedId, keyboardFocusId, searchMatchIds, pinnedIds, temporal, layoutEngine, hullPlan, book, bus, mountError]);
 
   // ---- derived values for the keyboard layer, tooltip and stubs ----
   const keyboardNodes = useMemo<KeyboardNode[]>(
@@ -275,10 +329,14 @@ export function GraphCanvas(props: GraphCanvasProps): ReactElement {
     [graph.nodes],
   );
   const neighbourIds = useCallback((id: NodeId): NodeId[] => [...neighbourSet(propsRef.current.graph.edges, id)], []);
-  const origin = useCallback((): { left: number; top: number } => {
+  const origin = useCallback((): { left: number; top: number; width: number; height: number } => {
     const r = groupRef.current?.getBoundingClientRect();
-    return { left: r?.left ?? 0, top: r?.top ?? 0 };
+    return { left: r?.left ?? 0, top: r?.top ?? 0, width: r?.width ?? 0, height: r?.height ?? 0 };
   }, []);
+  const ensureVisible = useCallback(
+    (id: NodeId): void => renderer.ensureVisible(id, { animate: !propsRef.current.reducedMotion }),
+    [renderer],
+  );
   const lookup = useCallback((id: NodeId) => {
     const n = nodeIndex.current.get(id);
     if (n === undefined) return undefined;
@@ -303,6 +361,8 @@ export function GraphCanvas(props: GraphCanvasProps): ReactElement {
       onCollapse={props.onCollapseRequest}
       announce={props.announce}
       moveCamera={moveCamera}
+      ensureVisible={ensureVisible}
+      {...(props.onToggleTable !== undefined && { onToggleTable: props.onToggleTable })}
     >
       <p id={CANVAS_INSTRUCTIONS_ID} className="gx-visually-hidden">
         {CANVAS_INSTRUCTIONS}

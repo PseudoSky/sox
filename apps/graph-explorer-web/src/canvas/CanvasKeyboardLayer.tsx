@@ -34,6 +34,13 @@ export interface CanvasKeyboardLayerProps {
   announce(text: string): void;
   /** Camera moves go through one place that knows about reduced motion (AC-UI11). */
   moveCamera(c: { x?: number; y?: number; ratio?: number }): void;
+  /** Pans the camera so a node the cursor just moved to is on screen (honours reduced motion like `moveCamera`). */
+  ensureVisible(id: NodeId): void;
+  /**
+   * `t`: ask the shell to open the table view. The table lives outside the canvas (G-11 wires this to
+   * `store.setView('table')`); until it is wired the shortcut is a no-op.
+   */
+  onToggleTable?(): void;
   children?: ReactNode;
 }
 
@@ -45,18 +52,22 @@ export function focusText(n: KeyboardNode, selected: boolean): string {
 }
 
 export function CanvasKeyboardLayer(props: CanvasKeyboardLayerProps): ReactElement {
-  const { renderer, focusId, selectedId, nodes, neighbourIds, onFocus, announce, moveCamera } = props;
+  const { renderer, focusId, selectedId, nodes, neighbourIds, onFocus, announce, moveCamera, ensureVisible } = props;
 
   const moveFocus = useCallback(
     (id: NodeId): void => {
       const n = nodes.find((x) => x.id === id);
       onFocus(id);
+      // `nearestInDirection` and the n / p ring search every node, so the target may be off screen.
+      ensureVisible(id);
       if (n !== undefined) announce(focusText(n, id === selectedId));
     },
-    [nodes, onFocus, announce, selectedId],
+    [nodes, onFocus, announce, selectedId, ensureVisible],
   );
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>): void => {
+    // Keys typed on a focusable child (a "+N more" stub button) bubble here; they belong to that child, not the cursor.
+    if (e.target !== e.currentTarget) return;
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     const target = focusId ?? selectedId;
     const arrow = ARROWS[e.key];
@@ -95,6 +106,10 @@ export function CanvasKeyboardLayer(props: CanvasKeyboardLayerProps): ReactEleme
           e.preventDefault();
           props.onExpand(target);
         }
+        return;
+      case 't':
+        e.preventDefault();
+        props.onToggleTable?.();
         return;
       case 'x':
         if (target !== null) {
