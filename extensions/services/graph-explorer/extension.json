@@ -1,0 +1,83 @@
+{
+  "$schema": "https://your-registry/schemas/extension/v2.json",
+  "id": "graph-explorer",
+  "type": "service",
+  "title": "Graph Explorer",
+  "description": "Use this to explore any sox graph database in a browser: serves a typed read-only OpenAPI graph API (apigen-cli serve over client.ts) and the bundled UI on 127.0.0.1, with no auth and no WebSocket.",
+  "keywords": ["graph", "explorer", "read-only", "openapi", "apigen", "visualization"],
+  "author": "sox-ecosystem",
+  "compatibility": { "host": ">=1.0.0 <2.0.0" },
+  "entrypoint": "dist/index.js",
+  "license": "MIT",
+  "runtime": "node",
+  "lifecycle": {
+    "background": true,
+    "singleton": true,
+    "health": {
+      "type": "http-get",
+      "endpoint": "http://127.0.0.1:${PORT:-3199}/_meta/health",
+      "interval_ms": 30000,
+      "timeout_ms": 5000
+    },
+    "stop_timeout_ms": 5000
+  },
+  "install": {
+    "type": "service",
+    "transports": ["http"],
+    "serves": ["http"],
+    "profiles": {
+      "http": { "transport": "http" }
+    }
+  },
+  "config_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "port": {
+        "type": "integer",
+        "description": "Loopback port the explorer listens on (127.0.0.1 only; there is no bind-address setting).",
+        "x-sox-prompt": "Port for the graph explorer:",
+        "x-sox-default": 3199
+      },
+      "idle_release_ms": {
+        "type": "integer",
+        "description": "How long a graph store may sit unused before its connection is released.",
+        "x-sox-prompt": "Idle release (ms):",
+        "x-sox-default": 30000
+      },
+      "query_timeout_ms": {
+        "type": "integer",
+        "description": "Per-query time budget; a query over it answers E_SOURCE_TIMEOUT.",
+        "x-sox-prompt": "Query timeout (ms):",
+        "x-sox-default": 10000
+      },
+      "sources": {
+        "type": "array",
+        "description": "Graph sources to explore. Each entry names a flavor: graph-store (a database file, needs dbPath) or gitnexus (a gitnexus-indexed repo, needs repo). An unknown flavor is a startup error.",
+        "x-sox-prompt": "Graph sources (JSON array):",
+        "x-sox-default": [],
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["id", "flavor"],
+          "properties": {
+            "id": { "type": "string", "description": "Stable source id shown in the UI and used in API paths." },
+            "label": { "type": "string", "description": "Human-readable source name." },
+            "flavor": { "type": "string", "enum": ["graph-store", "gitnexus"], "description": "Which adapter reads this source." },
+            "dbPath": { "type": "string", "description": "graph-store: absolute path of the database file." },
+            "repo": { "type": "string", "description": "gitnexus: repository name for `gitnexus cypher -r <repo>`." }
+          }
+        }
+      }
+    }
+  },
+  "permissions": {
+    "fs": {
+      "read": ["~/**"],
+      "write": []
+    },
+    "network": {
+      "outbound": []
+    }
+  }
+}

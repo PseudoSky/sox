@@ -14,13 +14,14 @@
     "@adhd/apigen-codegen-openapi": "0.2.7",
     "@adhd/apigen-core-client": "0.3.6",
     "@adhd/sox-graph-source": "workspace:^",
+    "@adhd/sox-host-runtime": "workspace:^",
+    "@adhd/sox-listen-guard": "workspace:^",
+    "@adhd/sox-telemetry": "workspace:^",
     "ts-morph": "23.0.0",
     "tsx": "4.22.4",
     "typescript": "5.9.3"
   },
   "devDependencies": {
-    "@adhd/sox-host-runtime": "workspace:^",
-    "@adhd/sox-telemetry": "workspace:^",
     "openapi-typescript": "7.13.0"
   }
 }
