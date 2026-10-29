@@ -2,11 +2,11 @@ import type { GraphWindow, WireNode } from '@adhd/sox-graph-source/wire';
 import { describe, expect, it } from 'vitest';
 import { UiRequestError } from '../api/errors';
 import { SCHEMA, SOURCE, deferred, edge, fakeApi, meta, node, source, win } from '../test/builders';
-import { ANNOUNCE_MIN_INTERVAL_MS, MAX_CONCURRENT_WINDOW_REQUESTS, MAX_IDS_PER_EDGE_QUERY, VISIBLE_HARD_CAP, VISIBLE_SOFT_CAP } from './limits';
+import { ANNOUNCE_MIN_INTERVAL_MS, MAX_CONCURRENT_WINDOW_REQUESTS, MAX_IDS_PER_EDGE_QUERY, VISIBLE_HARD_CAP, VISIBLE_SOFT_CAP, EDGE_QUERY_BYTE_BUDGET } from './limits';
 import { NoopLayoutEngine } from './layout-engine';
 import { membersRootKey } from './merge';
 import { selectVisibleGraph } from './selectors';
-import { createGraphStore, neighbourhoodRootKey, type GraphStore } from './store';
+import { chunkIds, createGraphStore, neighbourhoodRootKey, type GraphStore } from './store';
 
 const flush = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
 
@@ -643,5 +643,30 @@ describe('reconcile, eviction and caps (correction bucket G-6c)', () => {
     expect(ids(f.store)).toHaveLength(VISIBLE_HARD_CAP - 100);
     expect(f.store.getState().banners.find((b) => b.id === 'cap')?.severity).toBe('error');
     expect(f.store.getState().roots['overview']?.next).toBe('p2');
+  });
+});
+
+describe('edge query chunker budget (parameter only; the byte-budget wiring is G-10 / AC-G90)', () => {
+  it('9ff9ba0e AC-UI48 by default only the id count splits a query, exactly as before', () => {
+    const ids = Array.from({ length: 450 }, (_, i) => `id-${String(i).padStart(40, 'x')}`);
+    expect(chunkIds(ids, MAX_IDS_PER_EDGE_QUERY).map((c) => c.length)).toEqual([200, 200, 50]);
+    expect(chunkIds([], 200)).toEqual([]);
+  });
+
+  it('9ff9ba0e AC-G90 a supplied byte budget bounds the comma-joined encoded length of every chunk', () => {
+    const ids = Array.from({ length: 200 }, (_, i) => `${String(i).padStart(4, '0')}${'y'.repeat(96)}`);
+    const chunks = chunkIds(ids, MAX_IDS_PER_EDGE_QUERY, EDGE_QUERY_BYTE_BUDGET);
+    expect(chunks.length).toBeGreaterThan(1);
+    expect(chunks.flat()).toEqual(ids);
+    for (const c of chunks) expect(c.map(encodeURIComponent).join(',').length).toBeLessThanOrEqual(EDGE_QUERY_BYTE_BUDGET);
+    expect(chunkIds(['a'.repeat(50), 'b'], 200, 10)).toEqual([['a'.repeat(50)], ['b']]);
+  });
+
+  it('9ff9ba0e AC-G90 the store hands edgeQueryByteBudget to the chunker', async () => {
+    const f = setup({ getOverview: async () => win([node('a'), node('b'), node('c'), node('d')]) });
+    const store = createGraphStore({ api: f.api, edgeQueryByteBudget: 2 });
+    await store.getState().setSource('s', SOURCE);
+    await store.getState().revealEdgesBetween(['a', 'b'], ['c', 'd']);
+    expect(f.mocks.getEdgesBetween).toHaveBeenCalledTimes(4);
   });
 });

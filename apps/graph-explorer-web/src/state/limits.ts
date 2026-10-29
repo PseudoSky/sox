@@ -8,6 +8,12 @@ export const DEFAULT_MAX_NODES = 400;
 export const DEFAULT_MAX_PER_NODE = 25;
 export const HARD_MAX_PAGE = 500;
 export const MAX_IDS_PER_EDGE_QUERY = 200;
+/**
+ * Request-head budget for one side of a `getEdgesBetween` query (comma-joined, percent-encoded ids). SPIKE-apigen.md (c)
+ * measured a 16 KiB default head. The store takes the budget as `GraphStoreDeps.edgeQueryByteBudget`; it is unlimited
+ * unless a caller passes one (G-10 wires this constant in for AC-G90).
+ */
+export const EDGE_QUERY_BYTE_BUDGET = 16 * 1024;
 export const MAX_EXTERNAL_EDGES = 200;
 
 /** Overview page size and member/list/search page sizes. */

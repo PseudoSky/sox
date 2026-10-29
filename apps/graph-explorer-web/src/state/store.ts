@@ -121,6 +121,8 @@ export interface GraphStoreDeps {
   /** Wall clock for status timestamps only (never used by merges). */
   now?: () => number;
   windowConcurrency?: number;
+  /** Byte budget per side of a `getEdgesBetween` query; unlimited when omitted (see `EDGE_QUERY_BYTE_BUDGET`). */
+  edgeQueryByteBudget?: number;
 }
 
 export const DEFAULT_CAMERA: CameraState = { x: 0.5, y: 0.5, ratio: 1, angle: 0 };
@@ -138,11 +140,34 @@ export function pickGraphData(s: GraphData): GraphData {
   };
 }
 
-const chunk = <T>(items: readonly T[], size: number): T[][] => {
-  const out: T[][] = [];
-  for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size));
+const encodedBytes = (id: string): number => encodeURIComponent(id).length;
+
+/**
+ * Split `ids` into runs of at most `maxCount` ids whose comma-joined, percent-encoded length also stays within
+ * `maxBytes`. The byte budget defaults to unlimited, so the count alone decides until a caller supplies one; a single
+ * id larger than the budget still travels alone rather than being dropped.
+ */
+export function chunkIds(
+  ids: readonly string[],
+  maxCount: number,
+  maxBytes: number = Number.POSITIVE_INFINITY,
+): string[][] {
+  const out: string[][] = [];
+  let run: string[] = [];
+  let bytes = 0;
+  for (const id of ids) {
+    const cost = encodedBytes(id) + (run.length > 0 ? 1 : 0);
+    if (run.length > 0 && (run.length >= maxCount || bytes + cost > maxBytes)) {
+      out.push(run);
+      run = [];
+      bytes = 0;
+    }
+    bytes += encodedBytes(id) + (run.length > 0 ? 1 : 0);
+    run.push(id);
+  }
+  if (run.length > 0) out.push(run);
   return out;
-};
+}
 
 const sortedUnique = (xs: readonly string[]): string[] => [...new Set(xs)].sort();
 
@@ -398,7 +423,10 @@ export function createGraphStore(deps: GraphStoreDeps): GraphStore {
       const seq = nextSeq();
       const rels = activeRels(start);
       const pairs: Array<[NodeId[], NodeId[]]> = [];
-      for (const f of chunk(from, MAX_IDS_PER_EDGE_QUERY)) for (const t of chunk(to, MAX_IDS_PER_EDGE_QUERY)) pairs.push([f, t]);
+      const budget = deps.edgeQueryByteBudget;
+      for (const f of chunkIds(from, MAX_IDS_PER_EDGE_QUERY, budget)) {
+        for (const t of chunkIds(to, MAX_IDS_PER_EDGE_QUERY, budget)) pairs.push([f, t]);
+      }
       const run = async (): Promise<void> => {
         try {
           const results = await Promise.all(
