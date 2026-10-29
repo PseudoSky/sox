@@ -580,7 +580,7 @@ describe('5k-node window (computational proxy for AC-G41; NOT a frame-rate measu
     const edges = Array.from({ length: 12000 }, (_v, i) => wedge(`n${i % 5000}`, `n${(i * 7 + 1) % 5000}`, { rel: `R${i % 5}` }));
     const layoutEngine: LayoutEngine = {
       place: vi.fn(async () => new Map<string, XY>()),
-      layoutAll: vi.fn(async (req) => new Map(req.nodes.map((n, i) => [n.id, { x: i % 100, y: Math.floor(i / 100) }] as const))),
+      layoutAll: vi.fn(async (req: Parameters<LayoutEngine['layoutAll']>[0]) => new Map(req.nodes.map((n, i) => [n.id, { x: i % 100, y: Math.floor(i / 100) }] as const))),
     };
     const { mock } = setup({ graph: visibleGraph(nodes, edges), layoutEngine, lod: 0 });
     await waitFor(() => expect(mock.nodes.size).toBe(5000));
