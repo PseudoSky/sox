@@ -189,4 +189,44 @@ describe('UrlStateBridge', () => {
     expect(store.getState().activeSourceId).toBe('s');
     expect(store.getState().banners.some((b) => b.text.includes('gone'))).toBe(true);
   });
+
+  it('9ff9ba0e AC-UI22 a same-source popstate during an in-flight restore kills the stale restore: its expansion never lands and the URL is not rewritten (M1)', async () => {
+    window.history.replaceState(null, '', '/?s=t&x=c1');
+    const members = deferred<GraphWindow>();
+    const f = fakeApi({
+      getOverview: async () => win([meta('c1', 2)]),
+      getCommunityMembers: () => members.promise,
+    });
+    const store = createGraphStore({ api: f.api });
+    const replace = vi.spyOn(window.history, 'replaceState');
+    render(
+      <GraphStoreProvider store={store}>
+        <UrlStateBridge api={f.api} sources={[SOURCE, T]} />
+      </GraphStoreProvider>,
+    );
+    await flush();
+    expect(f.mocks.getCommunityMembers).toHaveBeenCalledTimes(1);
+    window.history.replaceState(null, '', '/?s=t');
+    replace.mockClear();
+    act(() => void window.dispatchEvent(new PopStateEvent('popstate')));
+    await flush();
+    members.resolve(win([node('m1')]));
+    await flush();
+    expect(store.getState().expansions['c1']).toBeUndefined();
+    expect(store.getState().nodes['m1']).toBeUndefined();
+    expect(window.location.search).toBe('?s=t');
+  });
+
+  it('9ff9ba0e AC-UI22 back/forward within one source drops expansions the target URL does not list (m3)', async () => {
+    const { store } = setup('s=t&x=c1');
+    await flush();
+    await act(async () => store.getState().expandCommunity('c2'));
+    await flush();
+    expect(window.location.search).toBe('?s=t&x=c1,c2');
+    window.history.replaceState(null, '', '/?s=t&x=c1');
+    act(() => void window.dispatchEvent(new PopStateEvent('popstate')));
+    await flush();
+    expect(Object.keys(store.getState().expansions)).toEqual(['c1']);
+    expect(window.location.search).toBe('?s=t&x=c1');
+  });
 });

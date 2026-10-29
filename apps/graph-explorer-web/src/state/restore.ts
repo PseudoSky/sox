@@ -3,8 +3,9 @@
  * `f` roots -> selection -> camera. Any id the server reports `E_NOT_FOUND` is dropped and announced; the caller
  * rewrites the URL from the resulting state (9ff9ba0e AC-UI22).
  *
- * The source is switched (which clears the graph) only when it differs from the active one, so a back/forward step
- * between two selections of the same source keeps what is loaded. `isCancelled` is polled after every await: a
+ * The source is switched (which clears the graph) only when it differs from the active one, the URL lists fewer
+ * expansions or roots than are loaded, or `options.reset` asks for it; otherwise a back/forward step between two
+ * selections of the same source keeps what is loaded. `isCancelled` is polled after every await: a
  * superseded restore stops before it touches state again.
  */
 import type { NodeId, SourceInfo } from '@adhd/sox-graph-source/wire';
@@ -12,11 +13,28 @@ import { isUiError } from '../api/errors';
 import type { GraphApi } from '../api/graph-api';
 import { membersRootKey } from './merge';
 import { DEFAULT_CAMERA, neighbourhoodRootKey, type GraphStore } from './store';
-import type { UrlState } from './url';
+import { urlStateFromStore, type UrlRoot, type UrlState } from './url';
 
 export interface RestoreResult {
   /** Ids that no longer exist (community ids from `x`, node ids from `f` and `n`). */
   dropped: { x: NodeId[]; f: NodeId[]; n: NodeId | null };
+}
+
+export interface RestoreOptions {
+  /**
+   * Switch source (clearing the graph and aborting every in-flight request) even when it is already active. The
+   * bridge sets this when a restore supersedes one that has not finished, because only the epoch bump stops the
+   * earlier restore's requests from merging into the graph.
+   */
+  reset?: boolean;
+}
+
+const sameRoot = (a: UrlRoot, b: UrlRoot): boolean => a.id === b.id && a.depth === b.depth && a.dir === b.dir;
+
+/** True when everything the store has expanded is also listed by `url`, so restoring only has to ADD to what is loaded. */
+function urlCoversLoaded(store: GraphStore, url: UrlState): boolean {
+  const loaded = urlStateFromStore(store.getState());
+  return loaded.x.every((id) => url.x.includes(id)) && loaded.f.every((r) => url.f.some((u) => sameRoot(u, r)));
 }
 
 export async function restoreUrlState(
@@ -25,12 +43,15 @@ export async function restoreUrlState(
   url: UrlState,
   sources: readonly SourceInfo[] = [],
   isCancelled: () => boolean = () => false,
+  options: RestoreOptions = {},
 ): Promise<RestoreResult> {
   const dropped: RestoreResult['dropped'] = { x: [], f: [], n: null };
   const a = store.getState();
   if (url.s === null) return { dropped };
   const info = sources.find((s) => s.id === url.s);
-  if (a.activeSourceId !== url.s) await a.setSource(url.s, info);
+  if (options.reset === true || a.activeSourceId !== url.s || !urlCoversLoaded(store, url)) {
+    await a.setSource(url.s, info);
+  }
 
   if (isCancelled()) return { dropped };
   const s = store.getState();

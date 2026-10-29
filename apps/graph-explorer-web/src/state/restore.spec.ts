@@ -201,4 +201,23 @@ describe('restore supersession and source continuity', () => {
     await restoreUrlState(s, f.api, parseUrl('s=t'), [source('s'), source('t')]);
     expect(s.getState().activeSourceId).toBe('t');
   });
+
+  it('9ff9ba0e AC-UI22 restoring the same source with fewer expansions or roots drops the ones the URL no longer lists (m3)', async () => {
+    const f = world();
+    const s = createGraphStore({ api: f.api });
+    await restoreUrlState(s, f.api, parseUrl('s=s&x=c1,c2&f=lone:1:both'), [SOURCE]);
+    expect(Object.keys(s.getState().expansions).sort()).toEqual(['c1', 'c2']);
+    await restoreUrlState(s, f.api, parseUrl('s=s&x=c1'), [SOURCE]);
+    expect(Object.keys(s.getState().expansions)).toEqual(['c1']);
+    expect(serializeUrl(urlStateFromStore(s.getState()))).toBe('s=s&x=c1');
+  });
+
+  it('9ff9ba0e AC-UI22 a forced reset re-applies the URL even when the source is unchanged (m3)', async () => {
+    const f = world();
+    const s = createGraphStore({ api: f.api });
+    await restoreUrlState(s, f.api, parseUrl('s=s&x=c1'), [SOURCE]);
+    const epoch = s.getState().epoch;
+    await restoreUrlState(s, f.api, parseUrl('s=s&x=c1'), [SOURCE], () => false, { reset: true });
+    expect(s.getState().epoch).toBe(epoch + 1);
+  });
 });

@@ -98,6 +98,8 @@ export function UrlStateBridge(props: UrlStateBridgeProps): ReactElement | null 
     const restore = async (search: string): Promise<void> => {
       const mine = ++generation;
       const superseded = (): boolean => disposed || mine !== generation;
+      // A restore that is still running is superseded: restarting the source aborts its requests for good.
+      const reset = restoring;
       restoring = true;
       const parsed = parseUrl(search);
       extra = parsed.extra;
@@ -107,7 +109,7 @@ export function UrlStateBridge(props: UrlStateBridgeProps): ReactElement | null 
       const url: UrlState = unknown
         ? { ...parsed, s: fallback, x: [], f: [], n: null }
         : { ...parsed, s: parsed.s ?? fallback };
-      await restoreUrlState(store, api, url, sources, superseded);
+      await restoreUrlState(store, api, url, sources, superseded, { reset });
       if (superseded()) return;
       if (unknown && requested !== null && url.s !== null) {
         const text = `Source "${requested}" is not available; showing ${url.s} instead`;
