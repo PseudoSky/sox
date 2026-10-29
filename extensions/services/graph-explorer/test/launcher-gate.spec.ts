@@ -11,7 +11,7 @@
  * AC-G86 because the property they hold is that the only readable surface is the web root.
  * Tags: contract, security
  *
- * Red records (seeded faults, `npx nx test graph-explorer`, failing assertion quoted): SPIKE-apigen.md "Test teeth", rows G-launch-3 .. G-launch-9.
+ * Red records (seeded fault -> `npx nx test graph-explorer` exit 1 -> `git restore` -> exit 0; first failing assertion named): drop maxHeaderSize from the listener options -> "the listener options carry maxHeaderSize ..." and the e2e "200 ids of 40 characters"; reap before the bind -> "a second instance on the same port ... neither reaps nor spawns"; drop the Host check -> "every disallowed Host gets 403 ..."; forward non-GET -> "DELETE /api/** answers 405 ..."; drop the "+ sep" traversal guard -> "path traversal never leaves the web root ..."; SIGKILL at the full stop_timeout_ms -> "a child that ignores SIGTERM is SIGKILLed ... minus the safety margin"; ignore an unexpected child exit -> "an unexpected child exit: health is 503 unhealthy first ..."; spread process.env into the child env -> "the env argument is exactly the explicit object" and the AC-G36 source scans.
  *
  * Light risk map:
  *   AC-G29 -> a non-GET forwarded to the child; the 405 body or `allow` header changed; HEAD/OPTIONS treated as GET.
