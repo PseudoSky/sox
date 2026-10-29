@@ -3,8 +3,9 @@
  * merge each one through the store's guarded `reconcileRoot` (stale seqs ignored, later pages of a paginated root kept).
  * Request/response only: no socket, no timer.
  *
- * Per run, in this order: invalidate the `listSources` / `getSchema` queries of every source (and `getNode` of the
- * selected node); fetch up to `REFRESH_MAX_ROOTS` roots two at a time; reconcile each response; hand the new nodes to
+ * Per run, in this order: invalidate the `listSources` / `getSchema` queries of every source and the `overview` / `nodes`
+ * queries of the active source (and `getNode` of the selected node; a node selected while the run is in flight is
+ * invalidated when the roots are done); fetch up to `REFRESH_MAX_ROOTS` roots two at a time; reconcile each response; hand the new nodes to
  * the injected `LayoutEngine.place` (never `layoutAll`); write `refreshing`, `lastFetchedAt`, banners and announcements.
  */
 import type { GraphWindow, NodeId, SourceId, WireNode } from '@adhd/sox-graph-source/wire';
@@ -36,12 +37,20 @@ export type QueryInvalidator = Pick<QueryClient, 'invalidateQueries'>;
 /** Query-key prefixes of the data hooks (`src/api/hooks.tsx`); a prefix covers every source and watermark. */
 export const SOURCES_QUERY_KEY = ['sources'] as const;
 export const SCHEMA_QUERY_KEY = ['schema'] as const;
+export const overviewQueryKey = (sourceId: SourceId): readonly string[] => ['overview', sourceId];
+export const nodeListQueryKey = (sourceId: SourceId): readonly string[] => ['nodes', sourceId];
 export const nodeQueryKey = (sourceId: SourceId, nodeId: NodeId): readonly string[] => ['node', sourceId, nodeId];
 
 export interface RefreshResult {
-  /** `skipped`: no active source. `aborted`: the source changed mid-run. `failed`: at least one root did not refetch. */
-  status: 'refreshed' | 'failed' | 'skipped' | 'aborted';
+  /**
+   * `refreshed`: every selected root was refetched. `partial`: no request failed but some roots were not merged (see
+   * `skippedRoots`). `skipped`: no active source. `aborted`: the source changed mid-run. `failed`: at least one root
+   * did not refetch.
+   */
+  status: 'refreshed' | 'partial' | 'failed' | 'skipped' | 'aborted';
   refreshed: string[];
+  /** Roots left out of the merge: over the visible hard cap, or not reconstructible from their stored parameters. */
+  skippedRoots: string[];
   failed: UiError[];
   added: number;
   removed: number;
@@ -60,8 +69,14 @@ export interface RefresherDeps {
   now?: () => number;
 }
 
+export interface RefreshOptions {
+  /** Wall clock for this run's `lastFetchedAt`; overrides the one the refresher was created with. */
+  now?: () => number;
+}
+
 export interface Refresher {
-  refreshRoots(): Promise<RefreshResult>;
+  /** Concurrent calls within one epoch share a single run (the first caller's `now` decides that run's clock). */
+  refreshRoots(opts?: RefreshOptions): Promise<RefreshResult>;
 }
 
 const asNumber = (v: unknown): number | undefined => (typeof v === 'number' ? v : undefined);
@@ -147,15 +162,20 @@ function keepPositions(win: GraphWindow, loaded: Readonly<Record<NodeId, StoredN
   return changed ? { ...win, nodes } : win;
 }
 
+/** Trace an error that has no UI path left (the store's own error / banner path is what threw). */
+function trace(what: string, error: unknown): void {
+  console.warn(`graph-explorer: ${what}`, error);
+}
+
 export function createRefresher(deps: RefresherDeps): Refresher {
   const { store, api, invalidator } = deps;
-  const now = deps.now ?? Date.now;
+  const defaultNow = deps.now ?? Date.now;
   let inFlight: { epoch: number; promise: Promise<RefreshResult> } | null = null;
 
-  const run = async (): Promise<RefreshResult> => {
+  const run = async (now: () => number): Promise<RefreshResult> => {
     const s0 = store.getState();
     const sourceId = s0.activeSourceId;
-    const empty: RefreshResult = { status: 'skipped', refreshed: [], failed: [], added: 0, removed: 0, relayoutSuggested: false, placed: new Map() };
+    const empty: RefreshResult = { status: 'skipped', refreshed: [], skippedRoots: [], failed: [], added: 0, removed: 0, relayoutSuggested: false, placed: new Map() };
     if (sourceId === null) return empty;
     const epoch = s0.epoch;
     const current = (): boolean => store.getState().epoch === epoch;
@@ -167,6 +187,7 @@ export function createRefresher(deps: RefresherDeps): Refresher {
     const loadedBefore = new Set(Object.keys(s0.nodes));
     const incoming = new Map<NodeId, WireNode>();
     const refreshed: string[] = [];
+    const skippedRoots: string[] = [];
     const failed: UiError[] = [];
     const record = (e: unknown): void => {
       const err = toUiError(e);
@@ -175,19 +196,31 @@ export function createRefresher(deps: RefresherDeps): Refresher {
 
     s0.setRefreshing(true);
     try {
+      const invalidatedNodes = new Set<NodeId>();
+      /** `getNode` of whatever is selected NOW; a node already invalidated in this run is not invalidated twice. */
+      const invalidateSelected = async (): Promise<void> => {
+        const selected = store.getState().selectedId;
+        if (selected === null || invalidatedNodes.has(selected)) return;
+        invalidatedNodes.add(selected);
+        await invalidator.invalidateQueries({ queryKey: nodeQueryKey(sourceId, selected) });
+      };
       const invalidate = async (): Promise<void> => {
-        const selected = s0.selectedId;
         await Promise.all([
           invalidator.invalidateQueries({ queryKey: SOURCES_QUERY_KEY }),
           invalidator.invalidateQueries({ queryKey: SCHEMA_QUERY_KEY }),
-          ...(selected !== null ? [invalidator.invalidateQueries({ queryKey: nodeQueryKey(sourceId, selected) })] : []),
+          invalidator.invalidateQueries({ queryKey: overviewQueryKey(sourceId) }),
+          invalidator.invalidateQueries({ queryKey: nodeListQueryKey(sourceId) }),
+          invalidateSelected(),
         ]);
       };
 
       const refreshOne = async (rec: RootRecord): Promise<void> => {
         const seq = store.getState().nextSeq();
         const request = loadRoot(api, sourceId, rec, ctrl.signal);
-        if (request === undefined) return;
+        if (request === undefined) {
+          skippedRoots.push(rec.key);
+          return;
+        }
         const win = await request;
         if (!current() || ctrl.signal.aborted) return;
         const st = store.getState();
@@ -200,13 +233,17 @@ export function createRefresher(deps: RefresherDeps): Refresher {
             text: `Cannot add ${formatCount(fresh.length)} nodes: the view would exceed ${formatCount(VISIBLE_HARD_CAP)} nodes. Collapse something first.`,
             dismissible: true,
           });
+          skippedRoots.push(rec.key);
           return;
         }
         const priorVisible = selectVisibleGraph(st).nodes.map((n) => n.id);
         st.reconcileRoot(rec.key, keepPositions(win, st.nodes), seq);
+        const reconciled = store.getState();
+        // A guarded reconcile ignores a response older than what the root already holds (an expansion that raced this
+        // refresh landed a newer seq): then this refresh merged nothing and added nothing.
+        if (reconciled.roots[rec.key]?.seq !== seq) return;
         refreshed.push(rec.key);
-        const after = store.getState().nodes;
-        const added = fresh.filter((n) => after[n.id] !== undefined);
+        const added = fresh.filter((n) => reconciled.nodes[n.id]?.seq === seq);
         for (const n of added) incoming.set(n.id, n);
         if (added.length > 0) {
           const inWindow = new Set(win.nodes.map((n) => n.id));
@@ -226,6 +263,7 @@ export function createRefresher(deps: RefresherDeps): Refresher {
         ...selectRefreshRoots(s0).map((rec) => guarded(() => limiter.run(() => refreshOne(rec), ctrl.signal))),
       ]);
       if (!current()) return { ...empty, status: 'aborted' };
+      await guarded(invalidateSelected);
 
       const st = store.getState();
       const removed = [...loadedBefore].filter((id) => st.nodes[id] === undefined).length;
@@ -250,9 +288,11 @@ export function createRefresher(deps: RefresherDeps): Refresher {
       }
       if (!current()) return { ...empty, status: 'aborted' };
 
+      const status: RefreshResult['status'] = failed.length > 0 ? 'failed' : skippedRoots.length > 0 ? 'partial' : 'refreshed';
       const result: RefreshResult = {
-        status: failed.length === 0 ? 'refreshed' : 'failed',
+        status,
         refreshed,
+        skippedRoots,
         failed,
         added: incoming.size,
         removed,
@@ -261,35 +301,61 @@ export function createRefresher(deps: RefresherDeps): Refresher {
         ...(layoutError !== undefined && { layoutError }),
       };
       const cur = store.getState();
-      if (failed.length === 0) {
+      const retry = async (): Promise<void> => {
+        await refreshRoots({ now });
+      };
+      if (status === 'refreshed') {
         cur.markFetched(now());
         cur.reportRecovered('refresh');
         cur.announce(`Refreshed: ${formatCount(result.added)} nodes added, ${formatCount(removed)} removed`);
+      } else if (status === 'partial') {
+        // Not a fresh fetch of the whole graph: `lastFetchedAt` stays, and the announcement says what was left out.
+        cur.announce(
+          `Refreshed ${formatCount(refreshed.length)} of ${formatCount(refreshed.length + skippedRoots.length)} views: ${formatCount(skippedRoots.length)} not updated`,
+          'assertive',
+        );
       } else {
         const first = failed[0] as UiError;
-        cur.reportFailure('refresh', first, async () => {
-          await refreshRoots();
-        });
+        cur.reportFailure('refresh', first, retry);
       }
       return result;
     } catch (e) {
       // Not a root or invalidation failure (those are recorded above): a bug in a store action. Surface it.
-      if (current()) store.getState().reportFailure('refresh', e, async () => { await refreshRoots(); });
+      if (current()) {
+        try {
+          store.getState().reportFailure('refresh', e, async () => {
+            await refreshRoots({ now });
+          });
+        } catch (reportError) {
+          trace('could not report a refresh failure', reportError);
+        }
+      }
       return { ...empty, status: 'failed', failed: [toUiError(e)] };
     } finally {
       unsubscribe();
-      if (current()) store.getState().setRefreshing(false);
+      if (current()) {
+        try {
+          store.getState().setRefreshing(false);
+        } catch (clearError) {
+          trace('could not clear the refreshing flag', clearError);
+        }
+      }
     }
   };
 
-  const refreshRoots = (): Promise<RefreshResult> => {
+  const refreshRoots = (opts: RefreshOptions = {}): Promise<RefreshResult> => {
     const epoch = store.getState().epoch;
     if (inFlight !== null && inFlight.epoch === epoch) return inFlight.promise;
-    const entry = { epoch, promise: run() };
+    const entry = { epoch, promise: run(opts.now ?? defaultNow) };
     inFlight = entry;
-    // `run` never rejects (every failure is recorded in the result), so clearing on settle is enough.
-    void entry.promise.finally(() => {
+    // `run` reports its own failures and does not reject; if a store action it relies on throws anyway, trace it so
+    // the settle handler (which frees the single-flight slot) can never leave an unhandled rejection behind.
+    const settled = (): void => {
       if (inFlight === entry) inFlight = null;
+    };
+    entry.promise.then(settled, (e: unknown) => {
+      settled();
+      trace('a refresh run rejected', e);
     });
     return entry.promise;
   };

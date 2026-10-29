@@ -1,3 +1,9 @@
+/**
+ * Seeded faults for the correction tests (each was run red against the pre-fix refresh.ts, then green): m2 pushes the
+ * root into `refreshed` before checking that the guarded reconcile applied; m3 ends a cap-skipped / unrebuildable root
+ * as `refreshed`; m4 invalidates only the node selected at refresh start; m5 `void entry.promise.finally(...)` with
+ * unguarded store calls; n9 invalidates only sources / schema / selected node.
+ */
 import type { GraphWindow, NodeId } from '@adhd/sox-graph-source/wire';
 import { describe, expect, it, vi } from 'vitest';
 import { UiRequestError } from '../api/errors';
@@ -85,10 +91,36 @@ describe('refreshRoots', () => {
     expect(filters).toContainEqual({ queryKey: ['node', 's', 'a'] });
   });
 
+  it('080bc7ba AC-G49 n9 also invalidates the overview and node-list queries of the active source only', async () => {
+    const h = await setup(win([node('a')]));
+    await h.refresher.refreshRoots();
+    const filters = h.invalidateQueries.mock.calls.map((c) => c[0]);
+    expect(filters).toContainEqual({ queryKey: ['overview', 's'] });
+    expect(filters).toContainEqual({ queryKey: ['nodes', 's'] });
+    expect(filters).not.toContainEqual({ queryKey: ['overview'] });
+    expect(filters).not.toContainEqual({ queryKey: ['nodes'] });
+  });
+
+  it('080bc7ba AC-G49 m4 a node selected while the refresh is running is invalidated too (the selection is read when invalidating)', async () => {
+    const h = await setup(win([node('a'), node('b')]));
+    h.store.getState().select('a');
+    const gate = deferred<GraphWindow>();
+    h.mocks.getOverview.mockImplementationOnce(() => gate.promise);
+    const pending = h.refresher.refreshRoots();
+    await flush();
+    h.store.getState().select('b');
+    gate.resolve(win([node('a'), node('b')]));
+    await pending;
+    const filters = h.invalidateQueries.mock.calls.map((c) => c[0]);
+    expect(filters).toContainEqual({ queryKey: ['node', 's', 'a'] });
+    expect(filters).toContainEqual({ queryKey: ['node', 's', 'b'] });
+    expect(filters.filter((f) => JSON.stringify(f) === JSON.stringify({ queryKey: ['node', 's', 'a'] }))).toHaveLength(1);
+  });
+
   it('080bc7ba AC-G49 does not invalidate getNode when nothing is selected', async () => {
     const h = await setup(win([node('a')]));
     await h.refresher.refreshRoots();
-    expect(h.invalidateQueries.mock.calls.map((c) => c[0])).toEqual([{ queryKey: ['sources'] }, { queryKey: ['schema'] }]);
+    expect(h.invalidateQueries.mock.calls.map((c) => (c[0] as { queryKey: readonly string[] }).queryKey[0])).not.toContain('node');
   });
 
   it('080bc7ba AC-G49 sets refreshing during the fetch and calls markFetched when it completes', async () => {
@@ -239,6 +271,121 @@ describe('refreshRoots', () => {
     await h.refresher.refreshRoots();
     expect(h.mocks.getNeighbourhood.mock.calls.length).toBeGreaterThanOrEqual(8);
     expect(peak).toBe(2);
+  });
+});
+
+describe('refresh outcomes', () => {
+  it('080bc7ba AC-G49 m2 a response older than what the root already holds merges nothing: not counted refreshed, nothing added or placed', async () => {
+    const h = await setup(win([node('a')]));
+    const gate = deferred<GraphWindow>();
+    h.mocks.getOverview.mockImplementationOnce(() => gate.promise);
+    const pending = h.refresher.refreshRoots();
+    await flush();
+    // A newer fetch of the same root lands while the refresh is in flight.
+    h.serve(win([node('a'), node('n')]));
+    await h.store.getState().loadOverview();
+    gate.resolve(win([node('a'), node('q')]));
+    const result = await pending;
+    expect(result.refreshed).toEqual([]);
+    expect(result).toMatchObject({ added: 0, relayoutSuggested: false });
+    expect(h.layout.place).not.toHaveBeenCalled();
+    expect(h.store.getState().nodes['q']).toBeUndefined();
+    expect(h.store.getState().nodes['n']).toBeDefined();
+  });
+
+  it('080bc7ba AC-G49 m2 nodes another path loaded are not counted as added by the refresh', async () => {
+    const h = await setup(win([node('a')]));
+    const gate = deferred<GraphWindow>();
+    h.mocks.getOverview.mockImplementationOnce(() => gate.promise);
+    const pending = h.refresher.refreshRoots();
+    await flush();
+    h.mocks.getNeighbourhood.mockImplementationOnce(async () => win([node('x'), node('e1')]));
+    await h.store.getState().expandNeighbourhood('x');
+    gate.resolve(win([node('a'), node('e1'), node('new')]));
+    const result = await pending;
+    expect(result.added).toBe(1);
+    expect(h.layout.placeCalls[0]?.incoming.map((n) => n.id)).toEqual(['new']);
+  });
+
+  it('080bc7ba AC-G49 m3 a root skipped by the hard cap ends partial: reported, lastFetchedAt kept, announced truthfully', async () => {
+    const h = await setup(win(many('o', 1000)));
+    h.mocks.getNeighbourhood.mockImplementationOnce(async () => win([node('x')]));
+    await h.store.getState().expandNeighbourhood('x');
+    h.mocks.getNeighbourhood.mockImplementation(async () => win(many('big', 1600)));
+    h.clock.t = 7_000;
+    const result = await h.refresher.refreshRoots();
+    const key = Object.keys(h.store.getState().roots).find((k) => k.startsWith('nbr:')) as string;
+    expect(result.status).toBe('partial');
+    expect(result.skippedRoots).toEqual([key]);
+    expect(result.refreshed).toContain('overview');
+    expect(h.store.getState().lastFetchedAt).toBe(1_000);
+    expect(h.store.getState().announcements.at(-1)?.text).toMatch(/not updated/);
+    expect(h.store.getState().announcements.at(-1)?.text).not.toMatch(/^Refreshed:/);
+    expect(h.store.getState().refreshing).toBe(false);
+  });
+
+  it('080bc7ba AC-G49 m3 a root that cannot be rebuilt from its stored parameters ends partial', async () => {
+    const h = await setup(win([node('a')]));
+    h.store.setState({
+      roots: { ...h.store.getState().roots, 'mem:ghost': { key: 'mem:ghost', kind: 'members', params: {}, seq: 1, lastUsed: 99, truncated: false, watermark: null } },
+    });
+    h.clock.t = 7_000;
+    const result = await h.refresher.refreshRoots();
+    expect(result.status).toBe('partial');
+    expect(result.skippedRoots).toEqual(['mem:ghost']);
+    expect(h.store.getState().lastFetchedAt).toBe(1_000);
+  });
+
+  it('080bc7ba AC-G49 m5 a store action that throws while reporting a failure neither rejects nor leaves refreshing set', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      const h = await setup(win([node('a')]));
+      h.mocks.getOverview.mockRejectedValueOnce(new UiRequestError({ code: 'E_NETWORK', message: 'down', retryable: true }));
+      h.store.setState({
+        reportFailure: () => {
+          throw new Error('banner store broke');
+        },
+      });
+      const result = await h.refresher.refreshRoots();
+      await flush();
+      expect(result.status).toBe('failed');
+      expect(h.store.getState().refreshing).toBe(false);
+      expect(warn).toHaveBeenCalledWith('graph-explorer: could not report a refresh failure', expect.any(Error));
+      // The single-flight slot was freed: a later refresh runs again.
+      const calls = h.mocks.getOverview.mock.calls.length;
+      await h.refresher.refreshRoots();
+      expect(h.mocks.getOverview.mock.calls.length).toBe(calls + 1);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('080bc7ba AC-G49 m5 a throwing setRefreshing(false) is traced, not thrown', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      const h = await setup(win([node('a')]));
+      const real = h.store.getState().setRefreshing;
+      h.store.setState({
+        setRefreshing: (on: boolean) => {
+          if (!on) throw new Error('flag store broke');
+          real(on);
+        },
+      });
+      await expect(h.refresher.refreshRoots()).resolves.toMatchObject({ status: 'refreshed' });
+      expect(warn).toHaveBeenCalledWith('graph-explorer: could not clear the refreshing flag', expect.any(Error));
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('080bc7ba AC-G49 m1 a later call can carry its own clock; concurrent calls still share the first call\'s run', async () => {
+    const h = await setup(win([node('a')]));
+    h.clock.t = 5_000;
+    const [x, y] = await Promise.all([h.refresher.refreshRoots({ now: () => 11_000 }), h.refresher.refreshRoots({ now: () => 22_000 })]);
+    expect(x).toBe(y);
+    expect(h.store.getState().lastFetchedAt).toBe(11_000);
+    await h.refresher.refreshRoots({ now: () => 33_000 });
+    expect(h.store.getState().lastFetchedAt).toBe(33_000);
   });
 });
 

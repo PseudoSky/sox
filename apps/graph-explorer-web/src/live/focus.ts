@@ -21,8 +21,10 @@ export type FocusOutcome =
   | 'in-flight' // a probe is already running
   | 'unknown-watermark' // the source reports `watermark: null`
   | 'unchanged'
-  | 'refetched'
-  | 'failed'
+  | 'refetched' // the refresh merged every root
+  | 'partial' // the refresh ran but left some roots out (hard cap / not reconstructible)
+  | 'skipped' // the refresh had nothing to do (the source closed in between)
+  | 'failed' // the probe or the refresh failed
   | 'aborted'; // the source changed while probing
 
 export interface FocusRefetchDeps {
@@ -34,7 +36,7 @@ export interface FocusRefetchDeps {
 }
 
 export interface FocusRefetch {
-  /** Run the rule once. `force` skips the 30 s interval (the offline banner's Retry). Never rejects. */
+  /** Run the rule once; a probe is cancelled with the epoch (`listSources` takes the signal). `force` skips the 30 s interval (the offline banner's Retry). Never rejects. */
   check(opts?: { force?: boolean }): Promise<FocusOutcome>;
 }
 
@@ -55,11 +57,16 @@ export function createFocusRefetch(deps: FocusRefetchDeps): FocusRefetch {
 
     const epoch = s.epoch;
     const current = (): boolean => store.getState().epoch === epoch;
+    // The probe belongs to this epoch: switching source aborts the request instead of only discarding its answer.
+    const ctrl = new AbortController();
+    const unsubscribe = store.subscribe((st) => {
+      if (st.epoch !== epoch) ctrl.abort();
+    });
     probing = true;
     try {
       let watermark: string | null;
       try {
-        const sources = await api.listSources([sourceId]);
+        const sources = await api.listSources([sourceId], { signal: ctrl.signal });
         watermark = sources.find((x) => x.id === sourceId)?.watermark ?? null;
       } catch (e) {
         if (!current()) return 'aborted';
@@ -76,9 +83,27 @@ export function createFocusRefetch(deps: FocusRefetchDeps): FocusRefetch {
       store.getState().reportRecovered('probe');
       if (watermark === null) return 'unknown-watermark';
       if (watermark === store.getState().windowMeta.watermark) return 'unchanged';
-      await refresh();
-      return 'refetched';
+      let result: RefreshResult;
+      try {
+        result = await refresh();
+      } catch (e) {
+        console.warn('graph-explorer: the focus refresh rejected', e);
+        return 'failed';
+      }
+      switch (result.status) {
+        case 'refreshed':
+          return 'refetched';
+        case 'partial':
+          return 'partial';
+        case 'skipped':
+          return 'skipped';
+        case 'aborted':
+          return 'aborted';
+        case 'failed':
+          return 'failed';
+      }
     } finally {
+      unsubscribe();
       probing = false;
     }
   };

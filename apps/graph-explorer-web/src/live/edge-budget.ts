@@ -10,21 +10,44 @@ import type { NodeId } from '@adhd/sox-graph-source/wire';
 import { EDGE_QUERY_BYTE_BUDGET, MAX_IDS_PER_EDGE_QUERY } from '../state/limits';
 import { chunkIds, type GraphStore } from '../state/store';
 
-/** Bytes of the request line that are not ids: path, `sourceId`, `rels`, parameter names and framing. */
-export const EDGE_QUERY_RESERVED_BYTES = 2048;
+/** Bytes of the request line that are neither ids nor `rels`: path, `sourceId`, parameter names and framing. */
+export const EDGE_REQUEST_FIXED_BYTES = 1024;
 
 /**
- * `chunkIds` counts a separator comma as one byte, but a form-encoded query writes it as `%2C`: up to two extra bytes
- * for each of the (at most `MAX_IDS_PER_EDGE_QUERY` - 1) separators of one side.
+ * Bytes allowed for the encoded, comma-joined `rels` parameter (the active relation names the store sends). The store
+ * derives `rels` from the schema and does not bound it, so the strict-under invariant below holds while the encoded
+ * `rels` list stays within this allowance; `worstCaseEdgeHeadBytes` takes the actual size to check a given schema.
+ */
+export const EDGE_RELS_BYTE_BUDGET = 1024;
+
+/** Bytes of the request line that are not ids: the fixed framing plus the `rels` allowance. */
+export const EDGE_QUERY_RESERVED_BYTES = EDGE_REQUEST_FIXED_BYTES + EDGE_RELS_BYTE_BUDGET;
+
+/** Unused head bytes the worst case must leave (headers such as Host / Accept are not counted by the parts above). */
+export const EDGE_HEAD_MARGIN_BYTES = 256;
+
+/**
+ * `chunkIds` counts a separator comma as one byte, but a form-encoded query writes it as `%2C`: two extra bytes for
+ * each of the (at most `MAX_IDS_PER_EDGE_QUERY` - 1) separators of one side.
  */
 export const EDGE_COMMA_ENCODING_BYTES = (MAX_IDS_PER_EDGE_QUERY - 1) * 2;
 
 /**
- * The byte budget handed to `chunkIds` for ONE side (`fromIds` or `toIds`): both sides, in their worst-case encoding,
- * plus the reserved bytes fit in the request-head budget.
+ * The byte budget handed to `chunkIds` for ONE side (`fromIds` or `toIds`). Chosen so that the worst case of both sides
+ * (each `EDGE_SIDE_BYTE_BUDGET` of counted bytes plus `EDGE_COMMA_ENCODING_BYTES` of comma expansion), the reserved
+ * bytes and the margin together stay STRICTLY under `EDGE_QUERY_BYTE_BUDGET`.
  */
 export const EDGE_SIDE_BYTE_BUDGET =
-  Math.floor((EDGE_QUERY_BYTE_BUDGET - EDGE_QUERY_RESERVED_BYTES) / 2) - EDGE_COMMA_ENCODING_BYTES;
+  Math.floor((EDGE_QUERY_BYTE_BUDGET - EDGE_QUERY_RESERVED_BYTES - EDGE_HEAD_MARGIN_BYTES) / 2) - EDGE_COMMA_ENCODING_BYTES;
+
+/**
+ * Upper bound of the request head for any plan from `planEdgeQueries`, given the encoded size of the `rels` list
+ * (default: the full allowance). Holds for ids each within one side budget; a single id larger than that travels alone
+ * (`chunkIds` never drops one) and is outside the bound.
+ */
+export function worstCaseEdgeHeadBytes(relsEncodedBytes: number = EDGE_RELS_BYTE_BUDGET): number {
+  return 2 * (EDGE_SIDE_BYTE_BUDGET + EDGE_COMMA_ENCODING_BYTES) + EDGE_REQUEST_FIXED_BYTES + relsEncodedBytes;
+}
 
 /**
  * The (from, to) chunk pairs that cover every pair of `from x to` ids, each pair within the count and byte budgets.

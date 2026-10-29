@@ -1,3 +1,7 @@
+/**
+ * Seeded faults for the correction tests (red against the pre-fix focus.ts, then green): m6 returns `refetched` for any
+ * refresh status and calls `listSources` without a signal.
+ */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { UiRequestError } from '../api/errors';
 import { createGraphStore } from '../state/store';
@@ -141,6 +145,57 @@ describe('focus refetch rule', () => {
     expect(await pending).toBe('aborted');
     expect(h.refresh).not.toHaveBeenCalled();
     expect(h.store.getState().lastProbedAt).toBeNull();
+  });
+
+  it('080bc7ba AC-G85b m6 the probe carries the epoch signal, aborted when the source switches', async () => {
+    const h = await setup('w2');
+    vi.setSystemTime(T0 + 60_000);
+    h.mocks.listSources.mockImplementationOnce(() => new Promise(() => undefined));
+    void h.focus.check();
+    await vi.advanceTimersByTimeAsync(0);
+    const opts = h.mocks.listSources.mock.calls.at(-1)?.[1];
+    expect(opts?.signal).toBeInstanceOf(AbortSignal);
+    expect(opts?.signal?.aborted).toBe(false);
+    await h.store.getState().setSource('t', source('t'));
+    expect(opts?.signal?.aborted).toBe(true);
+  });
+
+  for (const [status, outcome] of [
+    ['failed', 'failed'],
+    ['partial', 'partial'],
+    ['aborted', 'aborted'],
+    ['skipped', 'skipped'],
+    ['refreshed', 'refetched'],
+  ] as const) {
+    it(`080bc7ba AC-G85b m6 a refresh that ends ${status} is reported as ${outcome}, not as refetched`, async () => {
+      const h = await setup('w2');
+      vi.setSystemTime(T0 + 60_000);
+      const real = await h.refresh();
+      const focus = createFocusRefetch({ store: h.store, api: h.api, refresh: async () => ({ ...real, status }) });
+      h.store.getState().markProbed(0);
+      h.store.getState().markFetched(0);
+      expect(await focus.check()).toBe(outcome);
+    });
+  }
+
+  it('080bc7ba AC-G85b m6 a refresh that rejects is traced and reported as failed, and the probe lock is released', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      const h = await setup('w2');
+      vi.setSystemTime(T0 + 60_000);
+      const focus = createFocusRefetch({
+        store: h.store,
+        api: h.api,
+        refresh: async () => {
+          throw new Error('boom');
+        },
+      });
+      expect(await focus.check()).toBe('failed');
+      expect(warn).toHaveBeenCalledWith('graph-explorer: the focus refresh rejected', expect.any(Error));
+      expect(await focus.check({ force: true })).toBe('failed');
+    } finally {
+      warn.mockRestore();
+    }
   });
 });
 
