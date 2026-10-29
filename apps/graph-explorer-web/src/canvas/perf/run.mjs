@@ -16,6 +16,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync, existsSync, rmSync
 import { cpus, loadavg, tmpdir } from 'node:os';
 import { dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { gzipSync } from 'node:zlib';
 import { build } from 'vite';
 import { chromium } from 'playwright-core';
 
@@ -193,7 +194,7 @@ try {
   await page.waitForTimeout(400);
   runtime.darkCorner = await pixel(2, 2);
   check('AC-UI3', JSON.stringify(runtime.lightCorner) !== JSON.stringify(runtime.darkCorner) && runtime.darkCorner[0] < 40, `setTheme repaints the stage background without a camera move (light ${JSON.stringify(runtime.lightCorner)} -> dark ${JSON.stringify(runtime.darkCorner)})`);
-  record('runtime-checks', { ...runtime, urlStringsInBundle: externalUrls, notInScanDistAllowlist: unallowlisted, bundleBytes: jsText.length });
+  record('runtime-checks', { ...runtime, urlStringsInBundle: externalUrls, notInScanDistAllowlist: unallowlisted, bundleBytes: jsText.length, jsGzipBytes: assetNames.filter((n) => n.endsWith('.js')).reduce((sum, n) => sum + gzipSync(readFileSync(join(scratch, 'assets', n))).length, 0) });
   await page.close();
 
   // ---- 2. adapter contract on the real sigma adapter ----------------------------------------------------------------

@@ -1,3 +1,7 @@
+/**
+ * Seeded faults (red evidence): `renderer.apply({})` inside onNodeHover fails the AC-G44 hover spec; `HULL_MIN_MEMBERS = 99`
+ * fails AC-UI49; an uncapped label reducer fails AC-G43/AC-UI6.
+ */
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { NodeId } from '@adhd/sox-graph-source/wire';

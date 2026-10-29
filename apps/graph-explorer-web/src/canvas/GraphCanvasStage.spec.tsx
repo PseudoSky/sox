@@ -1,3 +1,7 @@
+/**
+ * Seeded faults (red evidence): subscribing the stage to `s.camera` fails AC-G44 and AC-UI7 (re-render discipline);
+ * a no-op `onStubActivate` fails AC-G75; subscribing it to `s.hoveredId` and passing it down fails AC-UI7.
+ */
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { NodeId } from '@adhd/sox-graph-source/wire';

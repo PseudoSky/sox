@@ -37,7 +37,6 @@ export const PALETTE_SLOTS = 12;
 export const EXPIRED_ALPHA = 0.45;
 export const DIMMED_ALPHA = 0.15;
 export const EDGE_ALPHA = 0.55;
-export const EDGE_ALPHA_L1 = 0.35;
 
 /** Incremental layout budget for one expansion (UI-SPEC section 7: <= 1,500 ms wall, in a worker). */
 export const PLACE_BUDGET_MS = 1500;

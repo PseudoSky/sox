@@ -3,9 +3,9 @@
   "method": "Chrome DevTools trace over CDP; median of DrawFrame intervals inside marked windows (SPIKE-viz method)",
   "host": {
     "loadavg": [
-      7.5,
-      5.9,
-      6.1
+      5.6,
+      5.8,
+      6
     ],
     "cpus": 10,
     "chrome": "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
@@ -20,18 +20,18 @@
   },
   "lodLevelAtRatio1": 0,
   "minFps": 30,
-  "medianFpsSustainedPanZoom": 59.9,
-  "medianFrameMs": 16.69,
-  "p95FrameMs": 19.35,
+  "medianFpsSustainedPanZoom": 60,
+  "medianFrameMs": 16.68,
+  "p95FrameMs": 18.5,
   "phases": [
     {
       "phase": "input-pan",
-      "ms": 2663,
+      "ms": 2574,
       "aligned": true,
-      "frames": 153,
-      "medianFrameMs": 16.64,
-      "p95FrameMs": 18.66,
-      "medianFps": 60.1,
+      "frames": 150,
+      "medianFrameMs": 16.65,
+      "p95FrameMs": 18.35,
+      "medianFps": 60,
       "rafMedianFps": 59.9,
       "extra": {
         "before": {
@@ -50,78 +50,78 @@
     },
     {
       "phase": "input-zoom",
-      "ms": 5946,
+      "ms": 6387,
       "aligned": true,
-      "frames": 339,
-      "medianFrameMs": 16.74,
-      "p95FrameMs": 19.03,
-      "medianFps": 59.7,
+      "frames": 363,
+      "medianFrameMs": 16.68,
+      "p95FrameMs": 21.58,
+      "medianFps": 59.9,
       "rafMedianFps": 59.9,
       "extra": {
         "before": {
-          "x": 0.5743094211197657,
-          "y": 0.6722109180164471,
+          "x": 0.5937981361097522,
+          "y": 0.6680326354145898,
           "ratio": 1,
           "angle": 0
         },
         "after": {
-          "x": 0.5658995471055073,
-          "y": 0.674013952762229,
-          "ratio": 16.978979302420285,
+          "x": 0.5677976089490031,
+          "y": 0.6736070178369657,
+          "ratio": 15.286267822695045,
           "angle": 0
         }
       }
     },
     {
       "phase": "sustained-pan",
-      "ms": 6015,
+      "ms": 6017,
       "aligned": true,
       "frames": 360,
-      "medianFrameMs": 16.68,
-      "p95FrameMs": 19.2,
+      "medianFrameMs": 16.7,
+      "p95FrameMs": 18.48,
       "medianFps": 59.9,
       "rafMedianFps": 59.9,
       "extra": {
         "base": {
-          "x": 0.5658995471055073,
-          "y": 0.674013952762229,
-          "ratio": 16.978979302420285,
+          "x": 0.5677976089490031,
+          "y": 0.6736070178369657,
+          "ratio": 15.286267822695045,
           "angle": 0
         }
       }
     },
     {
       "phase": "sustained-zoom",
-      "ms": 6018,
+      "ms": 6015,
       "aligned": true,
       "frames": 361,
-      "medianFrameMs": 16.71,
-      "p95FrameMs": 19.56,
-      "medianFps": 59.8,
+      "medianFrameMs": 16.64,
+      "p95FrameMs": 18.5,
+      "medianFps": 60.1,
       "rafMedianFps": 59.9,
       "extra": {
         "base": {
-          "x": 0.5658995471055073,
-          "y": 0.674013952762229,
-          "ratio": 16.978979302420285,
+          "x": 0.5677976089490031,
+          "y": 0.6736070178369657,
+          "ratio": 15.286267822695045,
           "angle": 0
         }
       }
     },
     {
       "phase": "sustained-zoom-cpu4x",
-      "ms": 6016,
+      "ms": 6015,
       "aligned": true,
       "frames": 361,
-      "medianFrameMs": 16.72,
-      "p95FrameMs": 18.64,
-      "medianFps": 59.8,
+      "medianFrameMs": 16.67,
+      "p95FrameMs": 18.59,
+      "medianFps": 60,
       "rafMedianFps": 59.9,
       "extra": {
         "base": {
-          "x": 0.5658995471055073,
-          "y": 0.674013952762229,
-          "ratio": 16.978979302420285,
+          "x": 0.5677976089490031,
+          "y": 0.6736070178369657,
+          "ratio": 15.286267822695045,
           "angle": 0
         }
       }

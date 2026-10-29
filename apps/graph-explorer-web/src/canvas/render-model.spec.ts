@@ -1,3 +1,6 @@
+/**
+ * Seeded fault (red evidence, AC-UI49): `HULL_MIN_MEMBERS = 99` in limits.ts. Every hull spec fails.
+ */
 import { describe, expect, it } from 'vitest';
 import type { GraphSchema } from '@adhd/sox-graph-source/wire';
 import { SCHEMA } from '../test/builders';

@@ -1,3 +1,7 @@
+/**
+ * Seeded fault (red evidence, AC-G42): delete the `continue` after `refused.push(id)` in mergePositions, so an incoming
+ * position overwrites an existing one. The 'refused' negative control fails.
+ */
 import type { NodeId } from '@adhd/sox-graph-source/wire';
 import { describe, expect, it } from 'vitest';
 import type { XY } from '../../state/layout-engine';

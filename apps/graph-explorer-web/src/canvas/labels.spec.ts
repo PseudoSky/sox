@@ -1,3 +1,7 @@
+/**
+ * Seeded fault (red evidence, AC-G43/AC-UI6): `if (out.size >= budget * 100) break;` in labelReducer lifts the cap. The
+ * budget, 150-ceiling, forced-id and viewport specs fail.
+ */
 import { describe, expect, it } from 'vitest';
 import { seeded } from '../test/builders';
 import { LABEL_BUDGET_L0, LABEL_BUDGET_L1, LABEL_BUDGET_L2, LABEL_BUDGET_L3, LABEL_BUDGET_MAX } from './limits';
