@@ -570,3 +570,28 @@ describe('hulls, expired nodes and theme', () => {
     expect(mock.nodes.get('p2')?.pinned).toBe(false);
   });
 });
+
+describe('5k-node window (computational proxy for AC-G41; NOT a frame-rate measurement)', () => {
+  // The measured fps lives in src/canvas/perf/run.mjs (tier-P, real Chrome trace). This is the unit-level proxy for why the
+  // frame rate holds: the 5000-node / 12000-edge window is handed to the renderer once, and camera motion afterwards
+  // costs the renderer nothing from React (no apply, no layout) so a frame is only sigma's own repaint.
+  it('7aa7ca41 AC-G41 PROXY: a 5000-node window is applied in one batch and 200 camera moves cause no further apply or layout', async () => {
+    const nodes = Array.from({ length: 5000 }, (_v, i) => wnode(`n${i}`, { communityId: `c${i % 200}` }));
+    const edges = Array.from({ length: 12000 }, (_v, i) => wedge(`n${i % 5000}`, `n${(i * 7 + 1) % 5000}`, { rel: `R${i % 5}` }));
+    const layoutEngine: LayoutEngine = {
+      place: vi.fn(async () => new Map<string, XY>()),
+      layoutAll: vi.fn(async (req) => new Map(req.nodes.map((n, i) => [n.id, { x: i % 100, y: Math.floor(i / 100) }] as const))),
+    };
+    const { mock } = setup({ graph: visibleGraph(nodes, edges), layoutEngine, lod: 0 });
+    await waitFor(() => expect(mock.nodes.size).toBe(5000));
+    expect(mock.callsTo('apply').length).toBe(1);
+    expect(mock.edges.size).toBeLessThanOrEqual(12000);
+    const applies = mock.callsTo('apply').length;
+    act(() => {
+      for (let i = 0; i < 200; i++) mock.emit.camera({ x: 0.5 + (i % 20) / 100, y: 0.5, ratio: 1 - (i % 10) / 20, angle: 0 });
+    });
+    expect(mock.callsTo('apply').length).toBe(applies);
+    expect(layoutEngine.layoutAll).toHaveBeenCalledTimes(1);
+    expect(layoutEngine.place).not.toHaveBeenCalled();
+  });
+});
