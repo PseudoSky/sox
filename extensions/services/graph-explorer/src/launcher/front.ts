@@ -1,13 +1,14 @@
 /**
  * The launcher's two conversations with the apigen front on its private loopback port: the health probe and the
  * path-preserving pass-through of `GET /api/**`. Proxied responses are piped, never parsed or re-encoded, so a body is
- * byte-identical on both sides; only hop-by-hop and `Access-Control-*` headers are dropped.
+ * byte-identical on both sides; only an allowlist of response headers is relayed and the hardening headers of `security.ts` are set on top.
  */
 import http from 'node:http';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { log } from '@adhd/sox-telemetry';
 import { launcherError } from './errors';
 import type { LauncherErrorReply } from './errors';
+import { SECURITY_HEADERS, clipForLog } from './security';
 
 export type FrontHealth =
   | { readonly ok: true; readonly hosts: Readonly<Record<string, string>> }
@@ -47,17 +48,24 @@ export function parseHealth(status: number, text: string): FrontHealth {
   return { ok: true, hosts: Object.fromEntries(entries.map(([k, v]) => [k, String(v)])) };
 }
 
-const HOP_BY_HOP = new Set(['connection', 'keep-alive', 'proxy-authenticate', 'proxy-authorization', 'te', 'trailer', 'transfer-encoding', 'upgrade']);
+/** Response headers relayed from the front by exact name: representation metadata a same-origin `fetch` needs and nothing that acts on the browser. */
+const RELAYED = new Set(['content-type', 'content-length', 'cache-control', 'etag', 'last-modified', 'expires', 'vary', 'content-encoding', 'content-language', 'age']);
+/** `x-*` extension headers pass (apigen's own trace headers; a test double's marker), except those that switch browser behaviour; ours are set last in any case. */
+const BROWSER_CONTROLLING_X = new Set(['x-frame-options', 'x-content-type-options', 'x-xss-protection', 'x-permitted-cross-domain-policies', 'x-dns-prefetch-control', 'x-ua-compatible', 'x-download-options']);
 
-/** Response headers worth keeping: everything except hop-by-hop and CORS (same-origin app; no `Access-Control-*` is ever emitted). */
+/**
+ * The response headers worth keeping, by allowlist. Everything else is dropped: `set-cookie`, `location`, `refresh`,
+ * `content-disposition`, `link`, CSP/CORP/COOP, `access-control-*` (same-origin app; none is ever emitted), hop-by-hop headers.
+ * Then `SECURITY_HEADERS` are set last so the front can neither remove nor weaken them.
+ */
 export function filterResponseHeaders(headers: http.IncomingHttpHeaders): http.OutgoingHttpHeaders {
   const out: http.OutgoingHttpHeaders = {};
   for (const [name, value] of Object.entries(headers)) {
     const lower = name.toLowerCase();
-    if (HOP_BY_HOP.has(lower) || lower.startsWith('access-control-') || value === undefined) continue;
-    out[lower] = value;
+    if (value === undefined) continue;
+    if (RELAYED.has(lower) || (lower.startsWith('x-') && !BROWSER_CONTROLLING_X.has(lower))) out[lower] = value;
   }
-  return out;
+  return { ...out, ...SECURITY_HEADERS };
 }
 
 export type WriteError = (res: ServerResponse, reply: LauncherErrorReply) => void;
@@ -77,20 +85,20 @@ export function proxyToFront(req: IncomingMessage, res: ServerResponse, upstream
     res.writeHead(reply.statusCode ?? 502, reply.statusMessage, filterResponseHeaders(reply.headers));
     reply.pipe(res);
     reply.once('error', (error) => {
-      log.warn('graph-explorer.launcher.upstream_stream_failed', { path: upstreamPath, error: String(error) });
+      log.warn('graph-explorer.launcher.upstream_stream_failed', { path: clipForLog(upstreamPath), error: String(error) });
       res.destroy();
     });
     // A child that dies mid-body ends the stream without 'end' or 'error'; the browser must see a broken connection, not a hang.
     reply.once('close', () => {
       if (reply.complete) return;
-      log.warn('graph-explorer.launcher.upstream_truncated', { path: upstreamPath, status: reply.statusCode ?? 0 });
+      log.warn('graph-explorer.launcher.upstream_truncated', { path: clipForLog(upstreamPath), status: reply.statusCode ?? 0 });
       res.destroy();
     });
   });
   upstream.once('timeout', () => upstream.destroy(Object.assign(new Error(`front gave no answer within ${options.timeoutMs} ms`), { code: 'ETIMEDOUT' })));
   upstream.once('error', (error: NodeJS.ErrnoException) => {
     if (res.headersSent) {
-      log.warn('graph-explorer.launcher.upstream_failed_midstream', { path: upstreamPath, error: String(error) });
+      log.warn('graph-explorer.launcher.upstream_failed_midstream', { path: clipForLog(upstreamPath), error: String(error) });
       res.destroy();
       return;
     }
@@ -98,7 +106,7 @@ export function proxyToFront(req: IncomingMessage, res: ServerResponse, upstream
       options.writeError(res, launcherError('E_SOURCE_TIMEOUT', error.message, 'retry with a smaller window'));
       return;
     }
-    log.warn('graph-explorer.launcher.upstream_unreachable', { path: upstreamPath, error: String(error) });
+    log.warn('graph-explorer.launcher.upstream_unreachable', { path: clipForLog(upstreamPath), error: String(error) });
     options.writeError(res, launcherError('E_SOURCE_UNAVAILABLE', 'the graph API is not reachable right now', 'retry shortly'));
   });
   res.once('close', () => {

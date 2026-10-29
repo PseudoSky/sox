@@ -1,6 +1,6 @@
 /**
- * Error bodies the launcher itself produces (API-CONTRACT.md B0): a bad `Host`, a non-GET, an unreachable or hung apigen
- * front, an unknown path. Every other error body is apigen's own and is piped through untouched.
+ * Error bodies the launcher itself produces (API-CONTRACT.md B0): a bad `Host`, a non-GET, an unreachable, hung or saturated
+ * apigen front, an unknown path, a cross-site browser request. Every other error body is apigen's own and is piped through untouched.
  *
  * The table is a deliberate local copy of `CANONICAL_CODE` / `DEFAULT_RETRYABLE` in `@adhd/sox-graph-source` (the launcher
  * must not load that package: it opens no store and imports no adapter chain). `launcher-errors.spec.ts` holds the copy
@@ -13,6 +13,7 @@ export type LauncherErrorCode =
   | 'E_NOT_FOUND'
   | 'E_BAD_REQUEST'
   | 'E_SOURCE_UNAVAILABLE'
+  | 'E_SOURCE_BUSY'
   | 'E_SOURCE_TIMEOUT';
 
 export type CanonicalCode = 'invalid_argument' | 'permission_denied' | 'not_found' | 'internal';
@@ -30,6 +31,7 @@ export const LAUNCHER_ERRORS: Readonly<Record<LauncherErrorCode, ErrorSpec>> = {
   E_NOT_FOUND: { status: 404, canonical: 'not_found', retryable: false },
   E_BAD_REQUEST: { status: 400, canonical: 'invalid_argument', retryable: false },
   E_SOURCE_UNAVAILABLE: { status: 500, canonical: 'internal', retryable: true },
+  E_SOURCE_BUSY: { status: 500, canonical: 'internal', retryable: true },
   E_SOURCE_TIMEOUT: { status: 500, canonical: 'internal', retryable: true },
 };
 
