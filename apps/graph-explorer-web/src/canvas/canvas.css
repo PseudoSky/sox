@@ -1,0 +1,127 @@
+/* Canvas surface: tokens only (system fonts, no url(), no remote hosts; AC-G37). */
+.gx-canvas {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-height: 240px;
+  overflow: hidden;
+  background: var(--gx-bg);
+  color: var(--gx-text);
+  font-family: var(--gx-font);
+  font-size: var(--gx-font-size);
+}
+.gx-canvas:focus-visible {
+  outline: 3px solid var(--gx-focus);
+  outline-offset: -3px;
+}
+.gx-canvas__stage {
+  position: absolute;
+  inset: 0;
+}
+.gx-stubs {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.gx-stub {
+  position: absolute;
+  min-width: 24px;
+  min-height: 24px;
+  padding: 2px var(--gx-space-2);
+  border: 1px solid var(--gx-border);
+  border-radius: var(--gx-radius);
+  background: var(--gx-surface);
+  color: var(--gx-text);
+  font: inherit;
+  cursor: pointer;
+  pointer-events: auto;
+}
+.gx-stub:hover {
+  border-color: var(--gx-accent);
+}
+.gx-stub:focus-visible {
+  outline: 3px solid var(--gx-focus);
+  outline-offset: 2px;
+}
+.gx-tooltip {
+  position: absolute;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-width: 280px;
+  padding: var(--gx-space-1) var(--gx-space-2);
+  border: 1px solid var(--gx-border);
+  border-radius: var(--gx-radius);
+  background: var(--gx-surface);
+  color: var(--gx-text);
+  pointer-events: none;
+}
+.gx-tooltip__meta {
+  color: var(--gx-muted);
+}
+.gx-fade-in {
+  animation: gx-canvas-fade var(--gx-motion-fade) ease-out;
+}
+@keyframes gx-canvas-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+.gx-canvas-card {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--gx-space-3);
+  padding: var(--gx-space-5);
+  background: var(--gx-bg);
+  color: var(--gx-text);
+  text-align: center;
+}
+.gx-canvas-card__code {
+  font-family: var(--gx-font-mono);
+  color: var(--gx-muted);
+}
+.gx-canvas-card button {
+  min-width: 24px;
+  min-height: 24px;
+  padding: var(--gx-space-1) var(--gx-space-3);
+  border: 1px solid var(--gx-border);
+  border-radius: var(--gx-radius);
+  background: var(--gx-surface);
+  color: var(--gx-text);
+  font: inherit;
+  cursor: pointer;
+}
+.gx-canvas-card button:focus-visible {
+  outline: 3px solid var(--gx-focus);
+  outline-offset: 2px;
+}
+.gx-spinner {
+  width: 24px;
+  height: 24px;
+  border: 3px solid var(--gx-border);
+  border-top-color: var(--gx-accent);
+  border-radius: 50%;
+  animation: gx-canvas-spin 900ms linear infinite;
+}
+@keyframes gx-canvas-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .gx-fade-in {
+    animation: none;
+  }
+  .gx-spinner {
+    animation: none;
+  }
+}
