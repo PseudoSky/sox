@@ -195,6 +195,11 @@ samp {
   border-radius: var(--gx-radius);
 }
 
+.gx-banner--error {
+  border-color: var(--gx-danger);
+  color: var(--gx-danger);
+}
+
 .gx-banner--warning {
   background: var(--gx-warn-bg);
   color: var(--gx-warn-text);

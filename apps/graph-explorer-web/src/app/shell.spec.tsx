@@ -1,6 +1,6 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { BASE, fakeFetch, jsonResponse } from '../test/fakes';
+import { BASE, errorResponse, fakeFetch, jsonResponse } from '../test/fakes';
 import { SCHEMA, SOURCE, meta, win } from '../test/builders';
 import type { LayoutEngine } from '../state/layout-engine';
 import { GraphExplorerApp } from './GraphExplorerApp';
@@ -112,5 +112,29 @@ describe('GraphExplorerApp shell', () => {
     expect(f.calls.length).toBe(before.fetches);
     expect(vi.mocked(layout.place).mock.calls.length).toBe(before.place);
     expect(vi.mocked(layout.layoutAll).mock.calls.length).toBe(before.all);
+  });
+
+  it('9ff9ba0e AC-UI40 a failed source list raises an alert with a Retry that refetches and boots the app on recovery (M2)', async () => {
+    let listAttempts = 0;
+    const f = fakeFetch((req) => {
+      const path = new URL(req.url).pathname;
+      if (path.endsWith('/list-sources')) {
+        listAttempts++;
+        return listAttempts === 1
+          ? errorResponse(500, 'internal', { domainCode: 'E_INTERNAL', retryable: false }, 'The graph service is down')
+          : jsonResponse([SOURCE]);
+      }
+      if (path.endsWith('/get-schema')) return jsonResponse(SCHEMA);
+      if (path.endsWith('/get-overview')) return jsonResponse(win([meta('c1', 3)]));
+      return jsonResponse({ code: 'not_found', message: 'x' }, 404);
+    });
+    render(<GraphExplorerApp apiBase={BASE} fetch={f.fetch} probeWebGl2={() => true} />);
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain('The graph service is down');
+    expect(f.calls.some((r) => new URL(r.url).pathname.endsWith('/get-overview'))).toBe(false);
+    fireEvent.click(within(alert).getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(f.calls.some((r) => new URL(r.url).pathname.endsWith('/get-overview'))).toBe(true));
+    expect(listAttempts).toBe(2);
+    await waitFor(() => expect(screen.queryByTestId('sources-error')).toBeNull());
   });
 });
