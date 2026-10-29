@@ -407,10 +407,13 @@ describe('NodeInspector connected', () => {
     expect(section).toHaveTextContent('2026-01-02T00:00:00Z');
   });
 
-  it('1fdcd72f AC-G46 E_NOT_FOUND from getNode clears the selection', async () => {
+  it('1fdcd72f AC-G46 E_NOT_FOUND from getNode keeps the selection so "This node no longer exists" stays visible', async () => {
     const h = await setup(DETAIL, { getNode: async () => { throw new UiRequestError({ code: 'E_NOT_FOUND', message: 'gone', retryable: false }); } });
     act(() => h.store.getState().select('n1'));
-    await vi.waitFor(() => expect(h.store.getState().selectedId).toBeNull());
+    await screen.findByText('This node no longer exists');
+    await settle();
+    expect(h.store.getState().selectedId).toBe('n1');
+    expect(screen.getByText('This node no longer exists')).toBeInTheDocument();
   });
 
   it('1fdcd72f AC-G46 an error is shown with Retry, which asks the server again', async () => {

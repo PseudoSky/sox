@@ -5,11 +5,11 @@
  * `validTo` text, and for a selected edge its rel, weight, `createdAt` and `props`.
  */
 import type { NodeDetail, NodeId, SourceId, WireEdge, WireNode } from '@adhd/sox-graph-source/wire';
-import { useRef, type KeyboardEvent, type ReactElement } from 'react';
+import { useEffect, useRef, type KeyboardEvent, type ReactElement } from 'react';
 import type { UiError } from '../api/errors';
 import { DEFAULT_MAX_NODES } from '../state/limits';
 import type { ExpandOptions } from '../state/types';
-import { formatCount, isPast } from './format';
+import { CONTENT_MAX_BYTES, formatCount, formatKiB, isPast } from './format';
 import { NeighborhoodExpander } from './NeighborhoodExpander';
 import { PropertyList } from './PropertyTree';
 import { ShapeIcon } from './ShapeIcon';
@@ -42,6 +42,11 @@ export interface NodeInspectorProps {
   removed?: boolean;
   /** Epoch ms used to decide whether `validTo` is in the past; defaults to the wall clock. */
   now?: () => number;
+  /**
+   * Bumped by the caller when focus should move to the heading (a node was opened from the keyboard). A change after the
+   * first render focuses the heading once the new content has committed; the empty-state heading is never focused.
+   */
+  focusToken?: number;
 }
 
 const DEFAULTS: ExpandOptions = { depth: 1, direction: 'both', maxNodes: DEFAULT_MAX_NODES };
@@ -50,15 +55,23 @@ export function NodeInspector(props: NodeInspectorProps): ReactElement {
   const { nodeId, preview, query, community, selectedEdge, styleBook } = props;
   const headingRef = useRef<HTMLHeadingElement>(null);
   const now = props.now ?? Date.now;
+  const hasSelection = nodeId !== null || (selectedEdge !== undefined && selectedEdge !== null);
+
+  const seenFocusToken = useRef(props.focusToken);
+  useEffect(() => {
+    if (props.focusToken === seenFocusToken.current) return;
+    seenFocusToken.current = props.focusToken;
+    if (hasSelection) headingRef.current?.focus();
+  }, [props.focusToken, hasSelection]);
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>): void => {
-    if (e.key === 'Escape' && nodeId !== null) {
+    if (e.key === 'Escape') {
       e.stopPropagation();
       props.onClose();
     }
   };
 
-  if (nodeId === null && (selectedEdge === undefined || selectedEdge === null)) {
+  if (!hasSelection) {
     return (
       <div className="gx-inspector-body" data-testid="node-inspector" data-state="empty">
         <h2 className="gx-panel__title" ref={headingRef} tabIndex={-1}>
@@ -189,7 +202,7 @@ export function NodeInspector(props: NodeInspectorProps): ReactElement {
               <pre className="gx-content" tabIndex={0}>
                 {detail.content}
               </pre>
-              {detail.contentTruncated === true ? <p className="gx-muted">Content truncated at 64 KiB</p> : null}
+              {detail.contentTruncated === true ? <p className="gx-muted">{`Content truncated at ${formatKiB(CONTENT_MAX_BYTES)}`}</p> : null}
             </section>
           ) : null}
 
@@ -227,8 +240,8 @@ export function NodeInspector(props: NodeInspectorProps): ReactElement {
                 Related
               </h3>
               <ul className="gx-plain-list">
-                {detail.related.map((r) => (
-                  <li key={`${r.nodeId}|${r.label}`}>
+                {detail.related.map((r, i) => (
+                  <li key={`${i}|${r.nodeId}`}>
                     <button type="button" className="gx-link" onClick={() => props.onNavigate(r.nodeId)}>
                       {r.label}
                     </button>

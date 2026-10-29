@@ -4,9 +4,13 @@
  *   ready        "● ready"
  *   idle         "○ idle - opens on use"       (selectable: the source opens lazily on first use)
  *   unavailable  "⚠ unavailable: <code>"       (not selectable: shows code, message and Retry, current graph untouched)
+ *
+ * A native select fires `change` for every arrow key, which would switch sources (and abort and reload the graph) once
+ * per key. A choice made with the keyboard is therefore a draft: Enter or blur commits it, Escape abandons it. A pointer
+ * or touch choice (no navigation key held) commits at once.
  */
 import type { SourceId, SourceInfo } from '@adhd/sox-graph-source/wire';
-import { useId, useState, type ReactElement } from 'react';
+import { useId, useRef, useState, type KeyboardEvent, type ReactElement } from 'react';
 import type { UiError } from '../api/errors';
 import { ErrorDetails } from './status/ErrorDetails';
 
@@ -18,6 +22,8 @@ export interface SourcePickerProps {
   onSelect(id: SourceId): void;
   onRetry(): void;
 }
+
+const NAVIGATION_KEYS: ReadonlySet<string> = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown']);
 
 export function healthText(s: SourceInfo): string {
   switch (s.health.state) {
@@ -34,6 +40,8 @@ export function SourcePicker(props: SourcePickerProps): ReactElement {
   const { sources, status, error, activeSourceId, onSelect, onRetry } = props;
   const id = useId();
   const [blocked, setBlocked] = useState<SourceInfo | null>(null);
+  const [draft, setDraft] = useState<SourceId | null>(null);
+  const keyboardChoice = useRef(false);
 
   if (status === 'loading') {
     return (
@@ -69,6 +77,33 @@ export function SourcePicker(props: SourcePickerProps): ReactElement {
   const blockedLive = blocked === null ? null : (sources.find((s) => s.id === blocked.id) ?? blocked);
   const unavailable = blockedLive !== null && blockedLive.health.state === 'unavailable' ? blockedLive.health : null;
 
+  const commit = (value: string): void => {
+    setDraft(null);
+    const next = sources.find((s) => s.id === value);
+    if (next === undefined || next.id === active?.id) return;
+    if (next.health.state === 'unavailable') {
+      // An unavailable source never replaces the graph on screen; it explains itself instead.
+      setBlocked(next);
+      return;
+    }
+    setBlocked(null);
+    onSelect(next.id);
+  };
+
+  const onKeyDown = (e: KeyboardEvent<HTMLSelectElement>): void => {
+    if (NAVIGATION_KEYS.has(e.key)) {
+      keyboardChoice.current = true;
+      return;
+    }
+    if (e.key === 'Enter' && draft !== null) {
+      e.preventDefault();
+      commit(draft);
+    } else if (e.key === 'Escape' && draft !== null) {
+      e.preventDefault();
+      setDraft(null);
+    }
+  };
+
   return (
     <div className="gx-source" data-testid="source-picker">
       <label htmlFor={`${id}-select`} className="gx-source__label">
@@ -77,17 +112,18 @@ export function SourcePicker(props: SourcePickerProps): ReactElement {
       <select
         id={`${id}-select`}
         className="gx-select"
-        value={active?.id ?? ''}
+        value={draft ?? active?.id ?? ''}
+        onKeyDown={onKeyDown}
+        onKeyUp={() => {
+          keyboardChoice.current = false;
+        }}
+        onBlur={() => {
+          if (draft !== null) commit(draft);
+        }}
         onChange={(e) => {
-          const next = sources.find((s) => s.id === e.target.value);
-          if (next === undefined) return;
-          if (next.health.state === 'unavailable') {
-            // An unavailable source never replaces the graph on screen; it explains itself instead.
-            setBlocked(next);
-            return;
-          }
-          setBlocked(null);
-          onSelect(next.id);
+          const value = e.target.value;
+          if (keyboardChoice.current) setDraft(value);
+          else commit(value);
         }}
       >
         {active === null ? (

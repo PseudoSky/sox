@@ -22,8 +22,8 @@ describe('panels.css', () => {
     expect(panels).not.toMatch(/\brgba?\(/);
   });
 
-  it('1fdcd72f AC-UI18 respects the reduced-motion baseline: its only animation is the spinner', () => {
-    expect([...panels.matchAll(/animation:/g)]).toHaveLength(1);
+  it('1fdcd72f AC-UI18 respects the reduced-motion baseline: its only animation is the spinner, which is switched off there', () => {
+    expect([...panels.matchAll(/animation:\s+(?!none)/g)]).toHaveLength(1);
     expect(app).toContain('@media (prefers-reduced-motion: reduce)');
   });
 });

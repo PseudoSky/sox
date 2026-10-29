@@ -54,11 +54,14 @@ export function ErrorDetails(props: ErrorDetailsProps): ReactElement {
       }
       break;
     case 'smaller-window':
-      action = (
-        <button type="button" className="gx-button" onClick={() => onAction?.('smaller-window')}>
-          {ERROR_ACTION_LABEL['smaller-window']}
-        </button>
-      );
+      // Only a caller that can shrink the request handles this action; without one the button would do nothing.
+      if (onAction !== undefined) {
+        action = (
+          <button type="button" className="gx-button" onClick={() => onAction('smaller-window')}>
+            {ERROR_ACTION_LABEL['smaller-window']}
+          </button>
+        );
+      }
       break;
     case 'reload':
       action = (
@@ -78,14 +81,22 @@ export function ErrorDetails(props: ErrorDetailsProps): ReactElement {
       break;
   }
 
+  const blocking = 'blocking' in copy;
   return (
     <section
       className="gx-error"
-      role={'blocking' in copy ? 'alert' : 'group'}
+      role={blocking ? 'alert' : 'group'}
       aria-labelledby={headingId}
       data-testid="error-details"
       data-error-code={error.code}
     >
+      {/* An error is usually inserted after the user acted, and a group is not announced on insertion: a polite status
+          carries the summary (a blocking error is already an assertive alert). */}
+      {blocking ? null : (
+        <span className="gx-visually-hidden" role="status">
+          {`${copy.headline}: ${error.message}`}
+        </span>
+      )}
       <h3 id={headingId} className="gx-error__headline">
         {copy.headline}
       </h3>

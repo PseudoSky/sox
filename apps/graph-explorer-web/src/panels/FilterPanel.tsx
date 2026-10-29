@@ -10,7 +10,8 @@ import { formatCount } from './format';
 import { ErrorDetails } from './status/ErrorDetails';
 
 export interface FilterPanelProps {
-  schema: { status: 'loading' | 'error' | 'success'; data?: GraphSchema; error?: UiError };
+  /** `idle`: no source is selected, so there is nothing to load and nothing is busy. */
+  schema: { status: 'idle' | 'loading' | 'error' | 'success'; data?: GraphSchema; error?: UiError };
   /** In the current window. */
   visibleKindCounts: Readonly<Record<string, number>>;
   visibleRelCounts: Readonly<Record<string, number>>;
@@ -30,6 +31,13 @@ export interface FilterPanelProps {
 
 export function FilterPanel(props: FilterPanelProps): ReactElement {
   const { schema, hiddenKinds, hiddenRels } = props;
+  if (schema.status === 'idle') {
+    return (
+      <div className="gx-filters" data-testid="filter-panel">
+        <p className="gx-muted">No source selected</p>
+      </div>
+    );
+  }
   if (schema.status === 'loading') {
     return (
       <div className="gx-filters" data-testid="filter-panel" aria-busy="true">

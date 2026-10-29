@@ -12,7 +12,7 @@ import { useState, type ReactElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { UiRequestError } from '../api/errors';
 import { SEARCH_DEBOUNCE_MS, SEARCH_MIN_CHARS } from '../state/limits';
-import { SOURCE, meta, node } from '../test/builders';
+import { SOURCE, meta, node, win } from '../test/builders';
 import { SearchBoxConnected } from './connected';
 import { seriousViolations } from './a11y.testing';
 import { renderPanel } from './render.testing';
@@ -27,7 +27,7 @@ function Host(props: { onPick?: (h: SearchHit) => void; supported?: boolean; onR
     <SearchBox
       sourceId="s"
       supported={props.supported ?? true}
-      kinds={[]}
+     
       value={value}
       onValueChange={setValue}
       onPick={props.onPick ?? (() => undefined)}
@@ -246,6 +246,7 @@ describe('SearchBox connected to the store', () => {
       api: {
         searchNodes: vi.fn(async () => ({ hits: [hit('n1'), { node: meta('c1', 9), score: 0.5 }] })),
         getOverview: async () => ({ sourceId: 's', nodes: [], edges: [], stubs: [], truncated: false, watermark: 'w1' }),
+        getNeighbourhood: vi.fn(async () => win([node('n1', { label: 'Label n1' })])),
       },
     });
     await act(async () => {
@@ -291,22 +292,22 @@ describe('SearchBox connected to the store', () => {
 describe('SearchBox accessibility', () => {
   it('1fdcd72f AC-G46 AC-UI18 axe reports 0 serious or critical violations: idle, open with results, error, and unsupported', async () => {
     vi.useRealTimers();
-    const idle = renderPanel(<main><SearchBox sourceId="s" supported kinds={[]} value="" onValueChange={() => undefined} onPick={() => undefined} /></main>);
+    const idle = renderPanel(<main><SearchBox sourceId="s" supported value="" onValueChange={() => undefined} onPick={() => undefined} /></main>);
     expect(await seriousViolations(idle.container)).toEqual([]);
     idle.unmount();
 
-    const unsupported = renderPanel(<main><SearchBox sourceId="s" supported={false} kinds={[]} value="" onValueChange={() => undefined} onPick={() => undefined} /></main>);
+    const unsupported = renderPanel(<main><SearchBox sourceId="s" supported={false} value="" onValueChange={() => undefined} onPick={() => undefined} /></main>);
     expect(await seriousViolations(unsupported.container)).toEqual([]);
     unsupported.unmount();
 
-    const open = renderPanel(<main><SearchBox sourceId="s" supported kinds={[]} value="val" onValueChange={() => undefined} onPick={() => undefined} /></main>, { api: { searchNodes: async () => PAGE } });
+    const open = renderPanel(<main><SearchBox sourceId="s" supported value="val" onValueChange={() => undefined} onPick={() => undefined} /></main>, { api: { searchNodes: async () => PAGE } });
     input().focus();
     await open.findByText('Label n1');
     expect(screen.getByRole('combobox')).toHaveAttribute('aria-expanded', 'true');
     expect(await seriousViolations(open.container)).toEqual([]);
     open.unmount();
 
-    const failing = renderPanel(<main><SearchBox sourceId="s" supported kinds={[]} value="val" onValueChange={() => undefined} onPick={() => undefined} /></main>, {
+    const failing = renderPanel(<main><SearchBox sourceId="s" supported value="val" onValueChange={() => undefined} onPick={() => undefined} /></main>, {
       api: { searchNodes: async () => { throw new UiRequestError({ code: 'E_INTERNAL', message: 'x', retryable: false }); } },
     });
     await failing.findByTestId('search-error');

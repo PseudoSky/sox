@@ -2,6 +2,9 @@
  * LiveAnnouncer (UI-SPEC section 6; 1fdcd72f AC-UI33): two permanently mounted live regions (polite, assertive) whose
  * text is swapped, so assistive technology announces each change. It renders the store's `announcements`; the 5 s
  * throttle for polite messages is the store action's (`announce`), not this component's.
+ *
+ * The text sits in a child keyed by the announcement id: two identical consecutive messages ("Selected Bravo" twice)
+ * would otherwise leave the DOM untouched and the second would be silent.
  */
 import type { ReactElement } from 'react';
 
@@ -29,10 +32,10 @@ export function LiveAnnouncer(props: LiveAnnouncerProps): ReactElement {
   return (
     <div className="gx-visually-hidden" data-testid="live-announcer">
       <div role="status" aria-live="polite" aria-atomic="true" data-testid="announcer-polite" data-announcement-id={polite?.id}>
-        {polite?.text ?? ''}
+        {polite !== undefined ? <span key={polite.id}>{polite.text}</span> : null}
       </div>
       <div role="alert" aria-live="assertive" aria-atomic="true" data-testid="announcer-assertive" data-announcement-id={assertive?.id}>
-        {assertive?.text ?? ''}
+        {assertive !== undefined ? <span key={assertive.id}>{assertive.text}</span> : null}
       </div>
     </div>
   );

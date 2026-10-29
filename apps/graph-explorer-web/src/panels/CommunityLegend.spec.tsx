@@ -42,9 +42,9 @@ describe('CommunityOverview view', () => {
 
   it('1fdcd72f AC-UI26 the chevron toggles expansion and reflects it in aria-expanded', () => {
     const { p } = overview();
-    expect(screen.getByRole('button', { name: 'Collapse Search' })).toHaveAttribute('aria-expanded', 'true');
-    expect(screen.getByRole('button', { name: 'Expand Auth' })).toHaveAttribute('aria-expanded', 'false');
-    fireEvent.click(screen.getByRole('button', { name: 'Expand Auth' }));
+    expect(screen.getByRole('button', { name: 'Members of Search' })).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('button', { name: 'Members of Auth' })).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(screen.getByRole('button', { name: 'Members of Auth' }));
     expect(p.onToggle).toHaveBeenCalledWith('c1');
   });
 
@@ -127,13 +127,15 @@ describe('CommunityOverview connected', () => {
 
   it('1fdcd72f AC-UI26 the chevron expands a community through getCommunityMembers and collapses it again', async () => {
     const { h } = await setup([{ nodes: [meta('c1', 10, { label: 'Auth' })] }]);
-    fireEvent.click(screen.getByRole('button', { name: 'Expand Auth' }));
+    const toggle = (): HTMLElement => screen.getByRole('button', { name: 'Members of Auth' });
+    expect(toggle()).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(toggle());
     await settle();
     expect(h.fake.mocks.getCommunityMembers).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole('button', { name: 'Collapse Auth' })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Collapse Auth' }));
+    expect(toggle()).toHaveAttribute('aria-expanded', 'true');
+    fireEvent.click(toggle());
     expect(h.store.getState().expansions['c1']).toBeUndefined();
-    expect(screen.getByRole('button', { name: 'Expand Auth' })).toBeInTheDocument();
+    expect(toggle()).toHaveAttribute('aria-expanded', 'false');
   });
 
   it('1fdcd72f AC-UI26 clicking a row focuses it in the store and asks the canvas to centre it', async () => {

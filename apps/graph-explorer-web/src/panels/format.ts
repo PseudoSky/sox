@@ -22,3 +22,11 @@ export function describeNode(n: { label: string; kind: string; degree?: number }
   const connections = n.degree === undefined ? '' : `, ${formatCount(n.degree)} ${n.degree === 1 ? 'connection' : 'connections'}`;
   return `${n.label}, ${n.kind}${connections}`;
 }
+
+/** `NodeDetail.content` is cut at this many bytes by the server (the wire contract: "truncated to 64 KiB"). */
+export const CONTENT_MAX_BYTES = 64 * 1024;
+
+/** "64 KiB" for a byte count that is a whole number of KiB. */
+export function formatKiB(bytes: number): string {
+  return `${formatCount(Math.round(bytes / 1024))} KiB`;
+}

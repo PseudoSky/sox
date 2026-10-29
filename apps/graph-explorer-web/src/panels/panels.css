@@ -84,6 +84,12 @@
   }
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .gx-spinner {
+    animation: none;
+  }
+}
+
 .gx-skeleton {
   display: block;
   height: 14px;

@@ -3,7 +3,7 @@
  * (offline > source unavailable > clamped/truncated > evicted > info); the rest collapse into a "+N notices" toggle.
  * Pure view of the store's `banners`; actions and dismissals are routed through the callbacks.
  */
-import { useState, type ReactElement } from 'react';
+import { useEffect, useRef, useState, type ReactElement } from 'react';
 import { sortBanners } from '../../state/selectors';
 import type { Banner } from '../../state/types';
 
@@ -17,12 +17,32 @@ export interface BannerStackProps {
 
 export function BannerStack(props: BannerStackProps): ReactElement | null {
   const [expanded, setExpanded] = useState(false);
+  const stackRef = useRef<HTMLDivElement>(null);
+  const refocus = useRef(false);
   const ordered = sortBanners(props.banners);
-  if (ordered.length === 0) return null;
   const hidden = Math.max(0, ordered.length - MAX_VISIBLE_BANNERS);
+  // "Show fewer notices" has nothing to collapse once the overflow is gone; a later overflow starts collapsed.
+  if (expanded && hidden === 0) setExpanded(false);
+
+  // Dismissing the focused button removes it; focus would fall to <body>. Hand it to the stack (or, when the
+  // stack is gone, to the page's main landmark or the document) instead.
+  useEffect(() => {
+    if (!refocus.current) return;
+    refocus.current = false;
+    const active = document.activeElement;
+    if (active !== null && active !== document.body) return;
+    const stack = stackRef.current;
+    if (stack !== null) {
+      stack.focus();
+      return;
+    }
+    document.querySelector<HTMLElement>('main, [role="main"]')?.focus();
+  });
+
+  if (ordered.length === 0) return null;
   const visible = expanded ? ordered : ordered.slice(0, MAX_VISIBLE_BANNERS);
   return (
-    <div className="gx-banner-stack" data-testid="banner-stack">
+    <div ref={stackRef} className="gx-banner-stack" data-testid="banner-stack" tabIndex={-1}>
       {visible.map((b) => (
         <div
           key={b.id}
@@ -41,7 +61,10 @@ export function BannerStack(props: BannerStackProps): ReactElement | null {
               type="button"
               className="gx-button gx-button--quiet"
               aria-label={`Dismiss: ${b.text}`}
-              onClick={() => props.onDismiss(b.id)}
+              onClick={() => {
+                refocus.current = true;
+                props.onDismiss(b.id);
+              }}
             >
               Dismiss
             </button>

@@ -21,8 +21,11 @@ export interface SearchBoxProps {
   sourceId: SourceId | null;
   /** `capabilities.search` of the active source. */
   supported: boolean;
-  /** Restrict the search to these kinds; empty means every kind. */
-  kinds: readonly KindInfo[];
+  /**
+   * Restrict the search to these kinds. Absent: no filter, every kind is searched. Empty: every kind is hidden, so
+   * there is nothing to search and the box says so instead of searching everything.
+   */
+  kinds?: readonly KindInfo[];
   value: string;
   onValueChange(q: string): void;
   /** Select the node, centre it and load its neighbourhood. */
@@ -34,7 +37,7 @@ export interface SearchBoxProps {
   onReturnFocus?(): void;
 }
 
-/** The value, delayed by `ms`; a value that is too short to search is not delayed (it just cancels what was pending). */
+/** The value, delayed by `ms`: each change restarts the timer, so only the last value of a burst comes through. */
 export function useDebouncedValue<T>(value: T, ms: number): T {
   const [debounced, setDebounced] = useState(value);
   useEffect(() => {
@@ -60,20 +63,34 @@ export function SearchBox(props: SearchBoxProps): ReactElement {
 
   const text = value.trim();
   const debounced = useDebouncedValue(value, SEARCH_DEBOUNCE_MS);
-  const kindNames = useMemo(() => (kinds.length > 0 ? kinds.map((k) => k.kind) : undefined), [kinds]);
-  const search = useSearch(sourceId, debounced, { supported, ...(kindNames !== undefined && { kinds: kindNames }) });
+  const kindNames = useMemo(() => (kinds !== undefined && kinds.length > 0 ? kinds.map((k) => k.kind) : undefined), [kinds]);
+  const noKindsVisible = kinds !== undefined && kinds.length === 0;
+  const canSearch = supported && sourceId !== null && !noKindsVisible;
+  const search = useSearch(sourceId, debounced, { supported: canSearch, ...(kindNames !== undefined && { kinds: kindNames }) });
 
-  const searchable = supported && sourceId !== null && text.length >= SEARCH_MIN_CHARS;
-  const hits = searchable ? (search.data?.hits ?? []) : [];
+  const searchable = canSearch && text.length >= SEARCH_MIN_CHARS;
+  // Results are shown only when they answer exactly what is typed: the debounce has caught up with the text and the
+  // data is this query's own (the query cache keeps the previous query's page as a placeholder while a new one loads,
+  // and across a source switch; neither may be listed or picked).
+  const current = searchable && debounced.trim() === text && search.data !== undefined && !search.isPlaceholderData;
+  const hits = current ? (search.data?.hits ?? []) : [];
   const waiting = searchable && (debounced.trim() !== text || search.isFetching);
   const failure = searchable && search.isError ? toUiError(search.error) : null;
   const showList = open && hits.length > 0;
-  const noMatches = searchable && !waiting && failure === null && search.data !== undefined && hits.length === 0;
+  const noMatches = current && !waiting && failure === null && hits.length === 0;
   const optionId = (i: number): string => `${baseId}-opt-${i}`;
 
+  // A highlight belongs to one result list: reset it whenever the text, the source or the list itself changes.
+  const data = current ? search.data : undefined;
   useEffect(() => {
     setActiveIndex(-1);
-  }, [debounced, sourceId]);
+  }, [debounced, sourceId, data]);
+
+  useEffect(() => {
+    if (!showList || activeIndex < 0) return;
+    const option = document.getElementById(`${baseId}-opt-${activeIndex}`);
+    if (option !== null && typeof option.scrollIntoView === 'function') option.scrollIntoView({ block: 'nearest' });
+  }, [activeIndex, showList, baseId]);
 
   useEffect(() => {
     const onKey = (e: globalThis.KeyboardEvent): void => {
@@ -121,6 +138,8 @@ export function SearchBox(props: SearchBoxProps): ReactElement {
         setActiveIndex(hits.length - 1);
         return;
       case 'Enter':
+        // Enter that confirms an IME composition is not a request to pick.
+        if (e.nativeEvent.isComposing) return;
         if (showList && activeIndex >= 0) {
           e.preventDefault();
           pick(activeIndex);
@@ -144,15 +163,17 @@ export function SearchBox(props: SearchBoxProps): ReactElement {
 
   const status = !supported
     ? 'Search is not supported by this source'
-    : waiting
-      ? 'Searching'
-      : failure !== null
-        ? `Search failed: ${failure.code}`
-        : noMatches
-          ? `No matches for '${text}'`
-          : hits.length > 0
-            ? `${formatCount(hits.length)} ${hits.length === 1 ? 'result' : 'results'}${search.data?.next !== undefined ? ', more available' : ''}`
-            : '';
+    : noKindsVisible
+      ? 'Every kind is hidden - show a kind in Filters to search'
+      : waiting
+        ? 'Searching'
+        : failure !== null
+          ? `Search failed: ${failure.code}`
+          : noMatches
+            ? `No matches for '${text}'`
+            : hits.length > 0
+              ? `${formatCount(hits.length)} ${hits.length === 1 ? 'result' : 'results'}${search.data?.next !== undefined ? ', more available' : ''}`
+              : '';
 
   return (
     <div className="gx-search" data-testid="search-box">
@@ -217,7 +238,7 @@ export function SearchBox(props: SearchBoxProps): ReactElement {
         <p className="gx-search__note">Showing first {formatCount(hits.length)} - refine your search</p>
       ) : null}
       {failure !== null ? (
-        <p className="gx-search__error" data-testid="search-error">
+        <p className="gx-search__error" data-testid="search-error" role="alert">
           <code>{failure.code}</code> {failure.message}{' '}
           <button type="button" className="gx-button" onClick={() => void search.refetch()}>
             Retry

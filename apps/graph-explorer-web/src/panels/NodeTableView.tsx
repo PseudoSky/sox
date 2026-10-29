@@ -3,8 +3,9 @@
  * with kind, degree, importance and an Expand action; sortable headers (`aria-sort`); windowed rows with
  * `aria-rowcount` / `aria-rowindex`, so thousands of nodes stay cheap and screen readers still know the true size.
  *
- * Keyboard (roving focus on rows): Up / Down move, Home / End jump, PageUp / PageDown move by a page, Enter selects,
- * `e` expands. Selection is the shared store selection, so the canvas and the table always agree.
+ * Keyboard (roving focus on rows): Up / Down move, Home / End jump, PageUp / PageDown move by a page, Enter or Space
+ * selects, `e` expands. Row keys apply to the row itself; a key pressed on the nested Expand button belongs to the button.
+ * Selection is the shared store selection, so the canvas and the table always agree.
  */
 import type { NodeId, WireNode } from '@adhd/sox-graph-source/wire';
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactElement } from 'react';
@@ -82,23 +83,28 @@ export function NodeTableView(props: NodeTableViewProps): ReactElement {
   const first = Math.max(0, Math.floor(scrollTop / ROW_HEIGHT_PX) - TABLE_OVERSCAN);
   const last = Math.min(sorted.length - 1, Math.ceil((scrollTop + viewport) / ROW_HEIGHT_PX) + TABLE_OVERSCAN);
   const activeIndex = Math.min(active, Math.max(0, sorted.length - 1));
+  // After a mouse scroll the active row may be unmounted; the nearest mounted row then holds the tab stop so the
+  // grid stays reachable with Tab.
+  const tabStop = Math.max(first, Math.min(last, activeIndex));
 
-  // Follow the shared selection: the row of the selected node becomes the focus target.
+  // Follow the shared selection: the row of the selected node becomes the focus target. Only a CHANGE of selection
+  // re-anchors; a background update of the rows (a new array, a re-sort) must not snap the keyboard anchor away.
+  const sortedRef = useRef(sorted);
+  sortedRef.current = sorted;
   useEffect(() => {
     if (selectedId === null) return;
-    const i = sorted.findIndex((n) => n.id === selectedId);
+    const i = sortedRef.current.findIndex((n) => n.id === selectedId);
     if (i >= 0) setActive(i);
-  }, [selectedId, sorted]);
+  }, [selectedId]);
 
-  // After a keyboard move the target row may not be mounted yet; scroll it into the window, then focus it.
+  // After a keyboard move the target row is scrolled into the window in the same update, so it is mounted when this
+  // runs. A row that is not there (the scroll was clamped, the rows shrank) is abandoned rather than awaited: a pending
+  // focus that outlives its move would steal focus whenever the user later scrolled that row into view.
   useEffect(() => {
     if (pendingFocus === null) return;
-    const el = gridRef.current?.querySelector<HTMLElement>(`[data-row-index="${pendingFocus}"]`);
-    if (el) {
-      el.focus();
-      setPendingFocus(null);
-    }
-  }, [pendingFocus, scrollTop, first, last]);
+    gridRef.current?.querySelector<HTMLElement>(`[data-row-index="${pendingFocus}"]`)?.focus();
+    setPendingFocus(null);
+  }, [pendingFocus]);
 
   const moveTo = (index: number): void => {
     const i = Math.max(0, Math.min(sorted.length - 1, index));
@@ -119,6 +125,8 @@ export function NodeTableView(props: NodeTableViewProps): ReactElement {
   const onRowKeyDown = (e: KeyboardEvent<HTMLDivElement>, index: number): void => {
     const n = sorted[index];
     if (n === undefined) return;
+    // Enter / Space on the nested Expand button activate that button; the row must not preventDefault them.
+    if (e.target !== e.currentTarget && (e.key === 'Enter' || e.key === ' ')) return;
     switch (e.key) {
       case 'ArrowDown':
         e.preventDefault();
@@ -145,6 +153,7 @@ export function NodeTableView(props: NodeTableViewProps): ReactElement {
         moveTo(index - TABLE_PAGE_ROWS);
         return;
       case 'Enter':
+      case ' ':
         e.preventDefault();
         props.onSelect(n.id, 'keyboard');
         return;
@@ -205,7 +214,7 @@ export function NodeTableView(props: NodeTableViewProps): ReactElement {
                 role="row"
                 aria-rowindex={index + 2}
                 aria-selected={selected}
-                tabIndex={index === activeIndex ? 0 : -1}
+                tabIndex={index === tabStop ? 0 : -1}
                 data-row-index={index}
                 data-testid={`table-row-${n.id}`}
                 className={selected ? 'gx-table__row gx-table__row--selected' : 'gx-table__row'}
@@ -213,6 +222,9 @@ export function NodeTableView(props: NodeTableViewProps): ReactElement {
                 onClick={() => {
                   setActive(index);
                   props.onSelect(n.id, 'pointer');
+                }}
+                onFocus={(e) => {
+                  if (e.target === e.currentTarget) setActive(index);
                 }}
                 onKeyDown={(e) => onRowKeyDown(e, index)}
               >
@@ -234,7 +246,7 @@ export function NodeTableView(props: NodeTableViewProps): ReactElement {
                   <button
                     type="button"
                     className="gx-button gx-button--quiet"
-                    tabIndex={-1}
+                    tabIndex={index === tabStop ? 0 : -1}
                     aria-label={`Expand ${n.label}`}
                     onClick={(e) => {
                       e.stopPropagation();

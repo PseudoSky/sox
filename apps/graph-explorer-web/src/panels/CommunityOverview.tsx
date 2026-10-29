@@ -63,7 +63,7 @@ export function CommunityOverview(props: CommunityOverviewProps): ReactElement |
                   type="button"
                   className="gx-button gx-button--quiet"
                   aria-expanded={expanded}
-                  aria-label={`${expanded ? 'Collapse' : 'Expand'} ${c.label}`}
+                  aria-label={`Members of ${c.label}`}
                   onClick={() => props.onToggle(c.id)}
                 >
                   <span aria-hidden="true">{expanded ? '▾' : '▸'}</span>

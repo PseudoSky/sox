@@ -7,13 +7,14 @@
  * `onCenterNode` (the canvas camera, G-8), and the canvas-owned status facts `lod` and `renderer`.
  */
 import type { NodeId, SearchHit } from '@adhd/sox-graph-source/wire';
-import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import type { AppSlots } from '../app/GraphExplorerApp';
 import { useTheme } from '../app/theme';
 import { toUiError } from '../api/errors';
 import { useNode, useNodeList, useSources } from '../api/hooks';
 import { useGraphStore, useGraphStoreApi } from '../state/context';
+import type { GraphStore } from '../state/store';
 import {
   selectCanExpand,
   selectKindCounts,
@@ -58,11 +59,44 @@ export function useStyleBook(): StyleBook {
   return useMemo(() => createStyleBook(schema), [schema]);
 }
 
-/** Move focus to the inspector heading (a node was opened from the keyboard). Runs after the render has committed. */
+// The keyboard-open signal crosses components (the table raises it, the inspector reacts), so it is a tiny external
+// store: a counter the inspector reads. The inspector moves focus in an effect once the new node has committed, so no
+// timer or animation frame is involved and nothing can fire after an unmount.
+let inspectorFocusRequests = 0;
+const inspectorFocusListeners = new Set<() => void>();
+const subscribeInspectorFocus = (listener: () => void): (() => void) => {
+  inspectorFocusListeners.add(listener);
+  return () => inspectorFocusListeners.delete(listener);
+};
+const readInspectorFocusRequests = (): number => inspectorFocusRequests;
+
+/** Ask the inspector to move focus to its heading (a node was opened from the keyboard). A no-op while nothing is selected. */
 export function focusInspectorHeading(): void {
-  requestAnimationFrame(() => {
-    document.querySelector<HTMLElement>('[data-testid="node-inspector"] h2')?.focus();
-  });
+  inspectorFocusRequests += 1;
+  for (const listener of [...inspectorFocusListeners]) listener();
+}
+
+/**
+ * Run a store action that returns a promise without leaving a rejection unhandled. The store's own actions report their
+ * failures themselves; a rejection that still escapes is recorded as a failure under `scope` (the store's error path,
+ * which the panels already render) instead of vanishing into `void`.
+ */
+function guarded(store: GraphStore, scope: string, run: () => Promise<unknown>): Promise<void> {
+  return run().then(
+    () => undefined,
+    (reason: unknown) => {
+      store.getState().reportFailure(scope, reason, () => guarded(store, scope, run));
+    },
+  );
+}
+
+/** Load a node's neighbourhood (a community's members for a meta-node) with the panels' default window. */
+function expandNode(store: GraphStore, id: NodeId): Promise<void> {
+  const st = store.getState();
+  const isCommunity = st.nodes[id]?.meta !== undefined;
+  return guarded(store, isCommunity ? `root:mem:${id}` : `root:nbr:${id}:panel`, () =>
+    isCommunity ? st.expandCommunity(id) : st.expandNeighbourhood(id, { depth: 1, direction: 'both' }),
+  );
 }
 
 // ---------------------------------------------------------------- header
@@ -99,27 +133,31 @@ export function SearchBoxConnected(props: Pick<PanelOptions, 'onCenterNode' | 'o
   const applyToServer = useGraphStore((s) => s.applyFiltersToServer);
   const styleBook = useStyleBook();
   // Hidden kinds narrow the search exactly as they narrow neighbourhood requests (UI-SPEC-states section 2).
+  // `undefined` is "no filter" (search every kind); an empty list is "every kind is hidden" (search nothing).
   const kinds = useMemo(() => {
-    if (schema === null || !applyToServer || hiddenKinds.length === 0) return [];
+    if (schema === null || !applyToServer || hiddenKinds.length === 0) return undefined;
     const hidden = new Set(hiddenKinds);
     return schema.kinds.filter((k) => !hidden.has(k.kind));
   }, [schema, applyToServer, hiddenKinds]);
 
+  // The camera can only centre a node the graph holds, and the hit may lie outside the loaded window: select and focus
+  // now, load its neighbourhood, and ask the camera to centre once the node is in the store.
   const pick = (hit: SearchHit): void => {
     const st = store.getState();
     const id = hit.node.id;
     st.select(id);
     st.focus(id);
-    if (hit.node.meta !== undefined) void st.expandCommunity(id);
-    else void st.expandNeighbourhood(id, { depth: 1, direction: 'both' });
-    props.onCenterNode?.(id);
+    const load = hit.node.meta !== undefined ? st.expandCommunity(id) : st.expandNeighbourhood(id, { depth: 1, direction: 'both' });
+    void guarded(store, `root:nbr:${id}:search`, () => load).then(() => {
+      if (store.getState().nodes[id] !== undefined) props.onCenterNode?.(id);
+    });
   };
 
   return (
     <SearchBox
       sourceId={activeSourceId}
       supported={supported}
-      kinds={kinds}
+      {...(kinds !== undefined && { kinds })}
       value={value}
       onValueChange={(q) => store.getState().setSearchQuery(q)}
       onPick={pick}
@@ -180,11 +218,11 @@ export function FilterPanelConnected(props: Pick<PanelOptions, 'onRefreshWithFil
   const relCounts = useGraphStore(useShallow(selectRelCounts));
   const hiddenKindSet = useMemo(() => new Set(hiddenKinds), [hiddenKinds]);
   const hiddenRelSet = useMemo(() => new Set(hiddenRels), [hiddenRels]);
-  const status = schema !== null ? 'success' : error !== undefined ? 'error' : 'loading';
+  const status = schema !== null ? 'success' : error !== undefined ? 'error' : activeSourceId === null ? 'idle' : 'loading';
   const { onRefreshWithFilters } = props;
   return (
     <FilterPanel
-      schema={{ status: activeSourceId === null && schema === null ? 'loading' : status, ...(schema !== null && { data: schema }), ...(error !== undefined && { error }) }}
+      schema={{ status, ...(schema !== null && { data: schema }), ...(error !== undefined && { error }) }}
       visibleKindCounts={kindCounts}
       visibleRelCounts={relCounts}
       hiddenKinds={hiddenKindSet}
@@ -230,7 +268,7 @@ export function CommunityOverviewConnected(props: Pick<PanelOptions, 'onCenterNo
       onToggle={(id) => {
         const st = store.getState();
         if (st.expansions[id] !== undefined) st.collapseCommunity(id);
-        else void st.expandCommunity(id);
+        else void expandNode(store, id);
       }}
       onFocus={(id) => {
         store.getState().focus(id);
@@ -238,10 +276,7 @@ export function CommunityOverviewConnected(props: Pick<PanelOptions, 'onCenterNo
       }}
       onLoadMore={() => {
         setLoadingMore(true);
-        void store
-          .getState()
-          .loadMoreOverview()
-          .finally(() => setLoadingMore(false));
+        void guarded(store, 'overview', () => store.getState().loadMoreOverview()).then(() => setLoadingMore(false));
       }}
     />
   );
@@ -315,26 +350,27 @@ export function NodeInspectorConnected(): ReactElement {
     ...(detail.isError && { error: toUiError(detail.error) }),
   };
 
-  // E_NOT_FOUND: "This node no longer exists" is shown and the dead selection is dropped (UI-SPEC-states section 4).
-  const notFound = query.status === 'error' && query.error?.code === 'E_NOT_FOUND';
-  useEffect(() => {
-    if (notFound && selectedId !== null) store.getState().select(null);
-  }, [notFound, selectedId, store]);
+  // E_NOT_FOUND ("This node no longer exists", UI-SPEC-states section 4): the selection is kept so the inspector can
+  // keep saying so; the next selection or Close replaces it.
+  const focusToken = useSyncExternalStore(subscribeInspectorFocus, readInspectorFocusRequests, readInspectorFocusRequests);
 
-  // Closing returns focus to whatever had it when the node was opened.
+  // Closing returns focus to whatever had it when the node was opened. A selection made while nothing held focus (a
+  // canvas click leaves <body> active) has no opener, so a stale one from an earlier selection is forgotten.
   const opener = useRef<HTMLElement | null>(null);
   useEffect(() => {
     if (selectedId === null) return;
     const el = document.activeElement;
-    if (el instanceof HTMLElement && el !== document.body && !el.closest('[data-testid="node-inspector"]')) opener.current = el;
+    if (el instanceof HTMLElement && el !== document.body) {
+      if (!el.closest('[data-testid="node-inspector"]')) opener.current = el;
+    } else {
+      opener.current = null;
+    }
   }, [selectedId]);
 
   const navigate = (id: NodeId): void => {
     const st = store.getState();
     st.select(id);
-    const n = st.nodes[id];
-    if (n?.meta !== undefined) void st.expandCommunity(id);
-    else void st.expandNeighbourhood(id, { depth: 1, direction: 'both' });
+    void expandNode(store, id);
   };
 
   return (
@@ -350,8 +386,11 @@ export function NodeInspectorConnected(): ReactElement {
       onExpand={(id, opts) => {
         const st = store.getState();
         setPending(id);
-        const run = st.nodes[id]?.meta !== undefined ? st.expandCommunity(id) : st.expandNeighbourhood(id, opts);
-        void run.finally(() => setPending((p) => (p === id ? null : p)));
+        const isCommunity = st.nodes[id]?.meta !== undefined;
+        const scope = isCommunity ? `root:mem:${id}` : `root:nbr:${id}:inspector`;
+        void guarded(store, scope, () => (isCommunity ? st.expandCommunity(id) : st.expandNeighbourhood(id, opts))).then(() =>
+          setPending((p) => (p === id ? null : p)),
+        );
       }}
       onCollapse={(id) => store.getState().collapseCommunity(id)}
       onClose={() => {
@@ -370,6 +409,7 @@ export function NodeInspectorConnected(): ReactElement {
       {...(expandError !== undefined && { expandError })}
       hiddenRels={hiddenRelSet}
       removed={removed}
+      focusToken={focusToken}
     />
   );
 }
@@ -421,9 +461,7 @@ export function NodeTableStage(): ReactElement {
           if (via === 'keyboard') focusInspectorHeading();
         }}
         onExpand={(id) => {
-          const st = store.getState();
-          if (st.nodes[id]?.meta !== undefined) void st.expandCommunity(id);
-          else void st.expandNeighbourhood(id, { depth: 1, direction: 'both' });
+          void expandNode(store, id);
         }}
         {...(schema !== null && { browseKinds: schema.kinds.map((k) => k.kind) })}
         onBrowseKind={setBrowseKind}

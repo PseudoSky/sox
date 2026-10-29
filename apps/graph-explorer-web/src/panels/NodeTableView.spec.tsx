@@ -264,23 +264,17 @@ describe('NodeTableStage connected to the store', () => {
   });
 
   it('1fdcd72f AC-UI23 AC-UI33 selecting a row announces it, and Enter moves focus to the inspector heading', async () => {
-    vi.useFakeTimers({ toFake: ['requestAnimationFrame'] });
-    try {
-      const clock = { t: 1_000 };
-      const h = await stage(clock);
-      clock.t += 5_000; // past the store's 5 s announcement throttle, measured on the injected clock
-      const row = screen.getByTestId('table-row-b');
-      row.focus();
+    const clock = { t: 1_000 };
+    const h = await stage(clock);
+    clock.t += 5_000; // past the store's 5 s announcement throttle, measured on the injected clock
+    const row = screen.getByTestId('table-row-b');
+    row.focus();
+    act(() => {
       fireEvent.keyDown(row, { key: 'Enter' });
-      expect(h.store.getState().selectedId).toBe('b');
-      expect(h.store.getState().announcements.at(-1)?.text).toBe('Selected Bravo, claim');
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(20);
-      });
-      expect(document.activeElement).toBe(within(screen.getByTestId('node-inspector')).getByRole('heading', { level: 2 }));
-    } finally {
-      vi.useRealTimers();
-    }
+    });
+    expect(h.store.getState().selectedId).toBe('b');
+    expect(h.store.getState().announcements.at(-1)?.text).toBe('Selected Bravo, claim');
+    expect(document.activeElement).toBe(within(screen.getByTestId('node-inspector')).getByRole('heading', { level: 2 }));
   });
 
   it('1fdcd72f AC-UI23 "e" expands the focused node and a community expands as a community', async () => {
