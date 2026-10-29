@@ -61,7 +61,7 @@ describe('status slices', () => {
     expect(store.getState().announcements.map((x) => x.text)).toEqual(['first', 'urgent', 'second']);
   });
 
-  it('9ff9ba0e AC-UI42 the layout engine slot defaults to the no-op engine and can be injected', () => {
+  it('9ff9ba0e AC-G82 the layout engine slot defaults to the no-op engine and can be injected', () => {
     const { store } = setup();
     expect(store.getState().layoutEngine).toBeInstanceOf(NoopLayoutEngine);
     const spy = new NoopLayoutEngine();
@@ -354,7 +354,7 @@ describe('community expansion through the store', () => {
     expect(ids(f.store)).toEqual(['c2', 'm1', 'm2']);
   });
 
-  it('9ff9ba0e AC-UI47 collapse never removes the selected or pinned member', async () => {
+  it('9ff9ba0e AC-G40 collapse never removes the selected or pinned member', async () => {
     const f = setup(communityApi());
     await f.store.getState().setSource('s', SOURCE);
     await f.store.getState().expandCommunity('c1');

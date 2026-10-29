@@ -43,7 +43,7 @@ export async function restoreUrlState(
     if (notFound(scope)) {
       dropped.x.push(id);
       store.getState().clearError(scope);
-      store.getState().announce(`Community ${id} no longer exists; removed from the view`, 'assertive');
+      store.getState().announce(`Community ${id} no longer exists; removed from the view`);
     }
   }
   for (const r of url.f) {
@@ -53,7 +53,7 @@ export async function restoreUrlState(
     if (notFound(scope)) {
       dropped.f.push(r.id);
       store.getState().clearError(scope);
-      store.getState().announce(`Node ${r.id} no longer exists; removed from the view`, 'assertive');
+      store.getState().announce(`Node ${r.id} no longer exists; removed from the view`);
     }
   }
   if (isCancelled()) return { dropped };
@@ -66,7 +66,7 @@ export async function restoreUrlState(
       } catch (e) {
         if (isUiError(e) && e.code === 'E_NOT_FOUND') {
           dropped.n = id;
-          store.getState().announce(`Node ${id} no longer exists; selection cleared`, 'assertive');
+          store.getState().announce(`Node ${id} no longer exists; selection cleared`);
         } else {
           store.getState().announce(`Could not restore the selection of ${id}`, 'assertive');
         }

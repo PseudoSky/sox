@@ -76,18 +76,6 @@ describe('theme', () => {
     expect(media.size).toBe(0);
   });
 
-  it('9ff9ba0e AC-UI42 changing the theme makes no network request and no layout call', () => {
-    const fetchSpy = vi.fn();
-    vi.stubGlobal('fetch', fetchSpy);
-    const place = vi.fn();
-    const { result } = renderHook(() => useTheme(), { wrapper: wrapperFor({ storage: memoryStorage(), matchMedia: () => new FakeMedia(false) as never }) });
-    act(() => result.current.setMode('dark'));
-    act(() => result.current.setMode('light'));
-    expect(fetchSpy).not.toHaveBeenCalled();
-    expect(place).not.toHaveBeenCalled();
-    vi.unstubAllGlobals();
-  });
-
   it('9ff9ba0e AC-UI42 an unusable stored value falls back to system; a throwing storage still works and is traced', () => {
     expect(readStoredTheme(memoryStorage('neon'))).toBe('system');
     expect(readStoredTheme(null)).toBe('system');

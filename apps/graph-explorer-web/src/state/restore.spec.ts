@@ -91,12 +91,15 @@ describe('URL round trip through the store', () => {
         throw notFound;
       },
     });
-    const s = createGraphStore({ api: f.api });
+    // The polite announcer allows one message per 5 s (UI-SPEC section 5), so the clock steps past it per call.
+    let t = 0;
+    const s = createGraphStore({ api: f.api, now: () => (t += 6000) });
     const r = await restoreUrlState(s, f.api, parseUrl('s=s&x=gone,c1&f=missing:1:both&n=vanished'), [SOURCE]);
     expect(r.dropped).toEqual({ x: ['gone'], f: ['missing'], n: 'vanished' });
     expect(s.getState().selectedId).toBeNull();
     expect(s.getState().errors).toEqual({});
     expect(s.getState().announcements.map((a) => a.text).join('|')).toContain('Community gone no longer exists');
+    expect(s.getState().announcements.every((a) => a.politeness === 'polite')).toBe(true);
     expect(serializeUrl(urlStateFromStore(s.getState()))).toBe('s=s&x=c1');
   });
 

@@ -1,8 +1,10 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BASE, fakeFetch, jsonResponse } from '../test/fakes';
 import { SCHEMA, SOURCE, meta, win } from '../test/builders';
+import type { LayoutEngine } from '../state/layout-engine';
 import { GraphExplorerApp } from './GraphExplorerApp';
+import { useTheme } from './theme';
 
 beforeEach(() => window.history.replaceState(null, '', '/'));
 afterEach(() => vi.restoreAllMocks());
@@ -18,7 +20,7 @@ function transport() {
 }
 
 describe('GraphExplorerApp shell', () => {
-  it('9ff9ba0e AC-UI47 renders the landmark layout with every slot optional', () => {
+  it('9ff9ba0e AC-G38 renders the landmark layout with every slot optional', () => {
     const f = transport();
     render(<GraphExplorerApp apiBase={BASE} fetch={f.fetch} probeWebGl2={() => true} />);
     expect(screen.getByRole('banner')).toBeTruthy();
@@ -29,7 +31,7 @@ describe('GraphExplorerApp shell', () => {
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Graph explorer');
   });
 
-  it('9ff9ba0e AC-UI47 mounts sibling work items through slots, and the stage slot sees the view and WebGL2 state', async () => {
+  it('9ff9ba0e AC-G38 mounts sibling work items through slots, and the stage slot sees the view and WebGL2 state', async () => {
     const f = transport();
     render(
       <GraphExplorerApp
@@ -57,7 +59,7 @@ describe('GraphExplorerApp shell', () => {
     expect(screen.getByTestId('webgl2-unavailable')).toBeTruthy();
   });
 
-  it('9ff9ba0e AC-UI47 boots end to end: sources, then the first source overview, using only API-base requests', async () => {
+  it('9ff9ba0e AC-G38 boots end to end: sources, then the first source overview, using only API-base requests', async () => {
     const f = transport();
     render(<GraphExplorerApp apiBase={BASE} fetch={f.fetch} probeWebGl2={() => true} />);
     await waitFor(() => expect(f.calls.some((r) => new URL(r.url).pathname.endsWith('/get-overview'))).toBe(true));
@@ -69,9 +71,46 @@ describe('GraphExplorerApp shell', () => {
     expect(f.calls[0] && new URL(f.calls[0].url).pathname.endsWith('/list-sources')).toBe(true);
   });
 
-  it('9ff9ba0e AC-UI48 the theme attribute is applied by the shell', () => {
+  it('9ff9ba0e AC-UI42 the theme attribute is applied by the shell', () => {
     const f = transport();
     render(<GraphExplorerApp apiBase={BASE} fetch={f.fetch} probeWebGl2={() => true} theme={{ storage: null, matchMedia: () => ({ matches: true, addEventListener() {}, removeEventListener() {} }) as never }} />);
     expect(document.documentElement.dataset['theme']).toBe('dark');
+  });
+
+  it('9ff9ba0e AC-UI42 cycling the theme through the app triggers no layout call and no fetch', async () => {
+    const f = transport();
+    const layout: LayoutEngine = {
+      place: vi.fn(async () => new Map()),
+      layoutAll: vi.fn(async () => new Map()),
+    };
+    let cycle: (() => void) | undefined;
+    function Cycler(): null {
+      cycle = useTheme().cycle;
+      return null;
+    }
+    render(
+      <GraphExplorerApp
+        apiBase={BASE}
+        fetch={f.fetch}
+        layoutEngine={layout}
+        probeWebGl2={() => true}
+        theme={{ storage: null }}
+        slots={{ overlays: <Cycler /> }}
+      />,
+    );
+    await waitFor(() => expect(f.calls.some((r) => new URL(r.url).pathname.endsWith('/get-overview'))).toBe(true));
+    await act(async () => {
+      for (let i = 0; i < 20; i++) await Promise.resolve();
+    });
+    const before = { fetches: f.calls.length, place: vi.mocked(layout.place).mock.calls.length, all: vi.mocked(layout.layoutAll).mock.calls.length };
+    const seen = new Set<string | undefined>();
+    for (let i = 0; i < 4; i++) {
+      act(() => cycle?.());
+      seen.add(document.documentElement.dataset['themeMode']);
+    }
+    expect([...seen].sort()).toEqual(['dark', 'light', 'system']);
+    expect(f.calls.length).toBe(before.fetches);
+    expect(vi.mocked(layout.place).mock.calls.length).toBe(before.place);
+    expect(vi.mocked(layout.layoutAll).mock.calls.length).toBe(before.all);
   });
 });
