@@ -8,6 +8,7 @@
  * Gap statement: none above S needed; a double stands in for no boundary the static server does not own.
  * Cites: item 29965fde (G-5), static review m1, security review F3, F5, F8; AC-G37 (the bundled app is served from loopback only),
  * AC-G86 (read-only; the web root is never escaped).
+ * Correction bucket (same item): B1 containment at a filesystem-root base, B2 a client abort is not "served", B3 separator-hiding dot segments.
  * Tags: security, resource-leak
  *
  * Light risk map:
@@ -21,9 +22,10 @@ import type fsType from 'node:fs';
 import http from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { Writable } from 'node:stream';
 import { log } from '@adhd/sox-telemetry';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createStaticServer } from '../src/launcher/static';
+import { createStaticServer, isInside } from '../src/launcher/static';
 import type { StaticOutcome } from '../src/launcher/static';
 
 const observed: { streams: fsType.ReadStream[]; failAfterOpen: boolean } = { streams: [], failAfterOpen: false };
@@ -203,5 +205,67 @@ describe(`${ID} AC-G37 hardening F8: attacker-controlled paths are truncated bef
     const logged = fields.filter((v): v is string => typeof v === 'string' && v.includes('%E0%A4%A'));
     expect(logged.length).toBeGreaterThan(0);
     for (const value of logged) expect(value.length).toBeLessThanOrEqual(256);
+  });
+});
+
+describe(`${ID} AC-G86 hardening B1: containment is a path-relation test, not a string-prefix test`, () => {
+  it.each([
+    ['/', '/', true],
+    ['/', '/etc/passwd', true],
+    ['/', '/a', true],
+    ['/a/web', '/a/web', true],
+    ['/a/web', '/a/web/assets/x.js', true],
+    ['/a/web', '/a/web/..hidden', true],
+    ['/a/web', '/a/web-evil/x', false],
+    ['/a/web', '/a/web-evil', false],
+    ['/a/web', '/a', false],
+    ['/a/web', '/a/web/../other', false],
+    ['/a/web', '/', false],
+  ])('isInside(%s, %s) is %s', (base, target, expected) => {
+    expect({ base, target, inside: isInside(base, target) }).toEqual({ base, target, inside: expected });
+  });
+});
+
+describe(`${ID} AC-G37 hardening B2: a client abort mid-stream is not reported as served and leaves a trace`, () => {
+  it('a response closed before it finished settles aborted and logs a clipped trace line', async () => {
+    const { root } = makeRoot();
+    writeFileSync(join(root, 'big.bin'), Buffer.alloc(4 * 1024 * 1024, 7));
+    const warn = vi.spyOn(log, 'warn').mockImplementation(() => undefined);
+    // A sink that accepts the first chunk and then never drains: the stream is mid-flight when the "client" goes away.
+    const sink = new Writable({ highWaterMark: 1024, write: () => undefined }) as unknown as http.ServerResponse;
+    (sink as unknown as { writeHead: () => void }).writeHead = () => undefined;
+    const outcome = createStaticServer(root).serve('/big.bin', sink);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    sink.destroy();
+    expect(await outcome).toBe('aborted');
+    const traced = warn.mock.calls.filter((call) => String(call[0]).includes('static'));
+    expect(traced.length).toBeGreaterThan(0);
+    for (const value of traced.flatMap((call) => Object.values((call[1] ?? {}) as Record<string, unknown>)))
+      if (typeof value === 'string') expect(value.length).toBeLessThanOrEqual(256);
+  });
+
+  it('a response that finished before it closed still settles served', async () => {
+    const { root } = makeRoot();
+    const { port, outcomes } = await serveStatic(root);
+    expect((await get(port, '/assets/app.abc.js')).status).toBe(200);
+    expect(await outcomes[0]).toBe('served');
+  });
+});
+
+describe(`${ID} AC-G86 hardening B3: separators cannot hide a dot segment`, () => {
+  // Non-reproduction (pre-fix these already answer 400): every segment here starts with '.' after decoding, whichever separator is used.
+  it.each(['/..%5cx', '/.%5c.', '/%2e%2e%5cx', '/a%2f..%2fb', '/a%2f.%2fb', '/assets%2f..%2findex.html'])('%s: refused', async (path) => {
+    const { root } = makeRoot();
+    const { port } = await serveStatic(root);
+    const r = await get(port, path);
+    expect({ path, status: r.status }).toEqual({ path, status: 400 });
+  });
+
+  // Reproduces: a backslash-delimited dot segment that does not lead the path was accepted (a plain filename on POSIX, a separator on win32).
+  it.each(['/a%5c..%5cb', '/a%5c.hidden', '/assets%5c..%5cindex.html'])('%s: a backslash-joined dot segment is refused', async (path) => {
+    const { root } = makeRoot();
+    const { port } = await serveStatic(root);
+    const r = await get(port, path);
+    expect({ path, status: r.status }).toEqual({ path, status: 400 });
   });
 });

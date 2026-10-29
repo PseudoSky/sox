@@ -7,7 +7,7 @@
  */
 import { createReadStream, promises as fs } from 'node:fs';
 import type { ServerResponse } from 'node:http';
-import { extname, join, resolve, sep } from 'node:path';
+import { extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { log } from '@adhd/sox-telemetry';
 import { SECURITY_HEADERS, clipForLog } from './security';
 
@@ -27,11 +27,22 @@ const TYPES: Readonly<Record<string, string>> = {
 
 export const IMMUTABLE_CACHE = 'public, max-age=31536000, immutable';
 
-export type StaticOutcome = 'served' | 'not-found' | 'forbidden';
+/** `served`: fully written; `aborted`: the client went away (or the read failed) after the status line, so the body was truncated. */
+export type StaticOutcome = 'served' | 'aborted' | 'not-found' | 'forbidden';
 
 export interface StaticServer {
   /** Serves `pathname` (already stripped of its query string) onto `res`; `not-found` and `forbidden` write nothing. */
   serve(pathname: string, res: ServerResponse): Promise<StaticOutcome>;
+}
+
+/**
+ * True when `target` is `base` or lies under it. A path-relation test rather than `startsWith(base + sep)`, which breaks when
+ * `base` is the filesystem root (`'/' + '/'` is `'//'`) and must still reject a sibling that merely shares a prefix (`/a/web-evil`).
+ */
+export function isInside(base: string, target: string): boolean {
+  const rel = relative(base, target);
+  if (isAbsolute(rel)) return false; // different drive / root on win32
+  return rel !== '..' && !rel.startsWith(`..${sep}`);
 }
 
 async function isFile(path: string): Promise<boolean> {
@@ -57,7 +68,12 @@ function send(path: string, res: ServerResponse, cache: string): Promise<StaticO
     };
     res.once('close', () => {
       stream.destroy();
-      finish('served');
+      if (res.writableFinished) {
+        finish('served');
+        return;
+      }
+      log.warn('graph-explorer.static.client_aborted', { path: clipForLog(path) });
+      finish('aborted');
     });
     stream.once('open', () => {
       res.writeHead(200, { 'content-type': TYPES[extname(path).toLowerCase()] ?? 'application/octet-stream', 'cache-control': cache, ...SECURITY_HEADERS });
@@ -67,7 +83,7 @@ function send(path: string, res: ServerResponse, cache: string): Promise<StaticO
       log.warn('graph-explorer.static.read_failed', { path: clipForLog(path), error: String(error) });
       if (res.headersSent) {
         res.destroy();
-        finish('served');
+        finish('aborted');
       } else {
         finish('not-found');
       }
@@ -88,7 +104,7 @@ async function locate(realBase: string, candidate: string): Promise<Located> {
     if (code !== 'ENOENT' && code !== 'ENOTDIR') log.warn('graph-explorer.static.realpath_failed', { path: clipForLog(candidate), error: String(error) });
     return { kind: 'missing' };
   }
-  if (real !== realBase && !real.startsWith(realBase + sep)) {
+  if (!isInside(realBase, real)) {
     log.warn('graph-explorer.static.symlink_escape', { path: clipForLog(candidate), target: clipForLog(real) });
     return { kind: 'outside' };
   }
@@ -109,9 +125,10 @@ export function createStaticServer(root: string | undefined): StaticServer {
       }
       if (decoded.includes('\0')) return 'forbidden';
       // Dotfiles and dot segments (`.env`, `.git/`, `..`) are never served; `..` would also let `/assets/../x` borrow the immutable header.
-      if (decoded.split('/').some((segment) => segment.startsWith('.'))) return 'forbidden';
+      // Split on both separators: a backslash is a plain filename character on POSIX but a separator on win32, so it must not hide a dot segment.
+      if (decoded.split(/[\\/]/).some((segment) => segment.startsWith('.'))) return 'forbidden';
       const target = resolve(join(base, decoded));
-      if (target !== base && !target.startsWith(base + sep)) return 'forbidden';
+      if (!isInside(base, target)) return 'forbidden';
       let realBase: string;
       try {
         realBase = await fs.realpath(base);
