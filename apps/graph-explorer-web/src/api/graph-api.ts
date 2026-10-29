@@ -140,7 +140,7 @@ const signalInit = (o: CallOptions | undefined): { signal?: AbortSignal } =>
 
 export function createGraphApi(client: ApiClient): GraphApi {
   return {
-    listSources(probeIds, o) {
+    async listSources(probeIds, o) {
       const list = joinList(probeIds, 'probeIds');
       return unwrap(
         'listSources',
@@ -156,7 +156,7 @@ export function createGraphApi(client: ApiClient): GraphApi {
         client.GET(OPS.getSchema, { params: { query: { sourceId } }, ...signalInit(o) }),
       );
     },
-    getOverview(sourceId, q = {}, o) {
+    async getOverview(sourceId, q = {}, o) {
       const kinds = joinList(q.kinds, 'kinds');
       return unwrap(
         'getOverview',
@@ -179,7 +179,7 @@ export function createGraphApi(client: ApiClient): GraphApi {
         client.GET(OPS.getNode, { params: { query: { sourceId, nodeId } }, ...signalInit(o) }),
       ).then(narrowNodeDetail);
     },
-    getNeighbourhood(sourceId, nodeId, q = {}, o) {
+    async getNeighbourhood(sourceId, nodeId, q = {}, o) {
       const rels = joinList(q.rels, 'rels');
       const kinds = joinList(q.kinds, 'kinds');
       return unwrap(
@@ -218,7 +218,7 @@ export function createGraphApi(client: ApiClient): GraphApi {
         }),
       );
     },
-    getEdgesBetween(sourceId, fromIds, toIds, rels, o) {
+    async getEdgesBetween(sourceId, fromIds, toIds, rels, o) {
       const from = joinList(fromIds, 'fromIds') ?? '';
       const to = joinList(toIds, 'toIds') ?? '';
       const relList = joinList(rels, 'rels');
@@ -246,7 +246,7 @@ export function createGraphApi(client: ApiClient): GraphApi {
         }),
       );
     },
-    searchNodes(sourceId, text, q = {}, o) {
+    async searchNodes(sourceId, text, q = {}, o) {
       const kinds = joinList(q.kinds, 'kinds');
       return unwrap(
         'searchNodes',
