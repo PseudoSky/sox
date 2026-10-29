@@ -59,11 +59,13 @@ export interface LauncherDeps {
 export type StartResult =
   | { readonly kind: 'listening'; readonly frontPort: number }
   | { readonly kind: 'already-running' }
-  | { readonly kind: 'failed'; readonly reason: string };
+  | { readonly kind: 'failed'; readonly reason: string }
+  /** `stop()` landed while `start()` was still parked on an await; nothing was (or will be) spawned. */
+  | { readonly kind: 'stopped' };
 
 export interface Launcher {
   start(): Promise<StartResult>;
-  /** Graceful stop (SIGTERM path): close the listener, SIGTERM then SIGKILL the child, reap, exit 0. Idempotent. */
+  /** Graceful stop (SIGTERM path): SIGTERM then SIGKILL the child, reap, release the listener (last: it is the singleton lock), exit 0. Idempotent; safe while `start()` is still parked on an await. */
   stop(): Promise<void>;
   /** Resolves true once the front has answered a health probe, false if the launcher failed or stopped first. */
   whenReady(): Promise<boolean>;
@@ -124,14 +126,15 @@ export function createLauncher(config: LauncherConfig, deps: LauncherDeps): Laun
   }
 
   /**
-   * A requested stop closes the listener first (nothing new is accepted while the child winds down). A failure keeps it
-   * open through the cleanup so `/_meta/health` keeps answering 503 `unhealthy` until the moment of exit.
+   * The listener is the singleton lock (`[inv:singleton]`), so it is released LAST, after the child is gone and the final
+   * reap ran, on a requested stop and on a failure alike. Releasing it earlier lets a second instance bind in the gap, and
+   * this instance's reap would then kill the winner's apigen child (same argv token). A failure additionally keeps
+   * `/_meta/health` answering 503 `unhealthy` until the moment of exit.
    */
   async function shutDown(exitCode: number): Promise<void> {
-    if (exitCode === 0) closeListener();
     await terminateChild();
     await reapQuietly('shutdown');
-    if (exitCode !== 0) closeListener();
+    closeListener();
     resolveReady(false);
     deps.exit(exitCode);
   }
@@ -155,12 +158,12 @@ export function createLauncher(config: LauncherConfig, deps: LauncherDeps): Laun
     return stopPromise ?? Promise.resolve();
   }
 
-  async function awaitReady(): Promise<void> {
+  async function awaitReady(port: number): Promise<void> {
     const deadline = Date.now() + deps.timing.startupTimeoutMs;
     while (!stopping && !failed) {
-      const result = await deps.probe(frontPort as number, deps.timing.probeTimeoutMs);
+      const result = await deps.probe(port, deps.timing.probeTimeoutMs);
       if (result.ok) {
-        log.info('graph-explorer.launcher.ready', { port: config.port, frontPort });
+        log.info('graph-explorer.launcher.ready', { port: config.port, frontPort: port });
         resolveReady(true);
         return;
       }
@@ -172,8 +175,20 @@ export function createLauncher(config: LauncherConfig, deps: LauncherDeps): Laun
     }
   }
 
+  /**
+   * `stop()` ran while `start()` was parked on an await. The shutdown it started has already (or will) run without a child
+   * to terminate, so `start()` must not spawn one afterwards; a listener that bound after the shutdown closed is released
+   * here (`server.close()` is idempotent).
+   */
+  async function abandonStart(bound: boolean): Promise<StartResult> {
+    if (bound) closeListener();
+    await stopPromise;
+    return { kind: 'stopped' };
+  }
+
   async function start(): Promise<StartResult> {
     const outcome = await deps.bind(server, config.port);
+    if (stopping) return abandonStart(outcome.ok);
     if (!outcome.ok) {
       if (outcome.disposition === 'already-running') {
         log.info('graph-explorer.launcher.already_running', { port: config.port });
@@ -186,9 +201,19 @@ export function createLauncher(config: LauncherConfig, deps: LauncherDeps): Laun
       return { kind: 'failed', reason };
     }
     await reapQuietly('startup');
+    if (stopping) return abandonStart(true);
+    let picked: number;
     try {
-      frontPort = await deps.pickPort();
-      child = spawnApigen(deps.spawn, deps.paths, frontPort, childEnv(config, deps.host));
+      picked = await deps.pickPort();
+    } catch (error) {
+      const reason = `could not start the apigen child: ${String(error)}`;
+      await fail(reason);
+      return { kind: 'failed', reason };
+    }
+    if (stopping) return abandonStart(true);
+    try {
+      frontPort = picked;
+      child = spawnApigen(deps.spawn, deps.paths, picked, childEnv(config, deps.host));
     } catch (error) {
       const reason = `could not start the apigen child: ${String(error)}`;
       await fail(reason);
@@ -207,8 +232,8 @@ export function createLauncher(config: LauncherConfig, deps: LauncherDeps): Laun
         if (!stopping) void fail(`the apigen child failed: ${String(error)}`);
       });
     });
-    void awaitReady().catch((error: unknown) => log.error('graph-explorer.launcher.ready_loop_failed', { error: String(error) }));
-    return { kind: 'listening', frontPort };
+    void awaitReady(picked).catch((error: unknown) => log.error('graph-explorer.launcher.ready_loop_failed', { error: String(error) }));
+    return { kind: 'listening', frontPort: picked };
   }
 
   return { start, stop, whenReady: () => readyPromise, server };
