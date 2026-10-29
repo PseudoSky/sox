@@ -20,6 +20,11 @@ function firstExisting(candidates: readonly string[]): string | undefined {
   return candidates.find((c) => existsSync(c));
 }
 
+/** The pinned apigen CLI entry beside its `package.json` (`resolveCli` returns that manifest's path). */
+export function cliBinOf(resolveCli: () => string): string {
+  return join(dirname(resolveCli()), 'index.js');
+}
+
 /** `from` is the directory of the running launcher module. */
 export function resolvePaths(from: string, resolveCli: () => string): ResolvedPaths {
   const clientTs = firstExisting([join(from, '..', 'client.ts'), join(from, '..', '..', 'src', 'client.ts'), join(from, 'client.ts')]);
@@ -27,5 +32,5 @@ export function resolvePaths(from: string, resolveCli: () => string): ResolvedPa
   const root = extensionRootOf(clientTs);
   const cwd = existsSync(join(root, 'tsconfig.json')) ? root : dirname(clientTs);
   const webRoot = firstExisting([join(root, 'web'), join(from, 'web')]);
-  return { cliBin: join(dirname(resolveCli()), 'index.js'), clientTs, cwd, webRoot };
+  return { cliBin: cliBinOf(resolveCli), clientTs, cwd, webRoot };
 }

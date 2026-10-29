@@ -7,18 +7,20 @@
  */
 import http from 'node:http';
 import { homedir, tmpdir } from 'node:os';
-import { reapBySource } from '@adhd/sox-host-runtime';
 import { initTelemetry, log } from '@adhd/sox-telemetry';
 import { buildLauncher } from './bootstrap';
 import { realSpawn } from './child';
 import { probeFrontHealth } from './front';
 import { DEFAULT_TIMING, productionBind } from './launcher';
 import type { Launcher } from './launcher';
+import { cliBinOf } from './paths';
 import { derivedPath, pickLoopbackPort } from './platform';
+import { reapApigen } from './reap';
 
 export async function main(): Promise<Launcher> {
   initTelemetry({ service: 'graph-explorer', role: 'live-service' });
   let launcher: Launcher;
+  const resolveCli = (): string => require.resolve('@adhd/apigen-cli/package.json');
   try {
     launcher = buildLauncher(
       {
@@ -30,11 +32,11 @@ export async function main(): Promise<Launcher> {
       },
       {
         moduleDir: __dirname,
-        resolveCli: () => require.resolve('@adhd/apigen-cli/package.json'),
+        resolveCli,
         host: { path: derivedPath(), home: homedir(), tmpdir: tmpdir() },
         spawn: realSpawn,
         bind: productionBind,
-        reap: (token) => reapBySource(token, { graceMs: 1_000, killWaitMs: 1_000 }),
+        reap: (clientTs) => reapApigen({ cliBin: cliBinOf(resolveCli), clientTs }, { graceMs: 1_000, killWaitMs: 1_000 }),
         pickPort: pickLoopbackPort,
         createServer: (options, handler) => http.createServer(options, handler),
         probe: probeFrontHealth,
