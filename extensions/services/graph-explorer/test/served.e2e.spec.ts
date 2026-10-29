@@ -37,6 +37,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import * as client from '../src/client';
 import { configureRegistry, createRegistry } from '../src/runtime';
 import { ERROR_CODE_LIST, FAKE_FLAVORS, fakeRuntimeConfig } from './helpers/fake-source';
+import { freePort } from './helpers/launcher-harness';
 
 const EXT = resolve(__dirname, '..');
 const FIXTURE = join(EXT, 'test', 'fixtures', 'served-client.ts');
@@ -55,17 +56,6 @@ let front: ChildProcess | undefined;
 let port = 0;
 let logs = '';
 let exited: Promise<{ code: number | null; signal: NodeJS.Signals | null }> | undefined;
-
-function freePort(): Promise<number> {
-  return new Promise((ok, fail) => {
-    const srv = net.createServer();
-    srv.once('error', fail);
-    srv.listen(0, '127.0.0.1', () => {
-      const { port: p } = srv.address() as net.AddressInfo;
-      srv.close(() => ok(p));
-    });
-  });
-}
 
 function request(method: string, path: string, headers: Record<string, string> = {}): Promise<Reply> {
   return new Promise((ok, fail) => {

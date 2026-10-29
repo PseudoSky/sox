@@ -32,12 +32,12 @@
 import { execFileSync, spawn } from 'node:child_process';
 import { closeSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
-import net from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { log } from '@adhd/sox-telemetry';
 import { reapBySource } from '@adhd/sox-host-runtime';
 import { afterAll, describe, expect, it } from 'vitest';
+import { freePort } from './helpers/launcher-harness';
 
 const EXT = resolve(__dirname, '..');
 const CLI_BIN = join(dirname(require.resolve('@adhd/apigen-cli/package.json')), 'index.js');
@@ -61,17 +61,6 @@ interface Instance {
 const scratch = mkdtempSync(join(tmpdir(), 'ge-orphans-'));
 const instances: Instance[] = [];
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
-
-function freePort(): Promise<number> {
-  return new Promise((ok, fail) => {
-    const srv = net.createServer();
-    srv.once('error', fail);
-    srv.listen(0, '127.0.0.1', () => {
-      const { port } = srv.address() as net.AddressInfo;
-      srv.close(() => ok(port));
-    });
-  });
-}
 
 function ready(port: number): Promise<boolean> {
   return new Promise((ok) => {
