@@ -8,8 +8,26 @@ import type { LayoutAllRequest, LayoutEngine, LayoutPlaceRequest, XY } from '../
 import { LAYOUT_ALL_BUDGET_MS } from '../limits';
 import { computeLayoutJob, type LayoutJob, type PosTuple } from './compute';
 
-/** Resolves with positions, or rejects with an `AbortError` as soon as `signal` aborts. */
-export type LayoutRunner = (job: LayoutJob, signal: AbortSignal) => Promise<PosTuple[]>;
+/**
+ * Resolves with positions, or rejects with an `AbortError` as soon as `signal` aborts. `dispose` (optional) releases
+ * whatever the runner holds between jobs (a worker); it is idempotent and not terminal: the next job starts afresh.
+ */
+export interface LayoutRunner {
+  (job: LayoutJob, signal: AbortSignal): Promise<PosTuple[]>;
+  dispose?(): void;
+}
+
+/** The engine the canvas builds: a `LayoutEngine` that can also release its runner's resources. */
+export interface DisposableLayoutEngine extends LayoutEngine {
+  /** Terminates an in-flight job (it rejects with `AbortError`) and the idle worker. Idempotent; the engine stays usable. */
+  dispose(): void;
+}
+
+/** Disposes `engine` when it supports it (the store's `NoopLayoutEngine` and test doubles do not). */
+export function disposeLayoutEngine(engine: LayoutEngine): void {
+  const candidate = engine as Partial<DisposableLayoutEngine>;
+  if (typeof candidate.dispose === 'function') candidate.dispose();
+}
 
 export function abortError(): Error {
   return new DOMException('The layout was aborted', 'AbortError');
@@ -38,54 +56,73 @@ export interface WorkerReply {
 }
 
 /**
- * One long-lived worker, one job at a time. Aborting terminates the worker (a ForceAtlas2 batch cannot be interrupted
- * from outside) and the next job starts a fresh one.
+ * One worker, one job at a time. Aborting terminates the worker (a ForceAtlas2 batch cannot be interrupted from outside)
+ * and the next job starts a fresh one. A second job started while one is in flight supersedes it: the first rejects with
+ * `AbortError` and its worker is terminated (its result would be stale, and its reply handler must not be overwritten).
+ * `dispose()` rejects any in-flight job the same way and terminates the idle worker.
  */
 export function createWorkerRunner(factory: () => WorkerLike): LayoutRunner {
   let worker: WorkerLike | null = null;
   let nextId = 1;
-  return (job, signal) =>
+  let cancelInflight: (() => void) | null = null;
+  const run: LayoutRunner = (job, signal) =>
     new Promise<PosTuple[]>((resolve, reject) => {
       if (signal.aborted) {
         reject(abortError());
         return;
       }
+      cancelInflight?.();
       const w = worker ?? factory();
       worker = w;
       const id = nextId++;
-      const cleanup = (): void => {
-        signal.removeEventListener('abort', onAbort);
+      const release = (): void => {
+        signal.removeEventListener('abort', cancel);
         w.onmessage = null;
         w.onerror = null;
+        if (cancelInflight === cancel) cancelInflight = null;
       };
-      const onAbort = (): void => {
-        cleanup();
+      const discard = (): void => {
         w.terminate();
         if (worker === w) worker = null;
-        reject(abortError());
       };
-      signal.addEventListener('abort', onAbort, { once: true });
+      function cancel(): void {
+        release();
+        discard();
+        reject(abortError());
+      }
+      cancelInflight = cancel;
+      signal.addEventListener('abort', cancel, { once: true });
       w.onmessage = (e) => {
         const reply = e.data as WorkerReply;
         if (reply.id !== id) return;
-        cleanup();
+        release();
         if (reply.error !== undefined) reject(new Error(reply.error));
         else resolve(reply.result ?? []);
       };
       w.onerror = (e) => {
-        cleanup();
-        w.terminate();
-        if (worker === w) worker = null;
+        release();
+        discard();
         reject(new Error(e.message ?? 'The layout worker failed'));
       };
       w.postMessage({ id, job });
     });
+  run.dispose = (): void => {
+    cancelInflight?.();
+    if (worker !== null) {
+      worker.terminate();
+      worker = null;
+    }
+  };
+  return run;
 }
 
 const toMap = (tuples: readonly PosTuple[]): Map<NodeId, XY> => new Map(tuples.map(([id, x, y]) => [id, { x, y }]));
 
-export function createLayoutEngine(runner: LayoutRunner = inlineRunner): LayoutEngine {
+export function createLayoutEngine(runner: LayoutRunner = inlineRunner): DisposableLayoutEngine {
   return {
+    dispose(): void {
+      runner.dispose?.();
+    },
     async place(req: LayoutPlaceRequest): Promise<ReadonlyMap<NodeId, XY>> {
       if (req.signal.aborted) throw abortError();
       const anchor = req.anchor ?? { x: 0, y: 0 };
