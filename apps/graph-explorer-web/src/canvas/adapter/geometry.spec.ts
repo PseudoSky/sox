@@ -1,3 +1,8 @@
+/**
+ * Tier: unit (pure geometry, no DOM).
+ * Failure mode guarded: hull, centroid, padding and nearest-in-direction maths: a wrong hull outlines the wrong members, a wrong nearest picks the wrong node for keyboard navigation.
+ * Fidelity gap: none; inputs are exact coordinates.
+ */
 import { describe, expect, it } from 'vitest';
 import { boundsOf, centroid, convexHull, nearestInDirection, padPolygon } from './geometry';
 

@@ -1,3 +1,8 @@
+/**
+ * Tier: unit + shared contract (MockRendererAdapter against the adapter contract).
+ * Failure mode guarded: the mock drifting from the RendererAdapter contract, which would make every jsdom component spec pass against behaviour the real adapter does not have.
+ * Fidelity gap: the mock is a model of sigma: the same contract runs against real sigma in the tier-P script (contract-sigma.json).
+ */
 import { describe, expect, it } from 'vitest';
 import { runRendererAdapterContract } from './contract';
 import { MockRendererAdapter } from './mock';

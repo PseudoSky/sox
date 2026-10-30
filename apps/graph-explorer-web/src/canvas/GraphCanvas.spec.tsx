@@ -1,4 +1,9 @@
 /**
+ * Tier: component integration (jsdom + MockRendererAdapter, real GraphCanvas, inline layout engine).
+ * Failure mode guarded: the draw pipeline wiring: what GraphCanvas sends the renderer for a graph, selection, hover and LOD, and that hover/selection/camera never trigger a full redraw.
+ * Fidelity gap: jsdom has no WebGL and no layout; the mock renders nothing, so draw cost and picking are only measured by the tier-P script.
+ */
+/**
  * Seeded faults (red evidence): `renderer.apply({})` inside onNodeHover fails the AC-G44 hover spec; `HULL_MIN_MEMBERS = 99`
  * fails AC-UI49; an uncapped label reducer fails AC-G43/AC-UI6.
  */

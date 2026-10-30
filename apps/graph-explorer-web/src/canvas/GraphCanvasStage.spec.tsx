@@ -1,4 +1,9 @@
 /**
+ * Tier: component integration (jsdom + MockRendererAdapter, real stage wired to the real store).
+ * Failure mode guarded: store-to-canvas wiring: the stage re-rendering on camera or hover (it must not), loading and empty states, stub-button activation.
+ * Fidelity gap: jsdom has no layout or WebGL; rects are stubbed where used.
+ */
+/**
  * Seeded faults (red evidence): subscribing the stage to `s.camera` fails AC-G44 and AC-UI7 (re-render discipline);
  * a no-op `onStubActivate` fails AC-G75; subscribing it to `s.hoveredId` and passing it down fails AC-UI7.
  */

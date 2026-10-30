@@ -1,3 +1,8 @@
+/**
+ * Tier: unit (pure LOD ladder against the real store).
+ * Failure mode guarded: wrong LOD thresholds (forced LOD 0 above 1,500 nodes, label LOD only when zoomed in), which would draw 5,000 edges or label the whole graph.
+ * Fidelity gap: none; the thresholds' real frame cost is measured by the tier-P script.
+ */
 import { describe, expect, it } from 'vitest';
 import { node } from '../test/builders';
 import { createGraphStore } from '../state/store';

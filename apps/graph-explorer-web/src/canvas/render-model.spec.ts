@@ -1,4 +1,9 @@
 /**
+ * Tier: unit (pure functions, no DOM, no renderer).
+ * Failure mode guarded: the render model decides what is drawn at each LOD (edge visibility, dimming, hull membership, label cap); a wrong rule draws edges that should be hidden or hides the selection's neighbourhood.
+ * Fidelity gap: none for the model itself; whether sigma honours the resulting flags is covered by adapter/sigma-mounted.spec.ts and the tier-P run.
+ */
+/**
  * Seeded fault (red evidence, AC-UI49): `HULL_MIN_MEMBERS = 99` in limits.ts. Every hull spec fails.
  */
 import { describe, expect, it } from 'vitest';

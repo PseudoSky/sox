@@ -1,4 +1,9 @@
 /**
+ * Tier: unit (pure merge of incoming positions into the position book).
+ * Failure mode guarded: a newly computed position overwriting a position the user already sees, which makes expanded neighbourhoods jump.
+ * Fidelity gap: none; the physics that produces the incoming positions is covered by compute.spec.ts.
+ */
+/**
  * Seeded fault (red evidence, AC-G42): delete the `continue` after `refused.push(id)` in mergePositions, so an incoming
  * position overwrites an existing one. The 'refused' negative control fails.
  */

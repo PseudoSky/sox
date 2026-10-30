@@ -1,4 +1,9 @@
 /**
+ * Tier: unit (real SigmaRendererAdapter, never mounted, no WebGL).
+ * Failure mode guarded: graph bookkeeping bugs in apply / nodePositions / removeNodes that need no GL context.
+ * Fidelity gap: anything that needs a GL context or a mounted sigma (picking, camera, hulls, overlay) is NOT covered here; see sigma-mounted.spec.ts (fake sigma) and the tier-P script.
+ */
+/**
  * The sigma adapter's graph bookkeeping, exercised without WebGL (`apply` and `nodePositions` need no mounted renderer).
  * Everything that needs a real GL context is in the tier-P script src/canvas/perf/run.mjs.
  *

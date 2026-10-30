@@ -1,3 +1,8 @@
+/**
+ * Tier: unit (reads the compiled style tokens, no DOM).
+ * Failure mode guarded: colour tokens failing WCAG contrast against the canvas background, or a palette that is not distinguishable.
+ * Fidelity gap: contrast is computed from token values, not from pixels sigma actually rasterises; the tier-P runtime check samples the real background.
+ */
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';

@@ -1,4 +1,9 @@
 /**
+ * Tier: static source scan (reads the repo's own files, no rendering).
+ * Failure mode guarded: a renderer-library import leaking outside the adapter folder, which would make the library un-swappable.
+ * Fidelity gap: a text scan, not a module-graph analysis: a dynamic import built from a string would not be seen.
+ */
+/**
  * 7aa7ca41 AC-UI1: the renderer library is swappable because nothing outside the adapter names it.
  *
  * Seeded fault (red evidence): add `import Sigma from 'sigma';` to src/canvas/GraphCanvas.tsx and this spec fails.
