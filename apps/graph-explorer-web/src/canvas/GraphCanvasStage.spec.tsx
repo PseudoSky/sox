@@ -247,7 +247,7 @@ describe('re-render discipline', () => {
 });
 
 describe('states and failures', () => {
-  it('7aa7ca41 AC-G41 while the overview loads the canvas shows a busy status and mounts the renderer without nodes', async () => {
+  it('7aa7ca41 AC-UI2 while the overview loads the canvas shows a busy status and mounts the renderer without nodes', async () => {
     const d = deferred<ReturnType<typeof win>>();
     const { store, created } = await mount({ getOverview: () => d.promise }, { load: false });
     act(() => void store.getState().setSource('s', SOURCE));

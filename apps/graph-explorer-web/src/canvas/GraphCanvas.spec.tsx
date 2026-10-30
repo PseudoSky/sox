@@ -8,9 +8,10 @@ import type { NodeId } from '@adhd/sox-graph-source/wire';
 import type { LayoutEngine, XY } from '../state/layout-engine';
 import { MockRendererAdapter } from './adapter/mock';
 import { GraphCanvas, type GraphCanvasProps } from './GraphCanvas';
+import type { LayoutJob } from './layout/compute';
 import { createLayoutEngine, inlineRunner } from './layout/engine';
 import { maxDisplacement } from './layout/merge';
-import { LABEL_BUDGET_L0, LABEL_BUDGET_L1, LABEL_BUDGET_L2, LABEL_BUDGET_L3 } from './limits';
+import { LABEL_BUDGET_L0, LABEL_BUDGET_L1, LABEL_BUDGET_L2, LABEL_BUDGET_L3, LAYOUT_ALL_BUDGET_MS } from './limits';
 import type { LodLevel } from './lod';
 import { canvasProps, visibleGraph, wedge, wmeta, wnode, wstub } from './testing';
 
@@ -573,25 +574,41 @@ describe('hulls, expired nodes and theme', () => {
 
 describe('5k-node window (computational proxy for AC-G41; NOT a frame-rate measurement)', () => {
   // The measured fps lives in src/canvas/perf/run.mjs (tier-P, real Chrome trace). This is the unit-level proxy for why the
-  // frame rate holds: the 5000-node / 12000-edge window is handed to the renderer once, and camera motion afterwards
-  // costs the renderer nothing from React (no apply, no layout) so a frame is only sigma's own repaint.
-  it('7aa7ca41 AC-G41 PROXY: a 5000-node window is applied in one batch and 200 camera moves cause no further apply or layout', async () => {
+  // frame rate holds: the 5000-node / 12000-edge window is handed to the layout engine once (inside its budget) and to the
+  // renderer once, and camera motion afterwards costs the renderer nothing from React (no apply, no hull push, no layout),
+  // so a frame is only sigma's own repaint. Every number asserted here is a count or a constant, never a duration.
+  it('7aa7ca41 AC-G41 PROXY: a 5000-node window is laid out once within the full-layout budget, applied in one batch, and 200 camera moves cause no further apply, hull push or layout', async () => {
     const nodes = Array.from({ length: 5000 }, (_v, i) => wnode(`n${i}`, { communityId: `c${i % 200}` }));
     const edges = Array.from({ length: 12000 }, (_v, i) => wedge(`n${i % 5000}`, `n${(i * 7 + 1) % 5000}`, { rel: `R${i % 5}` }));
-    const layoutEngine: LayoutEngine = {
-      place: vi.fn(async () => new Map<string, XY>()),
-      layoutAll: vi.fn(async (req: Parameters<LayoutEngine['layoutAll']>[0]) => new Map(req.nodes.map((n, i) => [n.id, { x: i % 100, y: Math.floor(i / 100) }] as const))),
-    };
+    const jobs: LayoutJob[] = [];
+    const grid = (job: LayoutJob) => (job.kind === 'all' ? job.nodes : []).map((n, i): [string, number, number] => [n.id, i % 100, Math.floor(i / 100)]);
+    const layoutEngine = createLayoutEngine(async (job) => {
+      jobs.push(job);
+      return grid(job);
+    });
+    const placeSpy = vi.spyOn(layoutEngine, 'place');
     const { mock } = setup({ graph: visibleGraph(nodes, edges), layoutEngine, lod: 0 });
     await waitFor(() => expect(mock.nodes.size).toBe(5000));
-    expect(mock.callsTo('apply').length).toBe(1);
-    expect(mock.edges.size).toBeLessThanOrEqual(12000);
-    const applies = mock.callsTo('apply').length;
+    expect(jobs).toHaveLength(1);
+    const job = jobs[0] as Extract<LayoutJob, { kind: 'all' }>;
+    expect(job.kind).toBe('all');
+    expect(job.nodes).toHaveLength(5000);
+    expect(job.edges).toHaveLength(12000);
+    expect(job.budgetMs).toBe(LAYOUT_ALL_BUDGET_MS);
+    const applies = mock.callsTo('apply');
+    expect(applies).toHaveLength(1);
+    const delta = applies[0]!.args[0] as { addNodes?: unknown[]; addEdges?: unknown[]; updateNodes?: unknown[] };
+    expect(delta.addNodes).toHaveLength(5000);
+    expect(delta.addEdges).toHaveLength(12000);
+    expect(delta.updateNodes).toBeUndefined();
+    expect(mock.callsTo('setHulls')).toHaveLength(1);
+    const hullPushes = mock.callsTo('setHulls').length;
     act(() => {
       for (let i = 0; i < 200; i++) mock.emit.camera({ x: 0.5 + (i % 20) / 100, y: 0.5, ratio: 1 - (i % 10) / 20, angle: 0 });
     });
-    expect(mock.callsTo('apply').length).toBe(applies);
-    expect(layoutEngine.layoutAll).toHaveBeenCalledTimes(1);
-    expect(layoutEngine.place).not.toHaveBeenCalled();
+    expect(mock.callsTo('apply')).toHaveLength(1);
+    expect(mock.callsTo('setHulls')).toHaveLength(hullPushes);
+    expect(jobs).toHaveLength(1);
+    expect(placeSpy).not.toHaveBeenCalled();
   });
 });
