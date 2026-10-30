@@ -1,0 +1,86 @@
+{
+  "ac": "7aa7ca41 AC-G44 / AC-UI6 / AC-G43",
+  "method": "Real mouse input over CDP on the real GraphCanvas + sigma adapter in Chrome; counters are the adapter's apply() calls and sigma's own refresh / scheduleRender / afterRender, tallied in entry.tsx",
+  "host": {
+    "loadavg": [
+      8.2,
+      12.3,
+      14.4
+    ],
+    "cpus": 10,
+    "power": "Now drawing from 'AC Power' | -InternalBattery-0 (id=8061027) 44%; charging; 1:57 remaining present: true"
+  },
+  "scenario": "lod1500-hide-on-move",
+  "fixture": {
+    "nodes": 1500,
+    "edges": 3600
+  },
+  "idleBaseline1500ms": {
+    "apply": 0,
+    "applyMs": 0,
+    "addNodes": 0,
+    "updateNodes": 0,
+    "addEdges": 0,
+    "refresh": 0,
+    "scheduleRender": 0,
+    "render": 0,
+    "hover": 0,
+    "select": 0,
+    "lodChanges": 0
+  },
+  "hover": {
+    "candidates": 136,
+    "attempts": 83,
+    "landed": 30,
+    "hitRate": 0.36,
+    "tooltipsShown": 28,
+    "counters": {
+      "apply": 0,
+      "applyMs": 0,
+      "addNodes": 0,
+      "updateNodes": 0,
+      "addEdges": 0,
+      "refresh": 0,
+      "scheduleRender": 60,
+      "render": 60,
+      "hover": 30,
+      "select": 0,
+      "lodChanges": 0
+    }
+  },
+  "selection": {
+    "clicks": 10,
+    "counters": {
+      "apply": 10,
+      "applyMs": 14.5,
+      "addNodes": 0,
+      "updateNodes": 3102,
+      "addEdges": 0,
+      "refresh": 0,
+      "scheduleRender": 10390,
+      "render": 28,
+      "hover": 9,
+      "select": 9,
+      "lodChanges": 0
+    },
+    "selectToRenderMs": {
+      "n": 9,
+      "median": 7.5,
+      "p95": 23,
+      "max": 23
+    }
+  },
+  "focusLabels": {
+    "atA": {
+      "lod": 3,
+      "labelled": 72,
+      "outsideViewport": 0
+    },
+    "atB": {
+      "lod": 3,
+      "labelled": 76,
+      "outsideViewport": 0,
+      "notLabelledAtA": 76
+    }
+  }
+}

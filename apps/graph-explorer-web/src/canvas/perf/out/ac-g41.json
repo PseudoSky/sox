@@ -1,130 +1,731 @@
 {
   "ac": "7aa7ca41 AC-G41",
-  "method": "Chrome DevTools trace over CDP; median of DrawFrame intervals inside marked windows (SPIKE-viz method)",
+  "method": "Chrome DevTools trace over CDP; median / p95 / p99 of DrawFrame intervals inside windows aligned to the trace with console.timeStamp markers (SPIKE-viz method), cross-checked with an in-page requestAnimationFrame log",
+  "criterion": {
+    "minMedianFps": 30,
+    "maxP95FrameMs": 33.3,
+    "appliesTo": "every sustained pan / zoom phase of every scenario below"
+  },
   "host": {
     "loadavg": [
-      5.6,
-      5.8,
-      6
+      8.2,
+      12.3,
+      14.4
     ],
     "cpus": 10,
+    "power": "Now drawing from 'AC Power' | -InternalBattery-0 (id=8061027) 44%; charging; 1:57 remaining present: true",
     "chrome": "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+    "chromeArgs": [
+      "--enable-gpu",
+      "--ignore-gpu-blocklist",
+      "--enable-webgl",
+      "--disable-frame-rate-limit"
+    ],
     "gl": {
       "webgl2": true,
       "renderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)"
     }
   },
-  "fixture": {
-    "nodes": 5000,
-    "edges": 12000
+  "readThisFirst": [
+    "window5k-shipped draws NO edges: lodFor forces LOD 0 above 1,500 nodes and the LOD-0 render model hides every edge not incident to the selection. Its fps is the no-edge number.",
+    "lod1500-* are the largest windows where LOD 1-3 and visible edges are reachable; they run the real camera -> lodFor -> lod loop, so LOD changes mid-zoom re-render GraphCanvas and redo labels / arrows inside the measured frames.",
+    "adapter5k-edges-always bypasses GraphCanvas: it feeds sigma 12,000 visible edges directly and is the only scenario that times the full edge load.",
+    "fps is measured on a shared dev box (see host.loadavg and host.power). --disable-frame-rate-limit removes Chrome Energy Saver's 30 fps cap, which engages on low battery and caps every page; vsync stays on, so a healthy scene reads about 60."
+  ],
+  "summary": {
+    "shippedWindow5kNoEdges": {
+      "medianFps": 1064.4,
+      "p95FrameMs": 2.52,
+      "edgesDrawn": 0
+    },
+    "sigma5kWith12000EdgesAlwaysDrawn": {
+      "medianFps": 2267.6,
+      "p95FrameMs": 3.07,
+      "edgesDrawn": 12000
+    }
   },
-  "lodLevelAtRatio1": 0,
-  "minFps": 30,
-  "medianFpsSustainedPanZoom": 60,
-  "medianFrameMs": 16.68,
-  "p95FrameMs": 18.5,
-  "phases": [
+  "scenarios": [
     {
-      "phase": "input-pan",
-      "ms": 2574,
-      "aligned": true,
-      "frames": 150,
-      "medianFrameMs": 16.65,
-      "p95FrameMs": 18.35,
-      "medianFps": 60,
-      "rafMedianFps": 59.9,
-      "extra": {
-        "before": {
-          "x": 0.5,
-          "y": 0.5,
-          "ratio": 1,
-          "angle": 0
+      "id": "window5k-shipped",
+      "description": "Real GraphCanvas on the 5,000-node / 12,000-edge window with shipped settings.",
+      "measures": "Frame rate of sigma drawing 5,000 nodes and hulls with NO edges: lodFor forces LOD 0 above 1,500 visible nodes and the LOD-0 render model hides every edge that is not incident to the selection. This is what the shipped app draws for a window this size; it says nothing about edge cost.",
+      "query": "?scenario=window5k",
+      "fixture": {
+        "nodes": 5000,
+        "edges": 12000
+      },
+      "hideEdgesOnMove": true,
+      "lodAtRatio1": 0,
+      "edgesVisibleAtRest": 0,
+      "edgesDrawnWhileMoving": 0,
+      "medianFpsSustained": 1064.4,
+      "medianFrameMs": 0.94,
+      "p95FrameMs": 2.52,
+      "phases": [
+        {
+          "phase": "input-pan",
+          "ms": 3040,
+          "aligned": true,
+          "frames": 150,
+          "medianFrameMs": 19.99,
+          "p95FrameMs": 20.73,
+          "p99FrameMs": 21.35,
+          "medianFps": 50,
+          "rafMedianFps": 59.9,
+          "extra": {
+            "before": {
+              "x": 0.5,
+              "y": 0.5,
+              "ratio": 1,
+              "angle": 0
+            },
+            "after": {
+              "x": 0.5937981361097522,
+              "y": 0.6680326354145898,
+              "ratio": 1,
+              "angle": 0
+            },
+            "lodAtEnd": 0,
+            "counters": {
+              "apply": 0,
+              "applyMs": 0,
+              "addNodes": 0,
+              "updateNodes": 0,
+              "addEdges": 0,
+              "refresh": 0,
+              "scheduleRender": 152,
+              "render": 150,
+              "hover": 0,
+              "select": 0,
+              "lodChanges": 0
+            }
+          }
         },
-        "after": {
-          "x": 0.5937981361097522,
-          "y": 0.6680326354145898,
-          "ratio": 1,
-          "angle": 0
-        }
-      }
-    },
-    {
-      "phase": "input-zoom",
-      "ms": 6387,
-      "aligned": true,
-      "frames": 363,
-      "medianFrameMs": 16.68,
-      "p95FrameMs": 21.58,
-      "medianFps": 59.9,
-      "rafMedianFps": 59.9,
-      "extra": {
-        "before": {
-          "x": 0.5937981361097522,
-          "y": 0.6680326354145898,
-          "ratio": 1,
-          "angle": 0
+        {
+          "phase": "input-zoom",
+          "ms": 3928,
+          "aligned": true,
+          "frames": 1177,
+          "medianFrameMs": 1.11,
+          "p95FrameMs": 19.76,
+          "p99FrameMs": 21.83,
+          "medianFps": 899.7,
+          "rafMedianFps": 833.3,
+          "extra": {
+            "before": {
+              "x": 0.5937981361097522,
+              "y": 0.6680326354145898,
+              "ratio": 1,
+              "angle": 0
+            },
+            "after": {
+              "x": 0.5705208062488581,
+              "y": 0.673023178014522,
+              "ratio": 6.464949442114877,
+              "angle": 0
+            },
+            "lodAtEnd": 0,
+            "counters": {
+              "apply": 0,
+              "applyMs": 0,
+              "addNodes": 0,
+              "updateNodes": 0,
+              "addEdges": 0,
+              "refresh": 1,
+              "scheduleRender": 1264,
+              "render": 1177,
+              "hover": 0,
+              "select": 0,
+              "lodChanges": 0
+            }
+          }
         },
-        "after": {
-          "x": 0.5677976089490031,
-          "y": 0.6736070178369657,
-          "ratio": 15.286267822695045,
-          "angle": 0
+        {
+          "phase": "sustained-pan",
+          "ms": 5712,
+          "aligned": true,
+          "frames": 3503,
+          "medianFrameMs": 1.03,
+          "p95FrameMs": 2.38,
+          "p99FrameMs": 3.45,
+          "medianFps": 966.2,
+          "rafMedianFps": 1000,
+          "extra": {
+            "base": {
+              "x": 0.5,
+              "y": 0.5,
+              "ratio": 1,
+              "angle": 0
+            },
+            "lodAtEnd": 0,
+            "counters": {
+              "apply": 0,
+              "applyMs": 0,
+              "addNodes": 0,
+              "updateNodes": 0,
+              "addEdges": 0,
+              "refresh": 0,
+              "scheduleRender": 3505,
+              "render": 3503,
+              "hover": 1,
+              "select": 0,
+              "lodChanges": 0
+            }
+          }
+        },
+        {
+          "phase": "sustained-zoom",
+          "ms": 5713,
+          "aligned": true,
+          "frames": 3633,
+          "medianFrameMs": 0.86,
+          "p95FrameMs": 3.44,
+          "p99FrameMs": 5.69,
+          "medianFps": 1156.7,
+          "rafMedianFps": 1111.1,
+          "extra": {
+            "base": {
+              "x": 0.5,
+              "y": 0.5,
+              "ratio": 1,
+              "angle": 0
+            },
+            "lodAtEnd": 0,
+            "counters": {
+              "apply": 0,
+              "applyMs": 0,
+              "addNodes": 0,
+              "updateNodes": 0,
+              "addEdges": 0,
+              "refresh": 0,
+              "scheduleRender": 3639,
+              "render": 3633,
+              "hover": 3,
+              "select": 0,
+              "lodChanges": 0
+            }
+          }
+        },
+        {
+          "phase": "sustained-zoom-cpu4x",
+          "ms": 5720,
+          "aligned": true,
+          "frames": 1227,
+          "medianFrameMs": 4.05,
+          "p95FrameMs": 5.43,
+          "p99FrameMs": 7.17,
+          "medianFps": 246.6,
+          "rafMedianFps": 243.9,
+          "extra": {
+            "base": {
+              "x": 0.5,
+              "y": 0.5,
+              "ratio": 1,
+              "angle": 0
+            },
+            "lodAtEnd": 0,
+            "counters": {
+              "apply": 0,
+              "applyMs": 0,
+              "addNodes": 0,
+              "updateNodes": 0,
+              "addEdges": 0,
+              "refresh": 0,
+              "scheduleRender": 1227,
+              "render": 1227,
+              "hover": 0,
+              "select": 0,
+              "lodChanges": 0
+            }
+          }
         }
-      }
+      ]
     },
     {
-      "phase": "sustained-pan",
-      "ms": 6017,
-      "aligned": true,
-      "frames": 360,
-      "medianFrameMs": 16.7,
-      "p95FrameMs": 18.48,
-      "medianFps": 59.9,
-      "rafMedianFps": 59.9,
-      "extra": {
-        "base": {
-          "x": 0.5677976089490031,
-          "y": 0.6736070178369657,
-          "ratio": 15.286267822695045,
-          "angle": 0
+      "id": "lod1500-hide-on-move",
+      "description": "Real GraphCanvas on a 1,500-node / 3,600-edge window, real camera -> lodFor -> lod loop, shipped hideEdgesOnMove:true.",
+      "measures": "Frame rate at LOD 1, 2 and 3 with edges visible when the camera is still and dropped by sigma while it moves (the shipped behaviour), including the React re-renders, label passes and arrow/edge deltas that a LOD change causes mid-zoom. Also the hover and selection costs.",
+      "query": "?scenario=lod1500",
+      "fixture": {
+        "nodes": 1500,
+        "edges": 3600
+      },
+      "hideEdgesOnMove": true,
+      "lodAtRatio1": 1,
+      "edgesVisibleAtRest": 3600,
+      "edgesDrawnWhileMoving": 0,
+      "medianFpsSustained": 2074.7,
+      "medianFrameMs": 0.48,
+      "p95FrameMs": 3.18,
+      "phases": [
+        {
+          "phase": "sustained-pan-lod1",
+          "ms": 5710,
+          "aligned": true,
+          "frames": 3137,
+          "medianFrameMs": 0.34,
+          "p95FrameMs": 3.35,
+          "p99FrameMs": 24.09,
+          "medianFps": 2915.5,
+          "rafMedianFps": 2500,
+          "extra": {
+            "base": {
+              "x": 0.5,
+              "y": 0.5,
+              "ratio": 1,
+              "angle": 0
+            },
+            "lodAtEnd": 1,
+            "counters": {
+              "apply": 0,
+              "applyMs": 0,
+              "addNodes": 0,
+              "updateNodes": 0,
+              "addEdges": 0,
+              "refresh": 0,
+              "scheduleRender": 3137,
+              "render": 3137,
+              "hover": 0,
+              "select": 0,
+              "lodChanges": 0
+            }
+          }
+        },
+        {
+          "phase": "sustained-pan-lod2",
+          "ms": 5721,
+          "aligned": true,
+          "frames": 3230,
+          "medianFrameMs": 0.66,
+          "p95FrameMs": 3.27,
+          "p99FrameMs": 3.6,
+          "medianFps": 1526.7,
+          "rafMedianFps": 1428.6,
+          "extra": {
+            "base": {
+              "x": 0.5,
+              "y": 0.5,
+              "ratio": 0.5,
+              "angle": 0
+            },
+            "lodAtEnd": 2,
+            "counters": {
+              "apply": 1,
+              "applyMs": 0.3,
+              "addNodes": 0,
+              "updateNodes": 40,
+              "addEdges": 0,
+              "refresh": 0,
+              "scheduleRender": 3271,
+              "render": 3230,
+              "hover": 0,
+              "select": 0,
+              "lodChanges": 1
+            }
+          }
+        },
+        {
+          "phase": "sustained-pan-lod3",
+          "ms": 5709,
+          "aligned": true,
+          "frames": 3490,
+          "medianFrameMs": 0.57,
+          "p95FrameMs": 3.01,
+          "p99FrameMs": 4.32,
+          "medianFps": 1763.7,
+          "rafMedianFps": 1666.7,
+          "extra": {
+            "base": {
+              "x": 0.5,
+              "y": 0.5,
+              "ratio": 0.2,
+              "angle": 0
+            },
+            "lodAtEnd": 3,
+            "counters": {
+              "apply": 48,
+              "applyMs": 7.5,
+              "addNodes": 0,
+              "updateNodes": 2846,
+              "addEdges": 0,
+              "refresh": 0,
+              "scheduleRender": 6383,
+              "render": 3490,
+              "hover": 0,
+              "select": 0,
+              "lodChanges": 1
+            }
+          }
+        },
+        {
+          "phase": "sustained-zoom-lod1-to-3",
+          "ms": 5710,
+          "aligned": true,
+          "frames": 3372,
+          "medianFrameMs": 0.37,
+          "p95FrameMs": 3.15,
+          "p99FrameMs": 23.49,
+          "medianFps": 2681,
+          "rafMedianFps": 2500,
+          "extra": {
+            "base": {
+              "x": 0.5,
+              "y": 0.5,
+              "ratio": 1,
+              "angle": 0
+            },
+            "lodAtEnd": 2,
+            "counters": {
+              "apply": 6,
+              "applyMs": 0.7,
+              "addNodes": 0,
+              "updateNodes": 376,
+              "addEdges": 0,
+              "refresh": 0,
+              "scheduleRender": 3753,
+              "render": 3372,
+              "hover": 0,
+              "select": 0,
+              "lodChanges": 6
+            }
+          }
+        },
+        {
+          "phase": "sustained-zoom-cpu4x",
+          "ms": 5710,
+          "aligned": true,
+          "frames": 3114,
+          "medianFrameMs": 1.51,
+          "p95FrameMs": 2.63,
+          "p99FrameMs": 3.64,
+          "medianFps": 662.3,
+          "rafMedianFps": 666.7,
+          "extra": {
+            "base": {
+              "x": 0.5,
+              "y": 0.5,
+              "ratio": 1,
+              "angle": 0
+            },
+            "lodAtEnd": 2,
+            "counters": {
+              "apply": 6,
+              "applyMs": 2.5,
+              "addNodes": 0,
+              "updateNodes": 240,
+              "addEdges": 0,
+              "refresh": 0,
+              "scheduleRender": 3359,
+              "render": 3114,
+              "hover": 0,
+              "select": 0,
+              "lodChanges": 6
+            }
+          }
         }
-      }
+      ]
     },
     {
-      "phase": "sustained-zoom",
-      "ms": 6015,
-      "aligned": true,
-      "frames": 361,
-      "medianFrameMs": 16.64,
-      "p95FrameMs": 18.5,
-      "medianFps": 60.1,
-      "rafMedianFps": 59.9,
-      "extra": {
-        "base": {
-          "x": 0.5677976089490031,
-          "y": 0.6736070178369657,
-          "ratio": 15.286267822695045,
-          "angle": 0
+      "id": "lod1500-edges-always",
+      "description": "The same page with hideEdgesOnMove:false.",
+      "measures": "Frame rate at LOD 1, 2 and 3 with every edge drawn in every frame of a pan / zoom (3,600 edges plus nodes, hulls and the LOD-driven label / arrow work).",
+      "query": "?scenario=lod1500&edgesOnMove=1",
+      "fixture": {
+        "nodes": 1500,
+        "edges": 3600
+      },
+      "hideEdgesOnMove": false,
+      "lodAtRatio1": 1,
+      "edgesVisibleAtRest": 3600,
+      "edgesDrawnWhileMoving": 3600,
+      "medianFpsSustained": 2070.4,
+      "medianFrameMs": 0.48,
+      "p95FrameMs": 3.13,
+      "phases": [
+        {
+          "phase": "sustained-pan-lod1",
+          "ms": 5712,
+          "aligned": true,
+          "frames": 3154,
+          "medianFrameMs": 0.36,
+          "p95FrameMs": 3.63,
+          "p99FrameMs": 24.09,
+          "medianFps": 2801.1,
+          "rafMedianFps": 2500,
+          "extra": {
+            "base": {
+              "x": 0.5,
+              "y": 0.5,
+              "ratio": 1,
+              "angle": 0
+            },
+            "lodAtEnd": 1,
+            "counters": {
+              "apply": 0,
+              "applyMs": 0,
+              "addNodes": 0,
+              "updateNodes": 0,
+              "addEdges": 0,
+              "refresh": 0,
+              "scheduleRender": 3154,
+              "render": 3154,
+              "hover": 0,
+              "select": 0,
+              "lodChanges": 0
+            }
+          }
+        },
+        {
+          "phase": "sustained-pan-lod2",
+          "ms": 5708,
+          "aligned": true,
+          "frames": 3260,
+          "medianFrameMs": 0.66,
+          "p95FrameMs": 3.2,
+          "p99FrameMs": 3.45,
+          "medianFps": 1522.1,
+          "rafMedianFps": 1428.6,
+          "extra": {
+            "base": {
+              "x": 0.5,
+              "y": 0.5,
+              "ratio": 0.5,
+              "angle": 0
+            },
+            "lodAtEnd": 2,
+            "counters": {
+              "apply": 1,
+              "applyMs": 0.3,
+              "addNodes": 0,
+              "updateNodes": 40,
+              "addEdges": 0,
+              "refresh": 0,
+              "scheduleRender": 3300,
+              "render": 3260,
+              "hover": 0,
+              "select": 0,
+              "lodChanges": 1
+            }
+          }
+        },
+        {
+          "phase": "sustained-pan-lod3",
+          "ms": 5708,
+          "aligned": true,
+          "frames": 3497,
+          "medianFrameMs": 0.56,
+          "p95FrameMs": 3,
+          "p99FrameMs": 4.19,
+          "medianFps": 1793.7,
+          "rafMedianFps": 1666.7,
+          "extra": {
+            "base": {
+              "x": 0.5,
+              "y": 0.5,
+              "ratio": 0.2,
+              "angle": 0
+            },
+            "lodAtEnd": 3,
+            "counters": {
+              "apply": 48,
+              "applyMs": 7.2,
+              "addNodes": 0,
+              "updateNodes": 2840,
+              "addEdges": 0,
+              "refresh": 0,
+              "scheduleRender": 6384,
+              "render": 3497,
+              "hover": 0,
+              "select": 0,
+              "lodChanges": 1
+            }
+          }
+        },
+        {
+          "phase": "sustained-zoom-lod1-to-3",
+          "ms": 5709,
+          "aligned": true,
+          "frames": 3390,
+          "medianFrameMs": 0.36,
+          "p95FrameMs": 3.14,
+          "p99FrameMs": 24,
+          "medianFps": 2801.1,
+          "rafMedianFps": 2500,
+          "extra": {
+            "base": {
+              "x": 0.5,
+              "y": 0.5,
+              "ratio": 1,
+              "angle": 0
+            },
+            "lodAtEnd": 2,
+            "counters": {
+              "apply": 6,
+              "applyMs": 0.8,
+              "addNodes": 0,
+              "updateNodes": 378,
+              "addEdges": 0,
+              "refresh": 0,
+              "scheduleRender": 3773,
+              "render": 3390,
+              "hover": 0,
+              "select": 0,
+              "lodChanges": 6
+            }
+          }
+        },
+        {
+          "phase": "sustained-zoom-cpu4x",
+          "ms": 5711,
+          "aligned": true,
+          "frames": 3072,
+          "medianFrameMs": 1.51,
+          "p95FrameMs": 2.75,
+          "p99FrameMs": 3.56,
+          "medianFps": 661.4,
+          "rafMedianFps": 666.7,
+          "extra": {
+            "base": {
+              "x": 0.5,
+              "y": 0.5,
+              "ratio": 1,
+              "angle": 0
+            },
+            "lodAtEnd": 2,
+            "counters": {
+              "apply": 6,
+              "applyMs": 2.4,
+              "addNodes": 0,
+              "updateNodes": 240,
+              "addEdges": 0,
+              "refresh": 0,
+              "scheduleRender": 3317,
+              "render": 3072,
+              "hover": 0,
+              "select": 0,
+              "lodChanges": 6
+            }
+          }
         }
-      }
+      ]
     },
     {
-      "phase": "sustained-zoom-cpu4x",
-      "ms": 6015,
-      "aligned": true,
-      "frames": 361,
-      "medianFrameMs": 16.67,
-      "p95FrameMs": 18.59,
-      "medianFps": 60,
-      "rafMedianFps": 59.9,
-      "extra": {
-        "base": {
-          "x": 0.5677976089490031,
-          "y": 0.6736070178369657,
-          "ratio": 15.286267822695045,
-          "angle": 0
+      "id": "adapter5k-edges-always",
+      "description": "sigma adapter alone, 5,000 nodes and all 12,000 edges visible, hideEdgesOnMove:false. BYPASSES GraphCanvas and its render model.",
+      "measures": "Frame rate of sigma itself with 12,000 edges drawn in every frame. It answers \"could the 5k window hold the criterion if edges were shown\", which the shipped render model never asks of it.",
+      "query": "?scenario=adapter5k&edgesOnMove=1",
+      "fixture": {
+        "nodes": 5000,
+        "edges": 12000
+      },
+      "hideEdgesOnMove": false,
+      "lodAtRatio1": 1,
+      "edgesVisibleAtRest": 12000,
+      "edgesDrawnWhileMoving": 12000,
+      "medianFpsSustained": 2267.6,
+      "medianFrameMs": 0.44,
+      "p95FrameMs": 3.07,
+      "phases": [
+        {
+          "phase": "sustained-pan",
+          "ms": 5711,
+          "aligned": true,
+          "frames": 3518,
+          "medianFrameMs": 0.45,
+          "p95FrameMs": 3.07,
+          "p99FrameMs": 3.36,
+          "medianFps": 2212.4,
+          "rafMedianFps": 2000,
+          "extra": {
+            "base": {
+              "x": 0.5,
+              "y": 0.5,
+              "ratio": 1,
+              "angle": 0
+            },
+            "lodAtEnd": 1,
+            "counters": {
+              "apply": 0,
+              "applyMs": 0,
+              "addNodes": 0,
+              "updateNodes": 0,
+              "addEdges": 0,
+              "refresh": 0,
+              "scheduleRender": 3518,
+              "render": 3518,
+              "hover": 0,
+              "select": 0,
+              "lodChanges": 0
+            }
+          }
+        },
+        {
+          "phase": "sustained-zoom",
+          "ms": 5711,
+          "aligned": true,
+          "frames": 3466,
+          "medianFrameMs": 0.43,
+          "p95FrameMs": 3.07,
+          "p99FrameMs": 3.33,
+          "medianFps": 2309.5,
+          "rafMedianFps": 2000,
+          "extra": {
+            "base": {
+              "x": 0.5,
+              "y": 0.5,
+              "ratio": 1,
+              "angle": 0
+            },
+            "lodAtEnd": 1,
+            "counters": {
+              "apply": 0,
+              "applyMs": 0,
+              "addNodes": 0,
+              "updateNodes": 0,
+              "addEdges": 0,
+              "refresh": 0,
+              "scheduleRender": 3467,
+              "render": 3467,
+              "hover": 0,
+              "select": 0,
+              "lodChanges": 0
+            }
+          }
+        },
+        {
+          "phase": "sustained-zoom-cpu4x",
+          "ms": 5718,
+          "aligned": true,
+          "frames": 3423,
+          "medianFrameMs": 1.35,
+          "p95FrameMs": 2.59,
+          "p99FrameMs": 3.67,
+          "medianFps": 739.6,
+          "rafMedianFps": 714.3,
+          "extra": {
+            "base": {
+              "x": 0.5,
+              "y": 0.5,
+              "ratio": 1,
+              "angle": 0
+            },
+            "lodAtEnd": 1,
+            "counters": {
+              "apply": 0,
+              "applyMs": 0,
+              "addNodes": 0,
+              "updateNodes": 0,
+              "addEdges": 0,
+              "refresh": 0,
+              "scheduleRender": 3423,
+              "render": 3423,
+              "hover": 0,
+              "select": 0,
+              "lodChanges": 0
+            }
+          }
         }
-      }
+      ]
     }
   ]
 }

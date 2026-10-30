@@ -2,9 +2,9 @@
   "ac": "7aa7ca41 AC-UI3",
   "host": {
     "loadavg": [
-      5.6,
-      5.8,
-      6
+      8.2,
+      12.3,
+      14.4
     ],
     "cpus": 10,
     "gl": {
@@ -43,6 +43,14 @@
     },
     {
       "name": "RendererAdapter contract > 7aa7ca41 AC-UI3 graphToClient returns finite coordinates",
+      "ok": true
+    },
+    {
+      "name": "RendererAdapter contract > 7aa7ca41 AC-UI45 ensureVisible never changes the zoom, ignores unknown ids, and leaves the camera alone for a node that is on screen",
+      "ok": true
+    },
+    {
+      "name": "RendererAdapter contract > 7aa7ca41 AC-UI45 ensureVisible brings an off-screen node into the viewport without touching the zoom (real renderers only: the mock has no viewport)",
       "ok": true
     },
     {
