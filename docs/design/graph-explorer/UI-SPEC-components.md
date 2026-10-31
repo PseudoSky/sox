@@ -272,9 +272,22 @@ export interface RendererCapabilities {
   maxComfortableNodes: number;     // informs LOD soft cap
   edgeDash: boolean; hulls: boolean; nodeShapes: readonly NodeShape[]; webgl2Required: boolean;
 }
+/**
+ * Pointer hit-testing (CPU, not sigma's WebGL picking buffer: measured GPU-picking hit rate for small nodes is 1-33% at
+ * dpr 1). `MIN_HIT_RADIUS_PX = 6` (UI-SPEC §7). Pure, exported for unit tests:
+ *   hitTest(points: readonly HitPoint[], px, py, radius = MIN_HIT_RADIUS_PX): NodeId | null
+ *   HitPoint = { id, x, y, drawnRadius, zIndex, order, meta }  (screen css px)
+ * hitRadius(p) = max(p.drawnRadius, radius); a point is a candidate when dist <= hitRadius(p). The winner has the minimum
+ * dist / hitRadius; ties break by higher zIndex, then higher draw order, then smaller id; on a remaining tie a meta-node
+ * outranks a regular node. Drawing still uses the min radius 2 at LOD 0.
+ * `pickNode` queries a uniform-grid spatial index over the screen-projected visible nodes, rebuilt on camera change
+ * (the existing 100 ms throttle) and whenever the node set or positions change. Hover never triggers a React render.
+ * `nearestInDirection` stays the accessibility path and does not replace pointer hit-testing.
+ */
 export interface RendererEvents {
   onNodeClick(id: NodeId, e: { shift: boolean; meta: boolean }): void;
   onNodeDoubleClick(id: NodeId): void;
+  /** Fired from `pickNode`, never from sigma's WebGL picking buffer; bypasses React (AC-UI7). */
   onNodeHover(id: NodeId | null, clientX: number, clientY: number): void;
   onNodeDragEnd(id: NodeId, pos: { x: number; y: number }): void;
   onStageClick(): void;
@@ -296,6 +309,8 @@ export interface RendererAdapter {
   nodePositions(): ReadonlyMap<NodeId, { x: number; y: number }>;
   setPositions(p: ReadonlyMap<NodeId, { x: number; y: number }>): void;
   nearestInDirection(from: NodeId, dir: 'up' | 'down' | 'left' | 'right'): NodeId | null; // keyboard nav
+  /** Single source of truth for pointer targets: feeds hover, click, double-click, drag-start and context menu. */
+  pickNode(x: number, y: number): NodeId | null;     // x, y in css px relative to the canvas element
   screenshot?(): Promise<Blob>;                      // optional
 }
 export interface ThemeTokens { bg: string; text: string; edge: string; focus: string; palette: readonly string[] }

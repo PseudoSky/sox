@@ -127,7 +127,7 @@ triggers a re-render of `GraphCanvas` for camera or hover changes: `GraphCanvas`
 
 | Level | Condition | Nodes | Edges | Labels |
 |---|---|---|---|---|
-| 0 Overview | `Z < 0.5` or `visibleNodes > 1500` | dots (min radius 2), meta-nodes keep count badge | only edges incident to selection/hover; `hideEdgesOnMove` | selection + hover + top `LABEL_BUDGET_L0 = 12` by degree |
+| 0 Overview | `Z < 0.5` or `visibleNodes > 1500` | dots (drawn at min radius 2), meta-nodes keep count badge; hit target = `max(drawn radius, MIN_HIT_RADIUS_PX = 6 css px)` via the CPU `pickNode` hit-test (UI-SPEC-components §3), not sigma's WebGL picking buffer | only edges incident to selection/hover; `hideEdgesOnMove` | selection + hover + top `LABEL_BUDGET_L0 = 12` by degree |
 | 1 Cluster | `0.5 <= Z < 1.5` | full size | all edges at alpha 0.35, aggregated edges by weight | top `LABEL_BUDGET_L1 = 40` by degree/importance + selection neighbours |
 | 2 Detail | `1.5 <= Z < 4` | full size, shapes | all edges, arrowheads if edges < 500 | top `LABEL_BUDGET_L2 = 80` |
 | 3 Focus | `Z >= 4` | full | all, arrowheads, rel names on hover | all labels in viewport up to `LABEL_BUDGET_L3 = 150` |
@@ -180,6 +180,12 @@ Retry policy (AC-UI40): only `retryable` codes and `E_NETWORK`; delays 500 ms * 
 jitter; user-initiated Retry resets the count.
 
 ## 5. Interactions
+
+Every node target below (click, shift/cmd-click, double-click, hover, drag-start, right-click/long-press) is resolved by
+the single pure `pickNode(x, y)` (UI-SPEC-components §3) at every LOD. Candidate = minimum `distance / hitRadius` within
+`hitRadius = max(drawnRadius, MIN_HIT_RADIUS_PX = 6 css px)`; ties break by higher `zIndex`, then later draw order, then
+smaller id; a meta-node outranks a regular node on a remaining tie. Hover stays outside React (AC-UI7). Arrow-key
+`nearestInDirection` is the keyboard path and does not replace pointer hit-testing.
 
 | Gesture | Target | Result |
 |---|---|---|

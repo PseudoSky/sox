@@ -287,6 +287,8 @@ All limits are named constants in `src/state/limits.ts` (single source; tests im
 | Search debounce / min length / page | 250 ms / 2 chars / 20 hits | AC-UI13, UI16 |
 | Camera -> store mirror, hover tooltip delay | 100 ms throttle, 120 ms | AC-UI7 |
 | Label budgets (`LABEL_BUDGET_L0..L3`) | 12 / 40 / 80 / 150 | AC-UI6 |
+| `MIN_HIT_RADIUS_PX` (pointer hit radius floor, css px; hit radius = max(drawn radius, this)) | 6 | AC-UI54 |
+| Hit-test time per pointermove, 5k-node fixture | median < 1 ms | AC-UI54 |
 | Main-thread task while merging a 2,000-node window | each task < 50 ms (merge chunked, 500 items per chunk via `scheduler.postTask`/`setTimeout` fallback) | G-12 trace, informational |
 | Incremental layout budget for one expansion | <= 1,500 ms wall, in worker; existing nodes displacement 0 | AC-UI4 |
 | React renders on hover | 0 renders of `GraphCanvas`/store subscribers (tooltip only) | AC-UI7 |
@@ -422,6 +424,7 @@ an item has no AC covering the area, that is flagged in section 11 (G-1).
 |---|---|---|
 | AC-UI49 | Hulls are built from `WireNode.communityId` over all visible nodes (a node loaded by search gets its hull); nodes with a past `validTo` are drawn expired (`RenderNode.expired`). | G-8 |
 | AC-UI50 | NodeInspector shows the community line (link when the meta-node is loaded), `validTo` text, and for a selected edge its rel, `weight`, `createdAt` and `props`. | G-9 |
+| AC-UI54 | Pointer picking of individual nodes via the CPU `pickNode`. In real Chrome load a 5k-node fixture at LOD 0; for dpr 1 and dpr 2 and sigma `pickingDownSizingRatio` 2 and 1 (four combinations) take 100 randomly chosen individual nodes drawn at size <= 3 and not occluded by a higher-zIndex node; move the pointer to each node's centre and to a point 3 css px away, then click. PASS iff `onNodeHover(id)` fires for the chosen node and the click selects it in 100/100 cases in all four combinations. Additionally the median hit-test time per pointermove is < 1 ms on the 5k fixture and `GraphCanvas` render count is 0 during hover. Plus a unit test of the pure `hitTest` covering occlusion and the tie-break order (min distance/radius, then zIndex, then draw order, then smaller id; meta-node outranks regular on ties). | G-8 (defect 736d9428) |
 
 ## 10. Handoff ACs
 
@@ -458,7 +461,7 @@ ITEMS.md G-7) and are reflected in this spec:
 Item-structure resolutions applied: AC-UI22/36-43/47/48 on G-6 (hooks, URL state, shell, `LayoutEngine` interface
 file); status components (`StatusBar`, `BannerStack`, `LiveAnnouncer`, `RefreshControl`, `ErrorDetails`) on G-9 under
 `src/panels/status/**`; G-10 (`src/live/**`) has no components, no socket and no timers and uses an injected
-`LayoutEngine` spy; AC-UI47..50 are owned by G-6/G-8/G-9 as listed in ITEMS.md; AC-UI51..53 by G-10.
+`LayoutEngine` spy; AC-UI47..50 and AC-UI54 are owned by G-6/G-8/G-9 as listed in ITEMS.md; AC-UI51..53 by G-10.
 
 **Open points for the architect (new):**
 

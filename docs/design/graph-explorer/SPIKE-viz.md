@@ -39,7 +39,7 @@ Switch away from `sigma@4.0.3` (first to `sigma@3.0.3` + `@react-sigma/core@5.0.
 3. `@react-sigma/core@6` re-creates the Sigma instance on ordinary re-renders in a way that cannot be fixed with
    module-level (referentially stable) `options` (the spike keeps `primitives`/`styles` as module constants; this
    re-creation behaviour was NOT tested here).
-4. Hulls (UI-SPEC AC-UI45) or dashed edges (`layerDashed`, `RendererCapabilities.edgeDash`) cannot be drawn acceptably;
+4. Hulls (UI-SPEC AC-UI49) or dashed edges (`layerDashed`, `RendererCapabilities.edgeDash`) cannot be drawn acceptably;
    neither was in scope of the spike (see "Not covered").
 
 ## AC table
@@ -117,7 +117,7 @@ installed `sigma@4.0.3` type declarations (`dist/declarations/src/types/styles.d
 
 ## Not covered (explicitly out of the G-0 ACs)
 
-Hull drawing (AC-UI45), dashed edges, hover/selection/dim state styling, label LOD, WebGL context-loss handling, behaviour on
+Hull drawing (AC-UI49), dashed edges, hover/selection/dim state styling, label LOD, WebGL context-loss handling, behaviour on
 GPUs other than Apple M1 Max, the `@react-sigma/core@6` re-render/instance-lifecycle behaviour, and the FA2 Web Worker
 supervisor (the spike runs FA2 synchronously). Transitive dependencies are not pinned (the spike has no lockfile by design;
 G-6 relocks in its own commit).
