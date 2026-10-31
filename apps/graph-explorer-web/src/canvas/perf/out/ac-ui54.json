@@ -1,0 +1,429 @@
+{
+  "ac": "7aa7ca41 AC-UI54",
+  "defect": "f67d20a8-85a7-468d-9208-7b3c68f70b81 (old 736d9428)",
+  "method": "Real mouse input over CDP (Playwright) on the real GraphCanvas + sigma adapter in Chrome, 5,000-node window at LOD 0",
+  "host": {
+    "loadavg": [
+      42.2,
+      24.4,
+      18
+    ],
+    "cpus": 10,
+    "power": "Now drawing from 'AC Power' | -InternalBattery-0 (id=8061027) 100%; charged; 0:00 remaining present: true"
+  },
+  "summary": {
+    "pass": true,
+    "seed": 54,
+    "minHitRadiusPx": 6,
+    "targetsPerCombination": 100,
+    "probes": "centre and 3 css px away; hover then click each",
+    "combinations": [
+      {
+        "dpr": 1,
+        "pickingDownSizingRatio": 2,
+        "lod": 0,
+        "targets": 100,
+        "eligible": 1089,
+        "nodesConsidered": 5000,
+        "centreHover": "100/100",
+        "centreClick": "100/100",
+        "offsetHover": "100/100",
+        "offsetClick": "100/100",
+        "nodesPassingAllFour": "100/100",
+        "unfilteredCentre": {
+          "aimed": 100,
+          "hoverOnAimedNode": 100,
+          "clickSelectedAimedNode": 100,
+          "missesClassified": {
+            "nullHover": 0,
+            "anotherNodeWhoseHitDiscCoversTheCentre": 0,
+            "anotherNodeNotCoveringTheCentre": 0
+          },
+          "note": "informational, not asserted: nodes in dense clusters legitimately resolve to the covering neighbour with the smaller distance/radius"
+        },
+        "hoverSweep": {
+          "targets": 100,
+          "hoverLanded": 100,
+          "apply": 0,
+          "refresh": 0,
+          "canvasRenders": 0,
+          "hover": 189
+        },
+        "pickMsPerPointermove": {
+          "pointermoves": 2003,
+          "median": 0,
+          "p95": 0.1,
+          "max": 3.2,
+          "rebuilds": 1,
+          "rebuildMsMedian": 3,
+          "rebuildNodes": 5000,
+          "batchedMicrobenchmark": {
+            "calls": 20000,
+            "perCallMs": 0.00061,
+            "hitFraction": 0.274
+          },
+          "timerResolutionMs": 0.1
+        }
+      },
+      {
+        "dpr": 1,
+        "pickingDownSizingRatio": 1,
+        "lod": 0,
+        "targets": 100,
+        "eligible": 1080,
+        "nodesConsidered": 5000,
+        "centreHover": "100/100",
+        "centreClick": "100/100",
+        "offsetHover": "100/100",
+        "offsetClick": "100/100",
+        "nodesPassingAllFour": "100/100",
+        "unfilteredCentre": {
+          "aimed": 100,
+          "hoverOnAimedNode": 100,
+          "clickSelectedAimedNode": 100,
+          "missesClassified": {
+            "nullHover": 0,
+            "anotherNodeWhoseHitDiscCoversTheCentre": 0,
+            "anotherNodeNotCoveringTheCentre": 0
+          },
+          "note": "informational, not asserted: nodes in dense clusters legitimately resolve to the covering neighbour with the smaller distance/radius"
+        },
+        "hoverSweep": {
+          "targets": 100,
+          "hoverLanded": 100,
+          "apply": 0,
+          "refresh": 0,
+          "canvasRenders": 0,
+          "hover": 196
+        },
+        "pickMsPerPointermove": {
+          "pointermoves": 2003,
+          "median": 0,
+          "p95": 0.1,
+          "max": 4.3,
+          "rebuilds": 1,
+          "rebuildMsMedian": 2.9,
+          "rebuildNodes": 5000,
+          "batchedMicrobenchmark": {
+            "calls": 20000,
+            "perCallMs": 0.00054,
+            "hitFraction": 0.274
+          },
+          "timerResolutionMs": 0.1
+        }
+      },
+      {
+        "dpr": 2,
+        "pickingDownSizingRatio": 2,
+        "lod": 0,
+        "targets": 100,
+        "eligible": 1112,
+        "nodesConsidered": 5000,
+        "centreHover": "100/100",
+        "centreClick": "100/100",
+        "offsetHover": "100/100",
+        "offsetClick": "100/100",
+        "nodesPassingAllFour": "100/100",
+        "unfilteredCentre": {
+          "aimed": 100,
+          "hoverOnAimedNode": 100,
+          "clickSelectedAimedNode": 100,
+          "missesClassified": {
+            "nullHover": 0,
+            "anotherNodeWhoseHitDiscCoversTheCentre": 0,
+            "anotherNodeNotCoveringTheCentre": 0
+          },
+          "note": "informational, not asserted: nodes in dense clusters legitimately resolve to the covering neighbour with the smaller distance/radius"
+        },
+        "hoverSweep": {
+          "targets": 100,
+          "hoverLanded": 100,
+          "apply": 0,
+          "refresh": 0,
+          "canvasRenders": 0,
+          "hover": 193
+        },
+        "pickMsPerPointermove": {
+          "pointermoves": 2003,
+          "median": 0,
+          "p95": 0.1,
+          "max": 4.4,
+          "rebuilds": 1,
+          "rebuildMsMedian": 3,
+          "rebuildNodes": 5000,
+          "batchedMicrobenchmark": {
+            "calls": 20000,
+            "perCallMs": 0.00054,
+            "hitFraction": 0.274
+          },
+          "timerResolutionMs": 0.1
+        }
+      },
+      {
+        "dpr": 2,
+        "pickingDownSizingRatio": 1,
+        "lod": 0,
+        "targets": 100,
+        "eligible": 1108,
+        "nodesConsidered": 5000,
+        "centreHover": "100/100",
+        "centreClick": "100/100",
+        "offsetHover": "100/100",
+        "offsetClick": "100/100",
+        "nodesPassingAllFour": "100/100",
+        "unfilteredCentre": {
+          "aimed": 100,
+          "hoverOnAimedNode": 100,
+          "clickSelectedAimedNode": 100,
+          "missesClassified": {
+            "nullHover": 0,
+            "anotherNodeWhoseHitDiscCoversTheCentre": 0,
+            "anotherNodeNotCoveringTheCentre": 0
+          },
+          "note": "informational, not asserted: nodes in dense clusters legitimately resolve to the covering neighbour with the smaller distance/radius"
+        },
+        "hoverSweep": {
+          "targets": 100,
+          "hoverLanded": 100,
+          "apply": 0,
+          "refresh": 0,
+          "canvasRenders": 0,
+          "hover": 192
+        },
+        "pickMsPerPointermove": {
+          "pointermoves": 2003,
+          "median": 0,
+          "p95": 0.1,
+          "max": 3.2,
+          "rebuilds": 1,
+          "rebuildMsMedian": 3.1,
+          "rebuildNodes": 5000,
+          "batchedMicrobenchmark": {
+            "calls": 20000,
+            "perCallMs": 0.0005,
+            "hitFraction": 0.274
+          },
+          "timerResolutionMs": 0.1
+        }
+      }
+    ]
+  },
+  "detail": [
+    {
+      "dpr": 1,
+      "picking": 2,
+      "lod": 0,
+      "pickNodeAvailable": true,
+      "targets": 100,
+      "considered": 5000,
+      "eligible": 1089,
+      "hoverSweep": {
+        "targets": 100,
+        "hoverLanded": 100,
+        "apply": 0,
+        "refresh": 0,
+        "canvasRenders": 0,
+        "hover": 189
+      },
+      "centre": {
+        "hover": 100,
+        "click": 100
+      },
+      "offset": {
+        "hover": 100,
+        "click": 100
+      },
+      "passing": 100,
+      "failures": [],
+      "unfiltered": {
+        "aimed": 100,
+        "hoverOnAimedNode": 100,
+        "clickSelectedAimedNode": 100,
+        "missesClassified": {
+          "nullHover": 0,
+          "anotherNodeWhoseHitDiscCoversTheCentre": 0,
+          "anotherNodeNotCoveringTheCentre": 0
+        },
+        "note": "informational, not asserted: nodes in dense clusters legitimately resolve to the covering neighbour with the smaller distance/radius"
+      },
+      "pickMs": {
+        "pointermoves": 2003,
+        "median": 0,
+        "p95": 0.1,
+        "max": 3.2,
+        "rebuilds": 1,
+        "rebuildMsMedian": 3,
+        "rebuildNodes": 5000,
+        "batchedMicrobenchmark": {
+          "calls": 20000,
+          "perCallMs": 0.00061,
+          "hitFraction": 0.274
+        },
+        "timerResolutionMs": 0.1
+      },
+      "pass": true
+    },
+    {
+      "dpr": 1,
+      "picking": 1,
+      "lod": 0,
+      "pickNodeAvailable": true,
+      "targets": 100,
+      "considered": 5000,
+      "eligible": 1080,
+      "hoverSweep": {
+        "targets": 100,
+        "hoverLanded": 100,
+        "apply": 0,
+        "refresh": 0,
+        "canvasRenders": 0,
+        "hover": 196
+      },
+      "centre": {
+        "hover": 100,
+        "click": 100
+      },
+      "offset": {
+        "hover": 100,
+        "click": 100
+      },
+      "passing": 100,
+      "failures": [],
+      "unfiltered": {
+        "aimed": 100,
+        "hoverOnAimedNode": 100,
+        "clickSelectedAimedNode": 100,
+        "missesClassified": {
+          "nullHover": 0,
+          "anotherNodeWhoseHitDiscCoversTheCentre": 0,
+          "anotherNodeNotCoveringTheCentre": 0
+        },
+        "note": "informational, not asserted: nodes in dense clusters legitimately resolve to the covering neighbour with the smaller distance/radius"
+      },
+      "pickMs": {
+        "pointermoves": 2003,
+        "median": 0,
+        "p95": 0.1,
+        "max": 4.3,
+        "rebuilds": 1,
+        "rebuildMsMedian": 2.9,
+        "rebuildNodes": 5000,
+        "batchedMicrobenchmark": {
+          "calls": 20000,
+          "perCallMs": 0.00054,
+          "hitFraction": 0.274
+        },
+        "timerResolutionMs": 0.1
+      },
+      "pass": true
+    },
+    {
+      "dpr": 2,
+      "picking": 2,
+      "lod": 0,
+      "pickNodeAvailable": true,
+      "targets": 100,
+      "considered": 5000,
+      "eligible": 1112,
+      "hoverSweep": {
+        "targets": 100,
+        "hoverLanded": 100,
+        "apply": 0,
+        "refresh": 0,
+        "canvasRenders": 0,
+        "hover": 193
+      },
+      "centre": {
+        "hover": 100,
+        "click": 100
+      },
+      "offset": {
+        "hover": 100,
+        "click": 100
+      },
+      "passing": 100,
+      "failures": [],
+      "unfiltered": {
+        "aimed": 100,
+        "hoverOnAimedNode": 100,
+        "clickSelectedAimedNode": 100,
+        "missesClassified": {
+          "nullHover": 0,
+          "anotherNodeWhoseHitDiscCoversTheCentre": 0,
+          "anotherNodeNotCoveringTheCentre": 0
+        },
+        "note": "informational, not asserted: nodes in dense clusters legitimately resolve to the covering neighbour with the smaller distance/radius"
+      },
+      "pickMs": {
+        "pointermoves": 2003,
+        "median": 0,
+        "p95": 0.1,
+        "max": 4.4,
+        "rebuilds": 1,
+        "rebuildMsMedian": 3,
+        "rebuildNodes": 5000,
+        "batchedMicrobenchmark": {
+          "calls": 20000,
+          "perCallMs": 0.00054,
+          "hitFraction": 0.274
+        },
+        "timerResolutionMs": 0.1
+      },
+      "pass": true
+    },
+    {
+      "dpr": 2,
+      "picking": 1,
+      "lod": 0,
+      "pickNodeAvailable": true,
+      "targets": 100,
+      "considered": 5000,
+      "eligible": 1108,
+      "hoverSweep": {
+        "targets": 100,
+        "hoverLanded": 100,
+        "apply": 0,
+        "refresh": 0,
+        "canvasRenders": 0,
+        "hover": 192
+      },
+      "centre": {
+        "hover": 100,
+        "click": 100
+      },
+      "offset": {
+        "hover": 100,
+        "click": 100
+      },
+      "passing": 100,
+      "failures": [],
+      "unfiltered": {
+        "aimed": 100,
+        "hoverOnAimedNode": 100,
+        "clickSelectedAimedNode": 100,
+        "missesClassified": {
+          "nullHover": 0,
+          "anotherNodeWhoseHitDiscCoversTheCentre": 0,
+          "anotherNodeNotCoveringTheCentre": 0
+        },
+        "note": "informational, not asserted: nodes in dense clusters legitimately resolve to the covering neighbour with the smaller distance/radius"
+      },
+      "pickMs": {
+        "pointermoves": 2003,
+        "median": 0,
+        "p95": 0.1,
+        "max": 3.2,
+        "rebuilds": 1,
+        "rebuildMsMedian": 3.1,
+        "rebuildNodes": 5000,
+        "batchedMicrobenchmark": {
+          "calls": 20000,
+          "perCallMs": 0.0005,
+          "hitFraction": 0.274
+        },
+        "timerResolutionMs": 0.1
+      },
+      "pass": true
+    }
+  ]
+}

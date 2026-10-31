@@ -3,12 +3,12 @@
   "method": "Real mouse input over CDP on the real GraphCanvas + sigma adapter in Chrome; counters are the adapter's apply() calls and sigma's own refresh / scheduleRender / afterRender, tallied in entry.tsx",
   "host": {
     "loadavg": [
-      12,
-      15.1,
-      16.1
+      42.2,
+      24.4,
+      18
     ],
     "cpus": 10,
-    "power": "Now drawing from 'AC Power' | -InternalBattery-0 (id=8061027) 85%; charging; 0:49 remaining present: true"
+    "power": "Now drawing from 'AC Power' | -InternalBattery-0 (id=8061027) 100%; charged; 0:00 remaining present: true"
   },
   "scenario": "lod1500-hide-on-move",
   "fixture": {
@@ -26,7 +26,8 @@
     "render": 0,
     "hover": 0,
     "select": 0,
-    "lodChanges": 0
+    "lodChanges": 0,
+    "canvasRenders": 0
   },
   "picking": {
     "ratioParam": "shipped (1)",
@@ -40,9 +41,9 @@
   },
   "hover": {
     "aimed": 60,
-    "landed": 58,
-    "hitRate": 0.967,
-    "tooltipsShown": 57,
+    "landed": 60,
+    "hitRate": 1,
+    "tooltipsShown": 60,
     "counters": {
       "apply": 0,
       "applyMs": 0,
@@ -50,35 +51,37 @@
       "updateNodes": 0,
       "addEdges": 0,
       "refresh": 0,
-      "scheduleRender": 120,
-      "render": 119,
-      "hover": 60,
+      "scheduleRender": 212,
+      "render": 171,
+      "hover": 106,
       "select": 0,
-      "lodChanges": 0
+      "lodChanges": 0,
+      "canvasRenders": 0
     }
   },
   "selection": {
     "aimed": 60,
-    "selected": 58,
-    "hitRate": 0.967,
+    "selected": 60,
+    "hitRate": 1,
     "counters": {
-      "apply": 60,
-      "applyMs": 28.1,
+      "apply": 61,
+      "applyMs": 17,
       "addNodes": 0,
-      "updateNodes": 6771,
+      "updateNodes": 3813,
       "addEdges": 0,
       "refresh": 0,
-      "scheduleRender": 21893,
-      "render": 176,
-      "hover": 58,
-      "select": 58,
-      "lodChanges": 0
+      "scheduleRender": 11872,
+      "render": 205,
+      "hover": 106,
+      "select": 60,
+      "lodChanges": 0,
+      "canvasRenders": 61
     },
     "selectToRenderMs": {
-      "n": 58,
-      "median": 6.8,
-      "p95": 11.4,
-      "max": 21.5
+      "n": 60,
+      "median": 6.75,
+      "p95": 7.9,
+      "max": 22.5
     }
   },
   "focusLabels": {
@@ -94,13 +97,201 @@
       "notLabelledAtA": 76
     }
   },
-  "knownLimitationLod0": {
-    "lod": 0,
-    "aimed": 150,
-    "resolvedToThatNode": 1,
-    "hitRate": 0.007,
-    "dpr": 1,
-    "pickingDownSizingRatio": 1,
-    "note": "size-2 floor at LOD 0 (render-model.ts); not asserted, tracked as a design decision"
+  "lod0Picking": {
+    "pass": true,
+    "seed": 54,
+    "minHitRadiusPx": 6,
+    "targetsPerCombination": 100,
+    "probes": "centre and 3 css px away; hover then click each",
+    "combinations": [
+      {
+        "dpr": 1,
+        "pickingDownSizingRatio": 2,
+        "lod": 0,
+        "targets": 100,
+        "eligible": 1089,
+        "nodesConsidered": 5000,
+        "centreHover": "100/100",
+        "centreClick": "100/100",
+        "offsetHover": "100/100",
+        "offsetClick": "100/100",
+        "nodesPassingAllFour": "100/100",
+        "unfilteredCentre": {
+          "aimed": 100,
+          "hoverOnAimedNode": 100,
+          "clickSelectedAimedNode": 100,
+          "missesClassified": {
+            "nullHover": 0,
+            "anotherNodeWhoseHitDiscCoversTheCentre": 0,
+            "anotherNodeNotCoveringTheCentre": 0
+          },
+          "note": "informational, not asserted: nodes in dense clusters legitimately resolve to the covering neighbour with the smaller distance/radius"
+        },
+        "hoverSweep": {
+          "targets": 100,
+          "hoverLanded": 100,
+          "apply": 0,
+          "refresh": 0,
+          "canvasRenders": 0,
+          "hover": 189
+        },
+        "pickMsPerPointermove": {
+          "pointermoves": 2003,
+          "median": 0,
+          "p95": 0.1,
+          "max": 3.2,
+          "rebuilds": 1,
+          "rebuildMsMedian": 3,
+          "rebuildNodes": 5000,
+          "batchedMicrobenchmark": {
+            "calls": 20000,
+            "perCallMs": 0.00061,
+            "hitFraction": 0.274
+          },
+          "timerResolutionMs": 0.1
+        }
+      },
+      {
+        "dpr": 1,
+        "pickingDownSizingRatio": 1,
+        "lod": 0,
+        "targets": 100,
+        "eligible": 1080,
+        "nodesConsidered": 5000,
+        "centreHover": "100/100",
+        "centreClick": "100/100",
+        "offsetHover": "100/100",
+        "offsetClick": "100/100",
+        "nodesPassingAllFour": "100/100",
+        "unfilteredCentre": {
+          "aimed": 100,
+          "hoverOnAimedNode": 100,
+          "clickSelectedAimedNode": 100,
+          "missesClassified": {
+            "nullHover": 0,
+            "anotherNodeWhoseHitDiscCoversTheCentre": 0,
+            "anotherNodeNotCoveringTheCentre": 0
+          },
+          "note": "informational, not asserted: nodes in dense clusters legitimately resolve to the covering neighbour with the smaller distance/radius"
+        },
+        "hoverSweep": {
+          "targets": 100,
+          "hoverLanded": 100,
+          "apply": 0,
+          "refresh": 0,
+          "canvasRenders": 0,
+          "hover": 196
+        },
+        "pickMsPerPointermove": {
+          "pointermoves": 2003,
+          "median": 0,
+          "p95": 0.1,
+          "max": 4.3,
+          "rebuilds": 1,
+          "rebuildMsMedian": 2.9,
+          "rebuildNodes": 5000,
+          "batchedMicrobenchmark": {
+            "calls": 20000,
+            "perCallMs": 0.00054,
+            "hitFraction": 0.274
+          },
+          "timerResolutionMs": 0.1
+        }
+      },
+      {
+        "dpr": 2,
+        "pickingDownSizingRatio": 2,
+        "lod": 0,
+        "targets": 100,
+        "eligible": 1112,
+        "nodesConsidered": 5000,
+        "centreHover": "100/100",
+        "centreClick": "100/100",
+        "offsetHover": "100/100",
+        "offsetClick": "100/100",
+        "nodesPassingAllFour": "100/100",
+        "unfilteredCentre": {
+          "aimed": 100,
+          "hoverOnAimedNode": 100,
+          "clickSelectedAimedNode": 100,
+          "missesClassified": {
+            "nullHover": 0,
+            "anotherNodeWhoseHitDiscCoversTheCentre": 0,
+            "anotherNodeNotCoveringTheCentre": 0
+          },
+          "note": "informational, not asserted: nodes in dense clusters legitimately resolve to the covering neighbour with the smaller distance/radius"
+        },
+        "hoverSweep": {
+          "targets": 100,
+          "hoverLanded": 100,
+          "apply": 0,
+          "refresh": 0,
+          "canvasRenders": 0,
+          "hover": 193
+        },
+        "pickMsPerPointermove": {
+          "pointermoves": 2003,
+          "median": 0,
+          "p95": 0.1,
+          "max": 4.4,
+          "rebuilds": 1,
+          "rebuildMsMedian": 3,
+          "rebuildNodes": 5000,
+          "batchedMicrobenchmark": {
+            "calls": 20000,
+            "perCallMs": 0.00054,
+            "hitFraction": 0.274
+          },
+          "timerResolutionMs": 0.1
+        }
+      },
+      {
+        "dpr": 2,
+        "pickingDownSizingRatio": 1,
+        "lod": 0,
+        "targets": 100,
+        "eligible": 1108,
+        "nodesConsidered": 5000,
+        "centreHover": "100/100",
+        "centreClick": "100/100",
+        "offsetHover": "100/100",
+        "offsetClick": "100/100",
+        "nodesPassingAllFour": "100/100",
+        "unfilteredCentre": {
+          "aimed": 100,
+          "hoverOnAimedNode": 100,
+          "clickSelectedAimedNode": 100,
+          "missesClassified": {
+            "nullHover": 0,
+            "anotherNodeWhoseHitDiscCoversTheCentre": 0,
+            "anotherNodeNotCoveringTheCentre": 0
+          },
+          "note": "informational, not asserted: nodes in dense clusters legitimately resolve to the covering neighbour with the smaller distance/radius"
+        },
+        "hoverSweep": {
+          "targets": 100,
+          "hoverLanded": 100,
+          "apply": 0,
+          "refresh": 0,
+          "canvasRenders": 0,
+          "hover": 192
+        },
+        "pickMsPerPointermove": {
+          "pointermoves": 2003,
+          "median": 0,
+          "p95": 0.1,
+          "max": 3.2,
+          "rebuilds": 1,
+          "rebuildMsMedian": 3.1,
+          "rebuildNodes": 5000,
+          "batchedMicrobenchmark": {
+            "calls": 20000,
+            "perCallMs": 0.0005,
+            "hitFraction": 0.274
+          },
+          "timerResolutionMs": 0.1
+        }
+      }
+    ]
   }
 }

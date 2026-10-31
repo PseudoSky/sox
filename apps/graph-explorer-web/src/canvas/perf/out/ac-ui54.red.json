@@ -1,0 +1,1114 @@
+{
+  "redRun": "GPU picking only (pickingDownSizingRatio 1 is already merged); code at 710357da plus the AC-UI54 harness, before pickNode existed. Same harness, same seeds as ac-ui54.json.",
+  "ac": "7aa7ca41 AC-UI54",
+  "defect": "f67d20a8-85a7-468d-9208-7b3c68f70b81 (old 736d9428)",
+  "method": "Real mouse input over CDP (Playwright) on the real GraphCanvas + sigma adapter in Chrome, 5,000-node window at LOD 0",
+  "host": {
+    "loadavg": [
+      10.2,
+      9,
+      10.4
+    ],
+    "cpus": 10,
+    "power": "Now drawing from 'AC Power' | -InternalBattery-0 (id=8061027) 97%; charging; 0:27 remaining present: true"
+  },
+  "summary": {
+    "pass": false,
+    "seed": 54,
+    "minHitRadiusPx": 6,
+    "targetsPerCombination": 100,
+    "probes": "centre and 3 css px away; hover then click each",
+    "combinations": [
+      {
+        "dpr": 1,
+        "pickingDownSizingRatio": 2,
+        "lod": 0,
+        "targets": 100,
+        "eligible": 1089,
+        "nodesConsidered": 5000,
+        "centreHover": "11/100",
+        "centreClick": "11/100",
+        "offsetHover": "0/100",
+        "offsetClick": "0/100",
+        "nodesPassingAllFour": "0/100",
+        "unfilteredCentre": {
+          "aimed": 100,
+          "hoverOnAimedNode": 4,
+          "clickSelectedAimedNode": 4,
+          "missesClassified": {
+            "nullHover": 96,
+            "anotherNodeWhoseHitDiscCoversTheCentre": 0,
+            "anotherNodeNotCoveringTheCentre": 0
+          },
+          "note": "informational, not asserted: nodes in dense clusters legitimately resolve to the covering neighbour with the smaller distance/radius"
+        },
+        "hoverSweep": {
+          "targets": 100,
+          "hoverLanded": 11,
+          "apply": 0,
+          "refresh": 0,
+          "canvasRenders": 0,
+          "hover": 11
+        },
+        "pickMsPerPointermove": {
+          "pointermoves": 0,
+          "note": "the adapter reported no pointer-pick timings (no pickNode path)"
+        }
+      },
+      {
+        "dpr": 1,
+        "pickingDownSizingRatio": 1,
+        "lod": 0,
+        "targets": 100,
+        "eligible": 1080,
+        "nodesConsidered": 5000,
+        "centreHover": "26/100",
+        "centreClick": "26/100",
+        "offsetHover": "0/100",
+        "offsetClick": "0/100",
+        "nodesPassingAllFour": "0/100",
+        "unfilteredCentre": {
+          "aimed": 100,
+          "hoverOnAimedNode": 21,
+          "clickSelectedAimedNode": 21,
+          "missesClassified": {
+            "nullHover": 79,
+            "anotherNodeWhoseHitDiscCoversTheCentre": 0,
+            "anotherNodeNotCoveringTheCentre": 0
+          },
+          "note": "informational, not asserted: nodes in dense clusters legitimately resolve to the covering neighbour with the smaller distance/radius"
+        },
+        "hoverSweep": {
+          "targets": 100,
+          "hoverLanded": 26,
+          "apply": 0,
+          "refresh": 0,
+          "canvasRenders": 0,
+          "hover": 26
+        },
+        "pickMsPerPointermove": {
+          "pointermoves": 0,
+          "note": "the adapter reported no pointer-pick timings (no pickNode path)"
+        }
+      },
+      {
+        "dpr": 2,
+        "pickingDownSizingRatio": 2,
+        "lod": 0,
+        "targets": 100,
+        "eligible": 1112,
+        "nodesConsidered": 5000,
+        "centreHover": "24/100",
+        "centreClick": "24/100",
+        "offsetHover": "0/100",
+        "offsetClick": "0/100",
+        "nodesPassingAllFour": "0/100",
+        "unfilteredCentre": {
+          "aimed": 100,
+          "hoverOnAimedNode": 21,
+          "clickSelectedAimedNode": 21,
+          "missesClassified": {
+            "nullHover": 79,
+            "anotherNodeWhoseHitDiscCoversTheCentre": 0,
+            "anotherNodeNotCoveringTheCentre": 0
+          },
+          "note": "informational, not asserted: nodes in dense clusters legitimately resolve to the covering neighbour with the smaller distance/radius"
+        },
+        "hoverSweep": {
+          "targets": 100,
+          "hoverLanded": 24,
+          "apply": 0,
+          "refresh": 0,
+          "canvasRenders": 0,
+          "hover": 24
+        },
+        "pickMsPerPointermove": {
+          "pointermoves": 0,
+          "note": "the adapter reported no pointer-pick timings (no pickNode path)"
+        }
+      },
+      {
+        "dpr": 2,
+        "pickingDownSizingRatio": 1,
+        "lod": 0,
+        "targets": 100,
+        "eligible": 1108,
+        "nodesConsidered": 5000,
+        "centreHover": "84/100",
+        "centreClick": "84/100",
+        "offsetHover": "0/100",
+        "offsetClick": "0/100",
+        "nodesPassingAllFour": "0/100",
+        "unfilteredCentre": {
+          "aimed": 100,
+          "hoverOnAimedNode": 92,
+          "clickSelectedAimedNode": 92,
+          "missesClassified": {
+            "nullHover": 8,
+            "anotherNodeWhoseHitDiscCoversTheCentre": 0,
+            "anotherNodeNotCoveringTheCentre": 0
+          },
+          "note": "informational, not asserted: nodes in dense clusters legitimately resolve to the covering neighbour with the smaller distance/radius"
+        },
+        "hoverSweep": {
+          "targets": 100,
+          "hoverLanded": 84,
+          "apply": 0,
+          "refresh": 0,
+          "canvasRenders": 0,
+          "hover": 84
+        },
+        "pickMsPerPointermove": {
+          "pointermoves": 0,
+          "note": "the adapter reported no pointer-pick timings (no pickNode path)"
+        }
+      }
+    ]
+  },
+  "detail": [
+    {
+      "dpr": 1,
+      "picking": 2,
+      "lod": 0,
+      "pickNodeAvailable": false,
+      "targets": 100,
+      "considered": 5000,
+      "eligible": 1089,
+      "hoverSweep": {
+        "targets": 100,
+        "hoverLanded": 11,
+        "apply": 0,
+        "refresh": 0,
+        "canvasRenders": 0,
+        "hover": 11
+      },
+      "centre": {
+        "hover": 11,
+        "click": 11
+      },
+      "offset": {
+        "hover": 0,
+        "click": 0
+      },
+      "passing": 0,
+      "failures": [
+        {
+          "id": "n2674",
+          "size": 2,
+          "centre": {
+            "hover": false,
+            "click": false,
+            "lastHover": null,
+            "clicked": null
+          },
+          "offset": {
+            "hover": false,
+            "click": false,
+            "lastHover": null,
+            "clicked": null
+          }
+        },
+        {
+          "id": "n3582",
+          "size": 2,
+          "centre": {
+            "hover": false,
+            "click": false,
+            "lastHover": null,
+            "clicked": null
+          },
+          "offset": {
+            "hover": false,
+            "click": false,
+            "lastHover": null,
+            "clicked": null
+          }
+        },
+        {
+          "id": "n3171",
+          "size": 2,
+          "centre": {
+            "hover": false,
+            "click": false,
+            "lastHover": null,
+            "clicked": null
+          },
+          "offset": {
+            "hover": false,
+            "click": false,
+            "lastHover": null,
+            "clicked": null
+          }
+        },
+        {
+          "id": "n3139",
+          "size": 2,
+          "centre": {
+            "hover": false,
+            "click": false,
+            "lastHover": null,
+            "clicked": null
+          },
+          "offset": {
+            "hover": false,
+            "click": false,
+            "lastHover": null,
+            "clicked": null
+          }
+        },
+        {
+          "id": "n4915",
+          "size": 2,
+          "centre": {
+            "hover": false,
+            "click": false,
+            "lastHover": null,
+            "clicked": null
+          },
+          "offset": {
+            "hover": false,
+            "click": false,
+            "lastHover": null,
+            "clicked": null
+          }
+        },
+        {
+          "id": "n395",
+          "size": 2,
+          "centre": {
+            "hover": false,
+            "click": false,
+            "lastHover": null,
+            "clicked": null
+          },
+          "offset": {
+            "hover": false,
+            "click": false,
+            "lastHover": null,
+            "clicked": null
+          }
+        },
+        {
+          "id": "n4845",
+          "size": 2,
+          "centre": {
+            "hover": true,
+            "click": true,
+            "lastHover": "n4845",
+            "clicked": "n4845"
+          },
+          "offset": {
+            "hover": false,
+            "click": false,
+            "lastHover": null,
+            "clicked": null
+          }
+        },
+        {
+          "id": "n3337",
+          "size": 2,
+          "centre": {
+            "hover": false,
+            "click": false,
+            "lastHover": null,
+            "clicked": null
+          },
+          "offset": {
+            "hover": false,
+            "click": false,
+            "lastHover": null,
+            "clicked": null
+          }
+        },
+        {
+          "id": "n3449",
+          "size": 2,
+          "centre": {
+            "hover": false,
+            "click": false,
+            "lastHover": null,
+            "clicked": null
+          },
+          "offset": {
+            "hover": false,
+            "click": false,
+            "lastHover": null,
+            "clicked": null
+          }
+        },
+        {
+          "id": "n802",
+          "size": 2,
+          "centre": {
+            "hover": false,
+            "click": false,
+            "lastHover": null,
+            "clicked": null
+          },
+          "offset": {
+            "hover": false,
+            "click": false,
+            "lastHover": null,
+            "clicked": null
+          }
+        },
+        {
+          "id": "n7",
+          "size": 2,
+          "centre": {
+            "hover": true,
+            "click": true,
+            "lastHover": "n7",
+            "clicked": "n7"
+          },
+          "offset": {
+            "hover": false,
+            "click": false,
+            "lastHover": null,
+            "clicked": null
+          }
+        },
+        {
+          "id": "n2570",
+          "size": 2,
+          "centre": {
+            "hover": false,
+            "click": false,
+            "lastHover": null,
+            "clicked": null
+          },
+          "offset": {
+            "hover": false,
+            "click": false,
+            "lastHover": null,
+            "clicked": null
+          }
+        }
+      ],
+      "unfiltered": {
+        "aimed": 100,
+        "hoverOnAimedNode": 4,
+        "clickSelectedAimedNode": 4,
+        "missesClassified": {
+          "nullHover": 96,
+          "anotherNodeWhoseHitDiscCoversTheCentre": 0,
+          "anotherNodeNotCoveringTheCentre": 0
+        },
+        "note": "informational, not asserted: nodes in dense clusters legitimately resolve to the covering neighbour with the smaller distance/radius"
+      },
+      "pickMs": {
+        "pointermoves": 0,
+        "note": "the adapter reported no pointer-pick timings (no pickNode path)"
+      },
+      "pass": false
+    },
+    {
+      "dpr": 1,
+      "picking": 1,
+      "lod": 0,
+      "pickNodeAvailable": false,
+      "targets": 100,
+      "considered": 5000,
+      "eligible": 1080,
+      "hoverSweep": {
+        "targets": 100,
+        "hoverLanded": 26,
+        "apply": 0,
+        "refresh": 0,
+        "canvasRenders": 0,
+        "hover": 26
+      },
+      "centre": {
+        "hover": 26,
+        "click": 26
+      },
+      "offset": {
+        "hover": 0,
+        "click": 0
+      },
+      "passing": 0,
+      "failures": [
+        {
+          "id": "n4474",
+          "size": 2,
+          "centre": {
+            "hover": false,
+            "click": false,
+            "lastHover": null,
+            "clicked": null
+          },
+          "offset": {
+            "hover": false,
+            "click": false,
+            "lastHover": null,
+            "clicked": null
+          }
+        },
+        {
+          "id": "n4516",
+          "size": 2,
+          "centre": {
+            "hover": false,
+            "click": false,
+            "lastHover": null,
+            "clicked": null
+          },
+          "offset": {
+            "hover": false,
+            "click": false,
+            "lastHover": null,
+            "clicked": null
+          }
+        },
+        {
+          "id": "n2500",
+          "size": 2,
+          "centre": {
+            "hover": true,
+            "click": true,
+            "lastHover": "n2500",
+            "clicked": "n2500"
+          },
+          "offset": {
+            "hover": false,
+            "click": false,
+            "lastHover": null,
+            "clicked": null
+          }
+        },
+        {
+          "id": "n2164",
+          "size": 2,
+          "centre": {
+            "hover": false,
+            "click": false,
+            "lastHover": null,
+            "clicked": null
+          },
+          "offset": {
+            "hover": false,
+            "click": false,
+            "lastHover": null,
+            "clicked": null
+          }
+        },
+        {
+          "id": "n4479",
+          "size": 2,
+          "centre": {
+            "hover": false,
+            "click": false,
+            "lastHover": null,
+            "clicked": null
+          },
+          "offset": {
+            "hover": false,
+            "click": false,
+            "lastHover": null,
+            "clicked": null
+          }
+        },
+        {
+          "id": "n4546",
+          "size": 2,
+          "centre": {
+            "hover": false,
+            "click": false,
+            "lastHover": null,
+            "clicked": null
+          },
+          "offset": {
+            "hover": false,
+            "click": false,
+            "lastHover": null,
+            "clicked": null
+          }
+        },
+        {
+          "id": "n1861",
+          "size": 2,
+          "centre": {
+            "hover": false,
+            "click": false,
+            "lastHover": null,
+            "clicked": null
+          },
+          "offset": {
+            "hover": false,
+            "click": false,
+            "lastHover": null,
+            "clicked": null
+          }
+        },
+        {
+          "id": "n3782",
+          "size": 2,
+          "centre": {
+            "hover": false,
+            "click": false,
+            "lastHover": null,
+            "clicked": null
+          },
+          "offset": {
+            "hover": false,
+            "click": false,
+            "lastHover": null,
+            "clicked": null
+          }
+        },
+        {
+          "id": "n4884",
+          "size": 2,
+          "centre": {
+            "hover": true,
+            "click": true,
+            "lastHover": "n4884",
+            "clicked": "n4884"
+          },
+          "offset": {
+            "hover": false,
+            "click": false,
+            "lastHover": null,
+            "clicked": null
+          }
+        },
+        {
+          "id": "n2028",
+          "size": 2,
+          "centre": {
+            "hover": false,
+            "click": false,
+            "lastHover": null,
+            "clicked": null
+          },
+          "offset": {
+            "hover": false,
+            "click": false,
+            "lastHover": null,
+            "clicked": null
+          }
+        },
+        {
+          "id": "n1237",
+          "size": 2,
+          "centre": {
+            "hover": false,
+            "click": false,
+            "lastHover": null,
+            "clicked": null
+          },
+          "offset": {
+            "hover": false,
+            "click": false,
+            "lastHover": null,
+            "clicked": null
+          }
+        },
+        {
+          "id": "n3763",
+          "size": 2,
+          "centre": {
+            "hover": true,
+            "click": true,
+            "lastHover": "n3763",
+            "clicked": "n3763"
+          },
+          "offset": {
+            "hover": false,
+            "click": false,
+            "lastHover": null,
+            "clicked": null
+          }
+        }
+      ],
+      "unfiltered": {
+        "aimed": 100,
+        "hoverOnAimedNode": 21,
+        "clickSelectedAimedNode": 21,
+        "missesClassified": {
+          "nullHover": 79,
+          "anotherNodeWhoseHitDiscCoversTheCentre": 0,
+          "anotherNodeNotCoveringTheCentre": 0
+        },
+        "note": "informational, not asserted: nodes in dense clusters legitimately resolve to the covering neighbour with the smaller distance/radius"
+      },
+      "pickMs": {
+        "pointermoves": 0,
+        "note": "the adapter reported no pointer-pick timings (no pickNode path)"
+      },
+      "pass": false
+    },
+    {
+      "dpr": 2,
+      "picking": 2,
+      "lod": 0,
+      "pickNodeAvailable": false,
+      "targets": 100,
+      "considered": 5000,
+      "eligible": 1112,
+      "hoverSweep": {
+        "targets": 100,
+        "hoverLanded": 24,
+        "apply": 0,
+        "refresh": 0,
+        "canvasRenders": 0,
+        "hover": 24
+      },
+      "centre": {
+        "hover": 24,
+        "click": 24
+      },
+      "offset": {
+        "hover": 0,
+        "click": 0
+      },
+      "passing": 0,
+      "failures": [
+        {
+          "id": "n2379",
+          "size": 2,
+          "centre": {
+            "hover": true,
+            "click": true,
+            "lastHover": "n2379",
+            "clicked": "n2379"
+          },
+          "offset": {
+            "hover": false,
+            "click": false,
+            "lastHover": null,
+            "clicked": null
+          }
+        },
+        {
+          "id": "n3124",
+          "size": 2,
+          "centre": {
+            "hover": false,
+            "click": false,
+            "lastHover": null,
+            "clicked": null
+          },
+          "offset": {
+            "hover": false,
+            "click": false,
+            "lastHover": null,
+            "clicked": null
+          }
+        },
+        {
+          "id": "n3955",
+          "size": 2,
+          "centre": {
+            "hover": false,
+            "click": false,
+            "lastHover": null,
+            "clicked": null
+          },
+          "offset": {
+            "hover": false,
+            "click": false,
+            "lastHover": null,
+            "clicked": null
+          }
+        },
+        {
+          "id": "n4592",
+          "size": 2,
+          "centre": {
+            "hover": false,
+            "click": false,
+            "lastHover": null,
+            "clicked": null
+          },
+          "offset": {
+            "hover": false,
+            "click": false,
+            "lastHover": null,
+            "clicked": null
+          }
+        },
+        {
+          "id": "n4394",
+          "size": 2,
+          "centre": {
+            "hover": false,
+            "click": false,
+            "lastHover": null,
+            "clicked": null
+          },
+          "offset": {
+            "hover": false,
+            "click": false,
+            "lastHover": null,
+            "clicked": null
+          }
+        },
+        {
+          "id": "n2586",
+          "size": 2,
+          "centre": {
+            "hover": true,
+            "click": true,
+            "lastHover": "n2586",
+            "clicked": "n2586"
+          },
+          "offset": {
+            "hover": false,
+            "click": false,
+            "lastHover": null,
+            "clicked": null
+          }
+        },
+        {
+          "id": "n494",
+          "size": 2,
+          "centre": {
+            "hover": false,
+            "click": false,
+            "lastHover": null,
+            "clicked": null
+          },
+          "offset": {
+            "hover": false,
+            "click": false,
+            "lastHover": null,
+            "clicked": null
+          }
+        },
+        {
+          "id": "n192",
+          "size": 2,
+          "centre": {
+            "hover": false,
+            "click": false,
+            "lastHover": null,
+            "clicked": null
+          },
+          "offset": {
+            "hover": false,
+            "click": false,
+            "lastHover": null,
+            "clicked": null
+          }
+        },
+        {
+          "id": "n2934",
+          "size": 2,
+          "centre": {
+            "hover": false,
+            "click": false,
+            "lastHover": null,
+            "clicked": null
+          },
+          "offset": {
+            "hover": false,
+            "click": false,
+            "lastHover": null,
+            "clicked": null
+          }
+        },
+        {
+          "id": "n2806",
+          "size": 2,
+          "centre": {
+            "hover": false,
+            "click": false,
+            "lastHover": null,
+            "clicked": null
+          },
+          "offset": {
+            "hover": false,
+            "click": false,
+            "lastHover": null,
+            "clicked": null
+          }
+        },
+        {
+          "id": "n2181",
+          "size": 2,
+          "centre": {
+            "hover": false,
+            "click": false,
+            "lastHover": null,
+            "clicked": null
+          },
+          "offset": {
+            "hover": false,
+            "click": false,
+            "lastHover": null,
+            "clicked": null
+          }
+        },
+        {
+          "id": "n3672",
+          "size": 2,
+          "centre": {
+            "hover": true,
+            "click": true,
+            "lastHover": "n3672",
+            "clicked": "n3672"
+          },
+          "offset": {
+            "hover": false,
+            "click": false,
+            "lastHover": null,
+            "clicked": null
+          }
+        }
+      ],
+      "unfiltered": {
+        "aimed": 100,
+        "hoverOnAimedNode": 21,
+        "clickSelectedAimedNode": 21,
+        "missesClassified": {
+          "nullHover": 79,
+          "anotherNodeWhoseHitDiscCoversTheCentre": 0,
+          "anotherNodeNotCoveringTheCentre": 0
+        },
+        "note": "informational, not asserted: nodes in dense clusters legitimately resolve to the covering neighbour with the smaller distance/radius"
+      },
+      "pickMs": {
+        "pointermoves": 0,
+        "note": "the adapter reported no pointer-pick timings (no pickNode path)"
+      },
+      "pass": false
+    },
+    {
+      "dpr": 2,
+      "picking": 1,
+      "lod": 0,
+      "pickNodeAvailable": false,
+      "targets": 100,
+      "considered": 5000,
+      "eligible": 1108,
+      "hoverSweep": {
+        "targets": 100,
+        "hoverLanded": 84,
+        "apply": 0,
+        "refresh": 0,
+        "canvasRenders": 0,
+        "hover": 84
+      },
+      "centre": {
+        "hover": 84,
+        "click": 84
+      },
+      "offset": {
+        "hover": 0,
+        "click": 0
+      },
+      "passing": 0,
+      "failures": [
+        {
+          "id": "n2542",
+          "size": 2,
+          "centre": {
+            "hover": true,
+            "click": true,
+            "lastHover": "n2542",
+            "clicked": "n2542"
+          },
+          "offset": {
+            "hover": false,
+            "click": false,
+            "lastHover": null,
+            "clicked": null
+          }
+        },
+        {
+          "id": "n1387",
+          "size": 2,
+          "centre": {
+            "hover": true,
+            "click": true,
+            "lastHover": "n1387",
+            "clicked": "n1387"
+          },
+          "offset": {
+            "hover": false,
+            "click": false,
+            "lastHover": null,
+            "clicked": null
+          }
+        },
+        {
+          "id": "n2732",
+          "size": 2,
+          "centre": {
+            "hover": true,
+            "click": true,
+            "lastHover": "n2732",
+            "clicked": "n2732"
+          },
+          "offset": {
+            "hover": false,
+            "click": false,
+            "lastHover": null,
+            "clicked": null
+          }
+        },
+        {
+          "id": "n4082",
+          "size": 2,
+          "centre": {
+            "hover": false,
+            "click": false,
+            "lastHover": null,
+            "clicked": null
+          },
+          "offset": {
+            "hover": false,
+            "click": false,
+            "lastHover": null,
+            "clicked": null
+          }
+        },
+        {
+          "id": "n1931",
+          "size": 2,
+          "centre": {
+            "hover": true,
+            "click": true,
+            "lastHover": "n1931",
+            "clicked": "n1931"
+          },
+          "offset": {
+            "hover": false,
+            "click": false,
+            "lastHover": null,
+            "clicked": null
+          }
+        },
+        {
+          "id": "n4915",
+          "size": 2,
+          "centre": {
+            "hover": true,
+            "click": true,
+            "lastHover": "n4915",
+            "clicked": "n4915"
+          },
+          "offset": {
+            "hover": false,
+            "click": false,
+            "lastHover": null,
+            "clicked": null
+          }
+        },
+        {
+          "id": "n2425",
+          "size": 2,
+          "centre": {
+            "hover": false,
+            "click": false,
+            "lastHover": null,
+            "clicked": null
+          },
+          "offset": {
+            "hover": false,
+            "click": false,
+            "lastHover": null,
+            "clicked": null
+          }
+        },
+        {
+          "id": "n304",
+          "size": 2,
+          "centre": {
+            "hover": false,
+            "click": false,
+            "lastHover": null,
+            "clicked": null
+          },
+          "offset": {
+            "hover": false,
+            "click": false,
+            "lastHover": null,
+            "clicked": null
+          }
+        },
+        {
+          "id": "n4664",
+          "size": 2,
+          "centre": {
+            "hover": true,
+            "click": true,
+            "lastHover": "n4664",
+            "clicked": "n4664"
+          },
+          "offset": {
+            "hover": false,
+            "click": false,
+            "lastHover": null,
+            "clicked": null
+          }
+        },
+        {
+          "id": "n4177",
+          "size": 2,
+          "centre": {
+            "hover": true,
+            "click": true,
+            "lastHover": "n4177",
+            "clicked": "n4177"
+          },
+          "offset": {
+            "hover": false,
+            "click": false,
+            "lastHover": null,
+            "clicked": null
+          }
+        },
+        {
+          "id": "n2335",
+          "size": 2,
+          "centre": {
+            "hover": true,
+            "click": true,
+            "lastHover": "n2335",
+            "clicked": "n2335"
+          },
+          "offset": {
+            "hover": false,
+            "click": false,
+            "lastHover": null,
+            "clicked": null
+          }
+        },
+        {
+          "id": "n494",
+          "size": 2,
+          "centre": {
+            "hover": true,
+            "click": true,
+            "lastHover": "n494",
+            "clicked": "n494"
+          },
+          "offset": {
+            "hover": false,
+            "click": false,
+            "lastHover": null,
+            "clicked": null
+          }
+        }
+      ],
+      "unfiltered": {
+        "aimed": 100,
+        "hoverOnAimedNode": 92,
+        "clickSelectedAimedNode": 92,
+        "missesClassified": {
+          "nullHover": 8,
+          "anotherNodeWhoseHitDiscCoversTheCentre": 0,
+          "anotherNodeNotCoveringTheCentre": 0
+        },
+        "note": "informational, not asserted: nodes in dense clusters legitimately resolve to the covering neighbour with the smaller distance/radius"
+      },
+      "pickMs": {
+        "pointermoves": 0,
+        "note": "the adapter reported no pointer-pick timings (no pickNode path)"
+      },
+      "pass": false
+    }
+  ]
+}

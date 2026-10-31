@@ -8,12 +8,12 @@
   },
   "host": {
     "loadavg": [
-      12,
-      15.1,
-      16.1
+      42.2,
+      24.4,
+      18
     ],
     "cpus": 10,
-    "power": "Now drawing from 'AC Power' | -InternalBattery-0 (id=8061027) 85%; charging; 0:49 remaining present: true",
+    "power": "Now drawing from 'AC Power' | -InternalBattery-0 (id=8061027) 100%; charged; 0:00 remaining present: true",
     "chrome": "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
     "chromeArgs": [
       "--enable-gpu",
@@ -34,13 +34,13 @@
   ],
   "summary": {
     "shippedWindow5kNoEdges": {
-      "medianFps": 1039.5,
-      "p95FrameMs": 2.82,
+      "medianFps": 1234.6,
+      "p95FrameMs": 7.71,
       "edgesDrawn": 0
     },
     "sigma5kWith12000EdgesAlwaysDrawn": {
-      "medianFps": 2079,
-      "p95FrameMs": 3.18,
+      "medianFps": 2083.3,
+      "p95FrameMs": 3.22,
       "edgesDrawn": 12000
     }
   },
@@ -58,20 +58,20 @@
       "lodAtRatio1": 0,
       "edgesVisibleAtRest": 0,
       "edgesDrawnWhileMoving": 0,
-      "medianFpsSustained": 1039.5,
-      "medianFrameMs": 0.96,
-      "p95FrameMs": 2.82,
+      "medianFpsSustained": 1234.6,
+      "medianFrameMs": 0.81,
+      "p95FrameMs": 7.71,
       "phases": [
         {
           "phase": "input-pan",
-          "ms": 3011,
+          "ms": 2953,
           "aligned": true,
           "frames": 150,
-          "medianFrameMs": 19.51,
-          "p95FrameMs": 20.63,
-          "p99FrameMs": 20.74,
-          "medianFps": 51.3,
-          "rafMedianFps": 59.9,
+          "medianFrameMs": 19.03,
+          "p95FrameMs": 21.89,
+          "p99FrameMs": 23.37,
+          "medianFps": 52.5,
+          "rafMedianFps": 60.2,
           "extra": {
             "before": {
               "x": 0.5,
@@ -80,7 +80,7 @@
               "angle": 0
             },
             "after": {
-              "x": 0.5937981361097522,
+              "x": 0.5937981361097523,
               "y": 0.6680326354145898,
               "ratio": 1,
               "angle": 0
@@ -97,31 +97,32 @@
               "render": 150,
               "hover": 0,
               "select": 0,
-              "lodChanges": 0
+              "lodChanges": 0,
+              "canvasRenders": 0
             }
           }
         },
         {
           "phase": "input-zoom",
-          "ms": 3799,
+          "ms": 4295,
           "aligned": true,
-          "frames": 1079,
-          "medianFrameMs": 1.06,
-          "p95FrameMs": 19.76,
-          "p99FrameMs": 21.01,
-          "medianFps": 940.3,
-          "rafMedianFps": 909.1,
+          "frames": 972,
+          "medianFrameMs": 1,
+          "p95FrameMs": 19.71,
+          "p99FrameMs": 55.03,
+          "medianFps": 997,
+          "rafMedianFps": 1000,
           "extra": {
             "before": {
-              "x": 0.5707051893993692,
-              "y": 0.6729836471932107,
+              "x": 0.574309421119766,
+              "y": 0.6722109180164471,
               "ratio": 1,
               "angle": 0
             },
             "after": {
-              "x": 0.5660355401079203,
-              "y": 0.6739847965456057,
-              "ratio": 6.159896617223462,
+              "x": 0.5699776685521043,
+              "y": 0.6731396240085205,
+              "ratio": 5.940252798931042,
               "angle": 0
             },
             "lodAtEnd": 0,
@@ -132,24 +133,25 @@
               "updateNodes": 0,
               "addEdges": 0,
               "refresh": 1,
-              "scheduleRender": 1174,
-              "render": 1089,
-              "hover": 0,
+              "scheduleRender": 1076,
+              "render": 972,
+              "hover": 3,
               "select": 0,
-              "lodChanges": 0
+              "lodChanges": 0,
+              "canvasRenders": 0
             }
           }
         },
         {
           "phase": "sustained-pan",
-          "ms": 5720,
+          "ms": 5713,
           "aligned": true,
-          "frames": 3173,
-          "medianFrameMs": 1.02,
-          "p95FrameMs": 2.65,
-          "p99FrameMs": 4.43,
-          "medianFps": 979.9,
-          "rafMedianFps": 952.4,
+          "frames": 3058,
+          "medianFrameMs": 0.83,
+          "p95FrameMs": 7.78,
+          "p99FrameMs": 9.26,
+          "medianFps": 1200.5,
+          "rafMedianFps": 1250,
           "extra": {
             "base": {
               "x": 0.5,
@@ -165,24 +167,25 @@
               "updateNodes": 0,
               "addEdges": 0,
               "refresh": 0,
-              "scheduleRender": 3179,
-              "render": 3173,
-              "hover": 3,
+              "scheduleRender": 3109,
+              "render": 3056,
+              "hover": 27,
               "select": 0,
-              "lodChanges": 0
+              "lodChanges": 0,
+              "canvasRenders": 0
             }
           }
         },
         {
           "phase": "sustained-zoom",
-          "ms": 5719,
+          "ms": 5715,
           "aligned": true,
-          "frames": 3271,
-          "medianFrameMs": 0.87,
-          "p95FrameMs": 4.29,
-          "p99FrameMs": 5.39,
-          "medianFps": 1154.7,
-          "rafMedianFps": 1111.1,
+          "frames": 3025,
+          "medianFrameMs": 0.77,
+          "p95FrameMs": 7.64,
+          "p99FrameMs": 19.31,
+          "medianFps": 1293.7,
+          "rafMedianFps": 1250,
           "extra": {
             "base": {
               "x": 0.5,
@@ -198,24 +201,25 @@
               "updateNodes": 0,
               "addEdges": 0,
               "refresh": 0,
-              "scheduleRender": 3285,
-              "render": 3271,
-              "hover": 7,
+              "scheduleRender": 3065,
+              "render": 3024,
+              "hover": 21,
               "select": 0,
-              "lodChanges": 0
+              "lodChanges": 0,
+              "canvasRenders": 0
             }
           }
         },
         {
           "phase": "sustained-zoom-cpu4x",
-          "ms": 5724,
+          "ms": 5725,
           "aligned": true,
-          "frames": 856,
-          "medianFrameMs": 5.63,
-          "p95FrameMs": 7.03,
-          "p99FrameMs": 8.51,
-          "medianFps": 177.6,
-          "rafMedianFps": 175.4,
+          "frames": 1210,
+          "medianFrameMs": 3.27,
+          "p95FrameMs": 5.37,
+          "p99FrameMs": 76.25,
+          "medianFps": 305.9,
+          "rafMedianFps": 303,
           "extra": {
             "base": {
               "x": 0.5,
@@ -231,11 +235,12 @@
               "updateNodes": 0,
               "addEdges": 0,
               "refresh": 0,
-              "scheduleRender": 858,
-              "render": 856,
-              "hover": 1,
+              "scheduleRender": 1244,
+              "render": 1209,
+              "hover": 18,
               "select": 0,
-              "lodChanges": 0
+              "lodChanges": 0,
+              "canvasRenders": 0
             }
           }
         }
@@ -254,19 +259,19 @@
       "lodAtRatio1": 1,
       "edgesVisibleAtRest": 3600,
       "edgesDrawnWhileMoving": 0,
-      "medianFpsSustained": 2114.2,
-      "medianFrameMs": 0.47,
+      "medianFpsSustained": 2000,
+      "medianFrameMs": 0.5,
       "p95FrameMs": 3.19,
       "phases": [
         {
           "phase": "sustained-pan-lod1",
-          "ms": 5725,
+          "ms": 5717,
           "aligned": true,
-          "frames": 3245,
-          "medianFrameMs": 0.34,
-          "p95FrameMs": 3.32,
-          "p99FrameMs": 22.99,
-          "medianFps": 2915.5,
+          "frames": 3152,
+          "medianFrameMs": 0.35,
+          "p95FrameMs": 3.36,
+          "p99FrameMs": 23.59,
+          "medianFps": 2832.9,
           "rafMedianFps": 2500,
           "extra": {
             "base": {
@@ -283,11 +288,12 @@
               "updateNodes": 0,
               "addEdges": 0,
               "refresh": 0,
-              "scheduleRender": 3245,
-              "render": 3245,
+              "scheduleRender": 3152,
+              "render": 3152,
               "hover": 0,
               "select": 0,
-              "lodChanges": 0
+              "lodChanges": 0,
+              "canvasRenders": 0
             }
           }
         },
@@ -295,11 +301,11 @@
           "phase": "sustained-pan-lod2",
           "ms": 5708,
           "aligned": true,
-          "frames": 3240,
-          "medianFrameMs": 0.66,
-          "p95FrameMs": 3.28,
-          "p99FrameMs": 3.56,
-          "medianFps": 1522.1,
+          "frames": 3214,
+          "medianFrameMs": 0.65,
+          "p95FrameMs": 3.25,
+          "p99FrameMs": 3.53,
+          "medianFps": 1533.7,
           "rafMedianFps": 1428.6,
           "extra": {
             "base": {
@@ -316,23 +322,24 @@
               "updateNodes": 40,
               "addEdges": 0,
               "refresh": 0,
-              "scheduleRender": 3281,
-              "render": 3241,
+              "scheduleRender": 3254,
+              "render": 3214,
               "hover": 0,
               "select": 0,
-              "lodChanges": 1
+              "lodChanges": 1,
+              "canvasRenders": 1
             }
           }
         },
         {
           "phase": "sustained-pan-lod3",
-          "ms": 5709,
+          "ms": 5713,
           "aligned": true,
-          "frames": 3473,
-          "medianFrameMs": 0.57,
-          "p95FrameMs": 2.98,
-          "p99FrameMs": 4.27,
-          "medianFps": 1763.7,
+          "frames": 3422,
+          "medianFrameMs": 0.59,
+          "p95FrameMs": 3.01,
+          "p99FrameMs": 4.21,
+          "medianFps": 1686.3,
           "rafMedianFps": 1666.7,
           "extra": {
             "base": {
@@ -344,28 +351,29 @@
             "lodAtEnd": 3,
             "counters": {
               "apply": 48,
-              "applyMs": 7,
+              "applyMs": 7.8,
               "addNodes": 0,
-              "updateNodes": 2828,
+              "updateNodes": 2838,
               "addEdges": 0,
               "refresh": 0,
-              "scheduleRender": 6349,
-              "render": 3474,
+              "scheduleRender": 6308,
+              "render": 3423,
               "hover": 0,
               "select": 0,
-              "lodChanges": 1
+              "lodChanges": 1,
+              "canvasRenders": 1
             }
           }
         },
         {
           "phase": "sustained-zoom-lod1-to-3",
-          "ms": 5708,
+          "ms": 5716,
           "aligned": true,
-          "frames": 3348,
-          "medianFrameMs": 0.35,
-          "p95FrameMs": 3.23,
-          "p99FrameMs": 24.93,
-          "medianFps": 2881.8,
+          "frames": 3286,
+          "medianFrameMs": 0.36,
+          "p95FrameMs": 3.25,
+          "p99FrameMs": 24.86,
+          "medianFps": 2785.5,
           "rafMedianFps": 2500,
           "extra": {
             "base": {
@@ -377,29 +385,30 @@
             "lodAtEnd": 2,
             "counters": {
               "apply": 6,
-              "applyMs": 0.8,
+              "applyMs": 1,
               "addNodes": 0,
-              "updateNodes": 376,
+              "updateNodes": 378,
               "addEdges": 0,
               "refresh": 0,
-              "scheduleRender": 3729,
-              "render": 3348,
+              "scheduleRender": 3669,
+              "render": 3286,
               "hover": 0,
               "select": 0,
-              "lodChanges": 6
+              "lodChanges": 6,
+              "canvasRenders": 6
             }
           }
         },
         {
           "phase": "sustained-zoom-cpu4x",
-          "ms": 5709,
+          "ms": 5738,
           "aligned": true,
-          "frames": 3143,
-          "medianFrameMs": 1.53,
-          "p95FrameMs": 2.37,
-          "p99FrameMs": 3.12,
-          "medianFps": 654.2,
-          "rafMedianFps": 666.7,
+          "frames": 2808,
+          "medianFrameMs": 1.71,
+          "p95FrameMs": 2.61,
+          "p99FrameMs": 3.43,
+          "medianFps": 585.8,
+          "rafMedianFps": 588.2,
           "extra": {
             "base": {
               "x": 0.5,
@@ -410,16 +419,17 @@
             "lodAtEnd": 2,
             "counters": {
               "apply": 6,
-              "applyMs": 1.9,
+              "applyMs": 2.9,
               "addNodes": 0,
               "updateNodes": 240,
               "addEdges": 0,
               "refresh": 0,
-              "scheduleRender": 3388,
-              "render": 3143,
+              "scheduleRender": 3053,
+              "render": 2808,
               "hover": 0,
               "select": 0,
-              "lodChanges": 6
+              "lodChanges": 6,
+              "canvasRenders": 6
             }
           }
         }
@@ -438,19 +448,19 @@
       "lodAtRatio1": 1,
       "edgesVisibleAtRest": 3600,
       "edgesDrawnWhileMoving": 3600,
-      "medianFpsSustained": 1968.5,
-      "medianFrameMs": 0.51,
-      "p95FrameMs": 3.23,
+      "medianFpsSustained": 1941.7,
+      "medianFrameMs": 0.52,
+      "p95FrameMs": 3.21,
       "phases": [
         {
           "phase": "sustained-pan-lod1",
-          "ms": 5722,
+          "ms": 5720,
           "aligned": true,
-          "frames": 3235,
-          "medianFrameMs": 0.35,
-          "p95FrameMs": 2.99,
-          "p99FrameMs": 23.21,
-          "medianFps": 2881.8,
+          "frames": 3134,
+          "medianFrameMs": 0.34,
+          "p95FrameMs": 3.22,
+          "p99FrameMs": 23.75,
+          "medianFps": 2949.9,
           "rafMedianFps": 2500,
           "extra": {
             "base": {
@@ -467,24 +477,25 @@
               "updateNodes": 0,
               "addEdges": 0,
               "refresh": 0,
-              "scheduleRender": 3235,
-              "render": 3235,
+              "scheduleRender": 3134,
+              "render": 3134,
               "hover": 0,
               "select": 0,
-              "lodChanges": 0
+              "lodChanges": 0,
+              "canvasRenders": 0
             }
           }
         },
         {
           "phase": "sustained-pan-lod2",
-          "ms": 5708,
+          "ms": 5706,
           "aligned": true,
-          "frames": 3315,
-          "medianFrameMs": 0.62,
-          "p95FrameMs": 3.18,
-          "p99FrameMs": 3.41,
-          "medianFps": 1606.4,
-          "rafMedianFps": 1666.7,
+          "frames": 3214,
+          "medianFrameMs": 0.65,
+          "p95FrameMs": 3.28,
+          "p99FrameMs": 3.58,
+          "medianFps": 1550.4,
+          "rafMedianFps": 1428.6,
           "extra": {
             "base": {
               "x": 0.5,
@@ -495,28 +506,29 @@
             "lodAtEnd": 2,
             "counters": {
               "apply": 1,
-              "applyMs": 0.4,
+              "applyMs": 0.3,
               "addNodes": 0,
               "updateNodes": 40,
               "addEdges": 0,
               "refresh": 0,
-              "scheduleRender": 3355,
-              "render": 3315,
+              "scheduleRender": 3255,
+              "render": 3215,
               "hover": 0,
               "select": 0,
-              "lodChanges": 1
+              "lodChanges": 1,
+              "canvasRenders": 1
             }
           }
         },
         {
           "phase": "sustained-pan-lod3",
-          "ms": 5706,
+          "ms": 5709,
           "aligned": true,
-          "frames": 3451,
-          "medianFrameMs": 0.58,
-          "p95FrameMs": 3.03,
-          "p99FrameMs": 4.3,
-          "medianFps": 1721.2,
+          "frames": 3373,
+          "medianFrameMs": 0.6,
+          "p95FrameMs": 3.08,
+          "p99FrameMs": 4.33,
+          "medianFps": 1673.6,
           "rafMedianFps": 1666.7,
           "extra": {
             "base": {
@@ -528,28 +540,29 @@
             "lodAtEnd": 3,
             "counters": {
               "apply": 48,
-              "applyMs": 7,
+              "applyMs": 7.3,
               "addNodes": 0,
-              "updateNodes": 2846,
+              "updateNodes": 2842,
               "addEdges": 0,
               "refresh": 0,
-              "scheduleRender": 6344,
-              "render": 3451,
+              "scheduleRender": 6262,
+              "render": 3373,
               "hover": 0,
               "select": 0,
-              "lodChanges": 1
+              "lodChanges": 1,
+              "canvasRenders": 1
             }
           }
         },
         {
           "phase": "sustained-zoom-lod1-to-3",
-          "ms": 5709,
+          "ms": 5710,
           "aligned": true,
-          "frames": 3058,
-          "medianFrameMs": 0.4,
-          "p95FrameMs": 3.52,
-          "p99FrameMs": 25.45,
-          "medianFps": 2531.6,
+          "frames": 3258,
+          "medianFrameMs": 0.42,
+          "p95FrameMs": 3.23,
+          "p99FrameMs": 25.35,
+          "medianFps": 2352.9,
           "rafMedianFps": 2500,
           "extra": {
             "base": {
@@ -561,29 +574,30 @@
             "lodAtEnd": 2,
             "counters": {
               "apply": 6,
-              "applyMs": 1.1,
+              "applyMs": 0.8,
               "addNodes": 0,
               "updateNodes": 378,
               "addEdges": 0,
               "refresh": 0,
-              "scheduleRender": 3441,
-              "render": 3058,
+              "scheduleRender": 3641,
+              "render": 3258,
               "hover": 0,
               "select": 0,
-              "lodChanges": 6
+              "lodChanges": 6,
+              "canvasRenders": 6
             }
           }
         },
         {
           "phase": "sustained-zoom-cpu4x",
-          "ms": 5711,
+          "ms": 5723,
           "aligned": true,
-          "frames": 2471,
-          "medianFrameMs": 1.94,
-          "p95FrameMs": 2.9,
-          "p99FrameMs": 3.59,
-          "medianFps": 514.3,
-          "rafMedianFps": 500,
+          "frames": 2905,
+          "medianFrameMs": 1.63,
+          "p95FrameMs": 2.58,
+          "p99FrameMs": 3.49,
+          "medianFps": 611.8,
+          "rafMedianFps": 588.2,
           "extra": {
             "base": {
               "x": 0.5,
@@ -594,16 +608,17 @@
             "lodAtEnd": 2,
             "counters": {
               "apply": 6,
-              "applyMs": 1.8,
+              "applyMs": 2.6,
               "addNodes": 0,
               "updateNodes": 240,
               "addEdges": 0,
               "refresh": 0,
-              "scheduleRender": 2716,
-              "render": 2471,
+              "scheduleRender": 3151,
+              "render": 2906,
               "hover": 0,
               "select": 0,
-              "lodChanges": 6
+              "lodChanges": 6,
+              "canvasRenders": 6
             }
           }
         }
@@ -622,19 +637,19 @@
       "lodAtRatio1": 1,
       "edgesVisibleAtRest": 12000,
       "edgesDrawnWhileMoving": 12000,
-      "medianFpsSustained": 2079,
+      "medianFpsSustained": 2083.3,
       "medianFrameMs": 0.48,
-      "p95FrameMs": 3.18,
+      "p95FrameMs": 3.22,
       "phases": [
         {
           "phase": "sustained-pan",
-          "ms": 5709,
+          "ms": 5712,
           "aligned": true,
-          "frames": 3428,
-          "medianFrameMs": 0.46,
-          "p95FrameMs": 3.13,
-          "p99FrameMs": 3.31,
-          "medianFps": 2173.9,
+          "frames": 3308,
+          "medianFrameMs": 0.48,
+          "p95FrameMs": 3.2,
+          "p99FrameMs": 3.37,
+          "medianFps": 2083.3,
           "rafMedianFps": 2000,
           "extra": {
             "base": {
@@ -651,23 +666,24 @@
               "updateNodes": 0,
               "addEdges": 0,
               "refresh": 0,
-              "scheduleRender": 3429,
-              "render": 3429,
+              "scheduleRender": 3309,
+              "render": 3309,
               "hover": 0,
               "select": 0,
-              "lodChanges": 0
+              "lodChanges": 0,
+              "canvasRenders": 0
             }
           }
         },
         {
           "phase": "sustained-zoom",
-          "ms": 5709,
+          "ms": 5734,
           "aligned": true,
-          "frames": 3262,
-          "medianFrameMs": 0.49,
-          "p95FrameMs": 3.23,
-          "p99FrameMs": 3.53,
-          "medianFps": 2024.3,
+          "frames": 3253,
+          "medianFrameMs": 0.48,
+          "p95FrameMs": 3.25,
+          "p99FrameMs": 3.87,
+          "medianFps": 2079,
           "rafMedianFps": 2000,
           "extra": {
             "base": {
@@ -684,23 +700,24 @@
               "updateNodes": 0,
               "addEdges": 0,
               "refresh": 0,
-              "scheduleRender": 3262,
-              "render": 3262,
+              "scheduleRender": 3253,
+              "render": 3253,
               "hover": 0,
               "select": 0,
-              "lodChanges": 0
+              "lodChanges": 0,
+              "canvasRenders": 0
             }
           }
         },
         {
           "phase": "sustained-zoom-cpu4x",
-          "ms": 5711,
+          "ms": 5725,
           "aligned": true,
-          "frames": 3250,
-          "medianFrameMs": 1.36,
-          "p95FrameMs": 3.05,
-          "p99FrameMs": 4.84,
-          "medianFps": 737.5,
+          "frames": 3357,
+          "medianFrameMs": 1.35,
+          "p95FrameMs": 2.9,
+          "p99FrameMs": 3.83,
+          "medianFps": 739.9,
           "rafMedianFps": 714.3,
           "extra": {
             "base": {
@@ -717,11 +734,12 @@
               "updateNodes": 0,
               "addEdges": 0,
               "refresh": 0,
-              "scheduleRender": 3250,
-              "render": 3250,
+              "scheduleRender": 3357,
+              "render": 3357,
               "hover": 0,
               "select": 0,
-              "lodChanges": 0
+              "lodChanges": 0,
+              "canvasRenders": 0
             }
           }
         }

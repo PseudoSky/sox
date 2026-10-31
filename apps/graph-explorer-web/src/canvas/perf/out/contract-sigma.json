@@ -2,9 +2,9 @@
   "ac": "7aa7ca41 AC-UI3",
   "host": {
     "loadavg": [
-      12,
-      15.1,
-      16.1
+      42.2,
+      24.4,
+      18
     ],
     "cpus": 10,
     "gl": {
@@ -51,6 +51,22 @@
     },
     {
       "name": "RendererAdapter contract > 7aa7ca41 AC-UI45 ensureVisible brings an off-screen node into the viewport without touching the zoom (real renderers only: the mock has no viewport)",
+      "ok": true
+    },
+    {
+      "name": "RendererAdapter contract > 7aa7ca41 AC-UI54 pickNode returns the node under the pointer, null on empty canvas, and null before anything is applied",
+      "ok": true
+    },
+    {
+      "name": "RendererAdapter contract > 7aa7ca41 AC-UI54 pickNode floors the hit radius at 6 css px: a size-2 node is hit 5 px away and missed 9 px away",
+      "ok": true
+    },
+    {
+      "name": "RendererAdapter contract > 7aa7ca41 AC-UI54 pickNode: of two nodes drawn at the same spot the later-drawn one is hit",
+      "ok": true
+    },
+    {
+      "name": "RendererAdapter contract > 7aa7ca41 AC-UI54 pickNode follows a removed node, and answers null once destroyed",
       "ok": true
     },
     {

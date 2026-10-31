@@ -15,6 +15,8 @@
 //      Every sustained phase must hold median >= 30 fps AND p95 frame <= 33.3 ms.
 //   2. 7aa7ca41 AC-G44: hover / leave costs the renderer no graph write and no full refresh (counts of apply, sigma refresh and
 //      render calls against an idle baseline, real mouse input), plus selection cost and the focus-level label follow-up.
+//   2b. 7aa7ca41 AC-UI54 (backlog f67d20a8, old 736d9428): CPU pickNode on the 5,000-node window at LOD 0, real pointer input, for
+//      dpr 1 / 2 x sigma pickingDownSizingRatio 2 / 1 (GX_ONLY=ac-ui54 runs only this; out/ac-ui54.json).
 //   3. 7aa7ca41 AC-UI3: runRendererAdapterContract against the REAL sigma adapter in a real WebGL2 context.
 //   4. Runtime facts the unit tests cannot see: stage background follows setTheme, and the built bundle carries no external URL.
 // Derived numbers go to out/*.json (committed); full traces are git-ignored, a trimmed one is kept.
@@ -78,8 +80,8 @@ const allowed = new Set([...scanSrc.matchAll(/\{ url: '([^']+)'/g)].map((m) => m
 const externalUrls = [...new Set(jsText.replace(/https?:\\\//g, (m) => m.replace(/\\/g, '')).match(URL_PATTERN) ?? [])];
 const unallowlisted = externalUrls.filter((u) => !allowed.has(u));
 
-async function openPage(browser, query = '') {
-  const ctx = await browser.newContext({ viewport: { width: 1400, height: 900 }, deviceScaleFactor: 1 });
+async function openPage(browser, query = '', { dpr = 1 } = {}) {
+  const ctx = await browser.newContext({ viewport: { width: 1400, height: 900 }, deviceScaleFactor: dpr });
   const page = await ctx.newPage();
   const logs = [];
   page.on('console', (m) => logs.push(`${m.type()}: ${m.text()}`));
@@ -205,8 +207,16 @@ async function runScenario(sc) {
   if (sc.input) {
     await phase('input-pan', async () => {
       const before = await cam();
-      await page.mouse.move(cx, cy); await page.mouse.down();
-      for (let i = 0; i < 150; i++) { await page.mouse.move(cx + Math.sin(i / 25) * 250, cy + Math.cos(i / 25) * 150); await page.waitForTimeout(8); }
+      // A pointer-down on a node starts a node drag, not a stage pan (UI-SPEC section 5), and at LOD 0 every node has a 6 css px hit
+      // radius. The stage-pan frame rate is measured from a point pickNode reports as empty.
+      const from = await page.evaluate(([x, y]) => {
+        const a = window.__gx.adapter; const r = document.querySelector('.gx-canvas__stage').getBoundingClientRect();
+        if (typeof a.pickNode !== 'function') return { x, y };
+        for (let rad = 0; rad < 400; rad += 3) for (let k = 0; k < 12; k++) { const px = x + rad * Math.cos(k * Math.PI / 6); const py = y + rad * Math.sin(k * Math.PI / 6); if (a.pickNode(px - r.left, py - r.top) === null) return { x: px, y: py }; }
+        return { x, y };
+      }, [cx, cy]);
+      await page.mouse.move(from.x, from.y); await page.mouse.down();
+      for (let i = 0; i < 150; i++) { await page.mouse.move(from.x + Math.sin(i / 25) * 250, from.y + Math.cos(i / 25) * 150); await page.waitForTimeout(8); }
       await page.mouse.up();
       return { before, after: await cam() };
     });
@@ -399,32 +409,200 @@ async function runInteractions(page, sc, snap, setCam) {
   check('AC-UI6', A.lod === 3 && B.lod === 3, `focus labels: both probes ran at LOD ${A.lod} / ${B.lod} (derived from the real camera mirror)`);
   check('AC-G43', A.labelled > 0 && A.labelled <= 150 && B.labelled > 0 && B.labelled <= 150, `focus labels: ${A.labelled} then ${B.labelled} labelled nodes (<= 150)`);
   check('AC-G43', A.outside === 0 && B.outside === 0 && fresh > 0, `focus labels follow the camera in real sigma: ${B.outside} labelled nodes outside the viewport after the pan, ${fresh} nodes newly labelled that were not at the first position`);
-  // Known limitation, measured not asserted: at LOD 0 non-meta nodes are drawn at size max(2, size/2), so a 2 px node is mostly
-  // unpickable even at full-resolution picking. Design decision (size floor vs CPU nearest-node fallback) is routed separately.
-  await setCam({ x: 0.5, y: 0.5, ratio: 2.5, angle: 0 });
-  await page.waitForTimeout(900);
-  const lod0 = await page.evaluate(() => {
-    const a = window.__gx.adapter; const r = document.querySelector('.gx-canvas__stage').getBoundingClientRect();
-    const kept = [];
-    for (const [id, p] of a.nodePositions()) {
-      const c = a.graphToClient(p);
-      if (c.x < r.left + 20 || c.x > r.right - 20 || c.y < r.top + 20 || c.y > r.bottom - 20) continue;
-      if (kept.some((k) => Math.hypot(k.x - c.x, k.y - c.y) < 12)) continue;
-      kept.push({ id, x: c.x - r.left, y: c.y - r.top });
-      if (kept.length >= 150) break;
-    }
-    let hit = 0;
-    for (const k of kept) { const h = window.__gx.hitAt({ x: k.x, y: k.y }); if (h !== null && h.kind === 'node' && h.key === k.id) hit++; }
-    return { lod: window.__gx.lod, aimed: kept.length, resolvedToThatNode: hit };
-  });
-  out.knownLimitationLod0 = { ...lod0, hitRate: lod0.aimed ? +(lod0.resolvedToThatNode / lod0.aimed).toFixed(3) : null, dpr: 1, pickingDownSizingRatio: PICKING ?? 1, note: 'size-2 floor at LOD 0 (render-model.ts); not asserted, tracked as a design decision' };
-  check('AC-G44', lod0.lod === 0 && lod0.aimed >= 60, `LOD-0 limitation probe ran at LOD ${lod0.lod} with ${lod0.aimed} aimed nodes: ${lod0.resolvedToThatNode} resolved (hit rate ${out.knownLimitationLod0.hitRate}); recorded, not asserted`);
   await setCam({ x: 0.5, y: 0.5, ratio: 1, angle: 0 });
   await page.waitForTimeout(500);
   record('ac-g44', {
     ac: '7aa7ca41 AC-G44 / AC-UI6 / AC-G43', method: 'Real mouse input over CDP on the real GraphCanvas + sigma adapter in Chrome; counters are the adapter\'s apply() calls and sigma\'s own refresh / scheduleRender / afterRender, tallied in entry.tsx',
     host: { ...load, power }, scenario: sc.id, fixture: { nodes: 1500, edges: 3600 }, ...out,
+    // LOD 0 individual-node picking is not sigma's GPU buffer any more (0.7% measured there): it is the CPU pickNode, whose
+    // measured result (real Chrome, 5k window, four dpr x pickingDownSizingRatio combinations) is out/ac-ui54.json.
+    lod0Picking: ui54Summary ?? 'not measured in this run (GX_ONLY excluded ac-ui54)',
   });
+  return out;
+}
+
+
+// ---- AC-UI54: CPU pickNode on the 5,000-node window at LOD 0, real pointer, four dpr x picking combinations -----------
+// 7aa7ca41 AC-UI54 (backlog f67d20a8, old 736d9428). Red evidence on sha 710357da (GPU picking only): out/ac-ui54.red.json.
+// Eligible targets: individual nodes drawn at size <= 3 whose centre AND 3 css px probe point lie inside no other node's hit disc
+// (disc radius max(size, MIN_HIT_RADIUS_PX)) - "not occluded" defined here from geometry alone, so the rule under test (the
+// adapter's tie-break) cannot select its own sample. An unfiltered centre-only pass is recorded alongside and every miss in it is
+// classified. Assertions use only real input and the page's onHover / onSelect events, never pickNode, so the check runs red
+// against code that has no pickNode; the timing section is the only part that needs it.
+const UI54_SEED = 54;
+const UI54_TARGETS = 100;
+const UI54_PROBE_PX = 3;
+const MIN_HIT_RADIUS_PX = 6;
+const UI54_COMBOS = [
+  { dpr: 1, picking: 2 },
+  { dpr: 1, picking: 1 },
+  { dpr: 2, picking: 2 },
+  { dpr: 2, picking: 1 },
+];
+const mulberry32 = (seed) => {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+};
+let ui54Summary = null;
+
+async function runAcUi54() {
+  console.log(`--- AC-UI54: ${UI54_COMBOS.length} combinations, ${UI54_TARGETS} seeded targets each (5,000-node window, LOD 0)`);
+  const combos = [];
+  for (const combo of UI54_COMBOS) combos.push(await runUi54Combo(combo));
+  const red = combos.every((c) => c.pickNodeAvailable) ? '' : ' (pickNode not present: this is the red run)';
+  const allPass = combos.every((c) => c.pass);
+  ui54Summary = {
+    pass: allPass,
+    seed: UI54_SEED,
+    minHitRadiusPx: MIN_HIT_RADIUS_PX,
+    targetsPerCombination: UI54_TARGETS,
+    probes: `centre and ${UI54_PROBE_PX} css px away; hover then click each`,
+    combinations: combos.map((c) => ({
+      dpr: c.dpr, pickingDownSizingRatio: c.picking, lod: c.lod, targets: c.targets,
+      eligible: c.eligible, nodesConsidered: c.considered,
+      centreHover: `${c.centre.hover}/${c.targets}`, centreClick: `${c.centre.click}/${c.targets}`,
+      offsetHover: `${c.offset.hover}/${c.targets}`, offsetClick: `${c.offset.click}/${c.targets}`,
+      nodesPassingAllFour: `${c.passing}/${c.targets}`,
+      unfilteredCentre: c.unfiltered,
+      hoverSweep: c.hoverSweep,
+      pickMsPerPointermove: c.pickMs,
+    })),
+  };
+  record('ac-ui54', { ac: '7aa7ca41 AC-UI54', defect: 'f67d20a8-85a7-468d-9208-7b3c68f70b81 (old 736d9428)', method: 'Real mouse input over CDP (Playwright) on the real GraphCanvas + sigma adapter in Chrome, 5,000-node window at LOD 0', host: { ...load, power }, summary: ui54Summary, detail: combos });
+  console.log(`AC-UI54 ${allPass ? 'PASS' : 'FAIL'}${red}`);
+}
+
+async function runUi54Combo({ dpr, picking }) {
+  const tag = `dpr ${dpr} x pickingDownSizingRatio ${picking}`;
+  const { page, logs } = await openPage(browser, `?scenario=window5k&picking=${picking}`, { dpr });
+  const out = { dpr, picking };
+  await page.waitForTimeout(1500);
+  const setCam = (c) => page.evaluate((c) => window.__gx.adapter.setCamera(c, { animate: false }), c);
+  await setCam({ x: 0.5, y: 0.5, ratio: 1, angle: 0 });
+  await page.waitForTimeout(900);
+  const snap = () => page.evaluate(() => window.__gx.snapshot());
+  const env = await page.evaluate(() => ({ lod: window.__gx.lod, dpr: window.devicePixelRatio, pick: typeof window.__gx.adapter.pickNode === 'function' }));
+  out.lod = env.lod;
+  out.pickNodeAvailable = env.pick;
+  check('AC-UI54', env.lod === 0 && env.dpr === dpr, `${tag}: measured at LOD ${env.lod}, devicePixelRatio ${env.dpr}`);
+
+  const stage = await page.evaluate(() => { const r = document.querySelector('.gx-canvas__stage').getBoundingClientRect(); return { left: r.left, top: r.top, right: r.right, bottom: r.bottom }; });
+  const sizes = new Map(await page.evaluate(() => window.__gx.sizes()));
+  const pts = (await page.evaluate(() => { const a = window.__gx.adapter; return [...a.nodePositions()].map(([id, p]) => { const c = a.graphToClient(p); return { id, x: c.x, y: c.y }; }); }))
+    .map((p) => ({ ...p, size: sizes.get(p.id) ?? 0, r: Math.max(sizes.get(p.id) ?? 0, MIN_HIT_RADIUS_PX) }));
+  const covering = (qx, qy) => pts.filter((p) => Math.hypot(p.x - qx, p.y - qy) <= p.r);
+  const rnd = mulberry32(UI54_SEED + dpr * 10 + picking);
+  const inside = (x, y) => x >= stage.left + 80 && x <= stage.right - 80 && y >= stage.top + 80 && y <= stage.bottom - 80;
+  const small = pts.filter((p) => p.size <= 3 && inside(p.x, p.y));
+  const withProbe = small.map((p) => { const th = rnd() * Math.PI * 2; return { ...p, ox: p.x + UI54_PROBE_PX * Math.cos(th), oy: p.y + UI54_PROBE_PX * Math.sin(th) }; });
+  const shuffled = (arr) => { const a = [...arr]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+  const stageOk = (x, y) => page.evaluate(([x, y]) => { const el = document.elementFromPoint(x, y); return el !== null && (el.tagName === 'CANVAS' || el.classList.contains('sigma-mouse')) && el.closest('.gx-canvas__stage') !== null; }, [x, y]);
+  const isolated = withProbe.filter((p) => covering(p.x, p.y).length === 1 && covering(p.ox, p.oy).length === 1);
+  const targets = [];
+  if (isolated[0]) console.log('    probe element:', await page.evaluate(([x, y]) => { const e = document.elementFromPoint(x, y); return e === null ? null : `${e.tagName}.${e.className} in ${e.parentElement?.className}`; }, [isolated[0].x, isolated[0].y]));
+  for (const p of shuffled(isolated)) {
+    if (!(await stageOk(p.x, p.y)) || !(await stageOk(p.ox, p.oy))) continue;
+    targets.push(p);
+    if (targets.length >= UI54_TARGETS) break;
+  }
+  out.targets = targets.length;
+  out.considered = pts.length;
+  out.eligible = isolated.length;
+  check('AC-UI54', targets.length === UI54_TARGETS, `${tag}: ${targets.length} of ${UI54_TARGETS} required targets found (${small.length} nodes of size <= 3 well inside the stage, ${isolated.length} unoccluded at both probe points, ${pts.length} nodes in the window)`);
+
+  // a stage point inside no hit disc (with margin): the pointer parks here between probes so every probe starts from "no node hovered"
+  const empty = (() => {
+    for (let dy = 24; dy < 200; dy += 8) for (let dx = 24; dx < 400; dx += 8) {
+      const x = stage.left + dx; const y = stage.top + dy;
+      if (!pts.some((p) => Math.hypot(p.x - x, p.y - y) <= p.r + 8)) return { x, y };
+    }
+    return null;
+  })();
+  check('AC-UI54', empty !== null, `${tag}: an empty parking point exists near the stage corner (${JSON.stringify(empty)})`);
+  const park = empty ?? { x: stage.left + 4, y: stage.top + 4 };
+  let hoverLen = 0; let selectLen = 0;
+  const mark = async () => { const e = await page.evaluate(() => window.__gx.events(1e9, 1e9)); hoverLen = e.hoverLen; selectLen = e.selectLen; };
+  const probe = async (qx, qy, { click }) => {
+    await page.mouse.move(park.x, park.y); await page.waitForTimeout(60);
+    await mark();
+    await page.mouse.move(qx - 9, qy - 9);
+    await page.mouse.move(qx, qy, { steps: 3 });
+    await page.waitForTimeout(170);
+    const h = await page.evaluate(([a, b]) => window.__gx.events(a, b), [hoverLen, selectLen]);
+    const lastHover = h.hovers.length ? h.hovers[h.hovers.length - 1] : undefined;
+    let clicked = null;
+    if (click) {
+      await page.mouse.down(); await page.mouse.up();
+      await page.waitForTimeout(CLICK_SETTLE_MS);
+      const c = await page.evaluate(([a, b]) => window.__gx.events(a, b), [hoverLen, selectLen]);
+      clicked = c.selects.length ? c.selects[c.selects.length - 1] : null;
+    }
+    return { lastHover, hoveredEver: h.hovers, clicked };
+  };
+
+  // 1. hover-only sweep over the targets' centres: AC-UI7 / AC-G44 cost (render count 0, no graph apply, no sigma refresh)
+  const s0 = await snap();
+  let sweepLanded = 0;
+  for (const t of targets) {
+    const r = await probe(t.x, t.y, { click: false });
+    if (r.lastHover === t.id) sweepLanded++;
+  }
+  await page.mouse.move(park.x, park.y); await page.waitForTimeout(300);
+  const s1 = await snap();
+  const sd = Object.fromEntries(['apply', 'refresh', 'canvasRenders', 'hover'].map((k) => [k, s1[k] - s0[k]]));
+  out.hoverSweep = { targets: targets.length, hoverLanded: sweepLanded, ...sd };
+  check('AC-UI7', sd.canvasRenders === 0, `${tag}: GraphCanvas render count during ${targets.length} hovers: ${sd.canvasRenders} (${sd.hover} hover events reached the page)`);
+  check('AC-G44', sd.apply === 0 && sd.refresh === 0, `${tag}: hovers caused ${sd.apply} graph applies and ${sd.refresh} sigma refresh() calls`);
+
+  // 2. the criterion: hover then click at the centre and 3 css px away, every target, every combination
+  const rows = [];
+  for (const t of targets) {
+    const c = await probe(t.x, t.y, { click: true });
+    const o = await probe(t.ox, t.oy, { click: true });
+    rows.push({ id: t.id, size: t.size, centre: { hover: c.lastHover === t.id, click: c.clicked === t.id, lastHover: c.lastHover ?? null, clicked: c.clicked }, offset: { hover: o.lastHover === t.id, click: o.clicked === t.id, lastHover: o.lastHover ?? null, clicked: o.clicked } });
+  }
+  await page.mouse.move(park.x, park.y);
+  const tally = (key, what) => rows.filter((r) => r[key][what]).length;
+  out.centre = { hover: tally('centre', 'hover'), click: tally('centre', 'click') };
+  out.offset = { hover: tally('offset', 'hover'), click: tally('offset', 'click') };
+  out.passing = rows.filter((r) => r.centre.hover && r.centre.click && r.offset.hover && r.offset.click).length;
+  out.failures = rows.filter((r) => !(r.centre.hover && r.centre.click && r.offset.hover && r.offset.click)).slice(0, 12);
+  check('AC-UI54', out.passing === targets.length && targets.length === UI54_TARGETS, `${tag}: onNodeHover(id) fired for the aimed node and the click selected it at the centre and at ${UI54_PROBE_PX} px, ${out.passing}/${targets.length} nodes (centre hover ${out.centre.hover}, click ${out.centre.click}; offset hover ${out.offset.hover}, click ${out.offset.click})`);
+
+  // 3. informational: unfiltered 100 small nodes, centre only, every miss classified against the geometry
+  const rest = shuffled(small).slice(0, UI54_TARGETS);
+  const classes = { hit: 0, neighbourCoversCentre: 0, null: 0, other: 0 };
+  let unfilteredClick = 0;
+  for (const t of rest) {
+    const r = await probe(t.x, t.y, { click: true });
+    if (r.clicked === t.id) unfilteredClick++;
+    if (r.lastHover === t.id) classes.hit++;
+    else if (r.lastHover === null || r.lastHover === undefined) classes.null++;
+    else if (covering(t.x, t.y).some((p) => p.id === r.lastHover)) classes.neighbourCoversCentre++;
+    else classes.other++;
+  }
+  await page.mouse.move(park.x, park.y);
+  out.unfiltered = { aimed: rest.length, hoverOnAimedNode: classes.hit, clickSelectedAimedNode: unfilteredClick, missesClassified: { nullHover: classes.null, anotherNodeWhoseHitDiscCoversTheCentre: classes.neighbourCoversCentre, anotherNodeNotCoveringTheCentre: classes.other }, note: 'informational, not asserted: nodes in dense clusters legitimately resolve to the covering neighbour with the smaller distance/radius' };
+  console.log(`    ${tag} unfiltered: ${JSON.stringify(out.unfiltered)}`);
+
+  // 4. hit-test time per pointermove (needs the adapter's pointerPick probe) and a batched microbenchmark
+  const times = await page.evaluate(() => window.__gx.pickTimes());
+  const rebuilds = await page.evaluate(() => window.__gx.pickRebuilds());
+  const bench = await page.evaluate(() => window.__gx.pickBench(20000, 7));
+  const res = await page.evaluate(() => window.__gx.timerResolutionMs());
+  out.pickMs = times.length
+    ? { pointermoves: times.length, median: +median(times).toFixed(4), p95: +pct(times, 0.95).toFixed(4), max: +Math.max(...times).toFixed(3), rebuilds: rebuilds.length, rebuildMsMedian: rebuilds.length ? +median(rebuilds.map((r) => r[0])).toFixed(3) : null, rebuildNodes: rebuilds.length ? rebuilds[0][1] : null, batchedMicrobenchmark: bench === null ? null : { calls: bench.n, perCallMs: +(bench.totalMs / bench.n).toFixed(5), hitFraction: +(bench.hits / bench.n).toFixed(3) }, timerResolutionMs: +res.toFixed(4) }
+    : { pointermoves: 0, note: 'the adapter reported no pointer-pick timings (no pickNode path)' };
+  check('AC-UI54', times.length > 0 && median(times) < 1, `${tag}: median hit-test time per pointermove ${out.pickMs.median ?? 'n/a'} ms over ${times.length} pointermoves (p95 ${out.pickMs.p95 ?? 'n/a'} ms; need median < 1 ms; timer resolution ${out.pickMs.timerResolutionMs ?? '?'} ms; batched ${out.pickMs.batchedMicrobenchmark?.perCallMs ?? 'n/a'} ms per call)`);
+  check('AC-UI54', !logs.some((l) => l.startsWith('error:') || l.startsWith('pageerror:')), `${tag}: no console errors (${logs.length} console lines)`);
+  out.pass = out.passing === targets.length && targets.length === UI54_TARGETS && times.length > 0 && median(times) < 1 && sd.canvasRenders === 0 && sd.apply === 0 && sd.refresh === 0;
+  await page.context().close();
   return out;
 }
 
@@ -449,12 +627,16 @@ async function runtimeFacts(page, setCam) {
   record('runtime-checks', { ...runtime, urlStringsInBundle: externalUrls, notInScanDistAllowlist: unallowlisted, bundleBytes: jsText.length, jsGzipBytes: assetNames.filter((n) => n.endsWith('.js')).reduce((sum, n) => sum + gzipSync(readFileSync(join(scratch, 'assets', n))).length, 0) });
 }
 
+const ONLY = process.env.GX_ONLY ? process.env.GX_ONLY.split(',') : null;
+const ONLY_UI54 = ONLY !== null && ONLY.every((x) => x === 'ac-ui54');
 try {
-  for (const sc of SCENARIOS) if (!process.env.GX_ONLY || process.env.GX_ONLY.split(',').includes(sc.id)) await runScenario(sc);
+  if (ONLY === null || ONLY.includes('ac-ui54')) await runAcUi54();
+  if (!ONLY_UI54) for (const sc of SCENARIOS) if (ONLY === null || ONLY.includes(sc.id)) await runScenario(sc);  // GX_ONLY=contract runs only the adapter contract
+  if (ONLY_UI54) { await browser.close(); server.close(); rmSync(scratch, { recursive: true, force: true }); if (failures.length) { console.error(`${failures.length} check(s) failed`); for (const f of failures) console.error(`  ${f}`); process.exit(1); } console.log('AC-UI54 checks passed'); process.exit(0); }
   const glHost = hostGl;
   const shipped = scenarioResults.find((s) => s.id === 'window5k-shipped');
   const edgesSigma = scenarioResults.find((s) => s.id === 'adapter5k-edges-always');
-  record('ac-g41', {
+  if (shipped && edgesSigma) record('ac-g41', {
     ac: '7aa7ca41 AC-G41',
     method: 'Chrome DevTools trace over CDP; median / p95 / p99 of DrawFrame intervals inside windows aligned to the trace with console.timeStamp markers (SPIKE-viz method), cross-checked with an in-page requestAnimationFrame log',
     criterion: { minMedianFps: MIN_FPS, maxP95FrameMs: +MAX_P95_MS.toFixed(1), appliesTo: 'every sustained pan / zoom phase of every scenario below' },
@@ -471,7 +653,7 @@ try {
     },
     scenarios: scenarioResults,
   });
-  writeFileSync(resolve(OUT, 'ac-g41.trace.trimmed.json'), JSON.stringify(trimmedTraces) + '\n');
+  if (shipped && edgesSigma) writeFileSync(resolve(OUT, 'ac-g41.trace.trimmed.json'), JSON.stringify(trimmedTraces) + '\n');
 
   // ---- AC-UI3: the adapter contract on the real sigma adapter ----
   const c = await openPage(browser, '?contract=1');

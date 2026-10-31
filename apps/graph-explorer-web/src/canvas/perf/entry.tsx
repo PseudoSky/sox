@@ -30,7 +30,7 @@ import { lodFor, type LodLevel } from '../lod';
 import { createStyleBook } from '../palette';
 import { visibleGraph } from '../testing';
 import type { CameraState } from '../../state/types';
-import { buildPerfFixture, PERF_FIXTURE, PERF_FIXTURE_LOD, type PerfFixture } from './fixture';
+import { buildPerfFixture, mulberry32, PERF_FIXTURE, PERF_FIXTURE_LOD, type PerfFixture } from './fixture';
 
 export interface PerfSnapshot {
   apply: number;
@@ -44,6 +44,8 @@ export interface PerfSnapshot {
   hover: number;
   select: number;
   lodChanges: number;
+  /** Renders of the `GraphCanvas` function component itself (its `renderProbe`), the AC-UI7 / AC-UI54 render count. */
+  canvasRenders: number;
 }
 export interface PerfGlobals {
   adapter: RendererAdapter;
@@ -62,6 +64,18 @@ export interface PerfGlobals {
   /** sigma's own picking read (`getHitAtPosition`) at a viewport position relative to the stage. */
   hitAt: (p: { x: number; y: number }) => { kind: string; key: string } | null;
   hideEdgesOnMove: boolean;
+  /** Drawn size (px radius, as handed to the adapter) of every node the adapter holds. */
+  sizes: () => Array<[string, number]>;
+  /** Every `onHover` value (id or null) and every `onSelect` id the page received, sliced from the given offsets. */
+  events: (sinceHover: number, sinceSelect: number) => { hovers: Array<string | null>; selects: string[]; hoverLen: number; selectLen: number };
+  /** Milliseconds each real pointermove spent in the adapter's `pickNode` path (empty before the adapter reports them). */
+  pickTimes: () => number[];
+  /** Hit-test index rebuilds the adapter reported: [ms, nodes]. */
+  pickRebuilds: () => Array<[number, number]>;
+  /** `n` seeded random `adapter.pickNode` calls inside the stage; resolves total ms, or null when the adapter has no `pickNode`. */
+  pickBench: (n: number, seed: number) => { n: number; totalMs: number; hits: number } | null;
+  /** Smallest positive `performance.now()` step observed, ms (timer resolution). */
+  timerResolutionMs: () => number;
 }
 export interface ContractResult {
   name: string;
@@ -141,12 +155,20 @@ interface Instrumented {
   hitAt: (p: { x: number; y: number }) => { kind: string; key: string } | null;
   /** Called by the page when the user selects; the next finished render closes the latency sample. */
   markSelect: () => void;
+  sizes: Map<string, number>;
+  hoverLog: Array<string | null>;
+  selectLog: string[];
+  pickTimes: number[];
+  pickRebuilds: Array<[number, number]>;
 }
 
 /** A sigma adapter whose `apply` is timed and whose deltas are tallied, with sigma's own refresh / render calls counted. */
 function instrumentedAdapter(hideEdgesOnMove: boolean): Instrumented {
   const picking = Number(new URLSearchParams(location.search).get('picking') ?? '');
-  const counters: PerfSnapshot = { apply: 0, applyMs: 0, addNodes: 0, updateNodes: 0, addEdges: 0, refresh: 0, scheduleRender: 0, render: 0, hover: 0, select: 0, lodChanges: 0 };
+  const counters: PerfSnapshot = { apply: 0, applyMs: 0, addNodes: 0, updateNodes: 0, addEdges: 0, refresh: 0, scheduleRender: 0, render: 0, hover: 0, select: 0, lodChanges: 0, canvasRenders: 0 };
+  const sizes = new Map<string, number>();
+  const pickTimes: number[] = [];
+  const pickRebuilds: Array<[number, number]> = [];
   const selectLatencies: number[] = [];
   const hitFn: { current: ((p: { x: number; y: number }) => { kind: string; key: string } | null) | null } = { current: null };
   let selectAt: number | null = null;
@@ -156,6 +178,10 @@ function instrumentedAdapter(hideEdgesOnMove: boolean): Instrumented {
     ...(picking > 0 ? { pickingDownSizingRatio: picking } : {}),
     probe: {
       hitTest: (hit) => void (hitFn.current = hit),
+      pointerPick: (ms, rebuild) => {
+        pickTimes.push(ms);
+        if (rebuild !== null) pickRebuilds.push([rebuild.ms, rebuild.nodes]);
+      },
       refresh: () => void counters.refresh++,
       scheduleRender: () => void counters.scheduleRender++,
       render: () => {
@@ -178,6 +204,9 @@ function instrumentedAdapter(hideEdgesOnMove: boolean): Instrumented {
     counters.addNodes += d.addNodes?.length ?? 0;
     counters.updateNodes += d.updateNodes?.length ?? 0;
     counters.addEdges += d.addEdges?.length ?? 0;
+    for (const n of d.addNodes ?? []) sizes.set(n.id, n.size);
+    for (const u of d.updateNodes ?? []) if (u.size !== undefined) sizes.set(u.id, u.size);
+    for (const id of d.removeNodes ?? []) sizes.delete(id);
     for (const n of d.addNodes ?? []) (n.label === null ? labelledNodes.delete(n.id) : labelledNodes.add(n.id));
     for (const u of d.updateNodes ?? []) if ('label' in u) (u.label === null || u.label === undefined ? labelledNodes.delete(u.id) : labelledNodes.add(u.id));
     for (const id of d.removeNodes ?? []) labelledNodes.delete(id);
@@ -195,6 +224,11 @@ function instrumentedAdapter(hideEdgesOnMove: boolean): Instrumented {
     markSelect: () => {
       selectAt = performance.now();
     },
+    sizes,
+    hoverLog: [],
+    selectLog: [],
+    pickTimes,
+    pickRebuilds,
   };
 }
 
@@ -213,6 +247,32 @@ function installGlobals(scenario: string, fx: PerfFixture, inst: Instrumented, h
     selectLatencies: () => [...inst.selectLatencies],
     hitAt: inst.hitAt,
     hideEdgesOnMove,
+    sizes: () => [...inst.sizes],
+    events: (sinceHover, sinceSelect) => ({ hovers: inst.hoverLog.slice(sinceHover), selects: inst.selectLog.slice(sinceSelect), hoverLen: inst.hoverLog.length, selectLen: inst.selectLog.length }),
+    pickTimes: () => [...inst.pickTimes],
+    pickRebuilds: () => [...inst.pickRebuilds],
+    pickBench: (n, seed) => {
+      const adapter = inst.adapter as RendererAdapter & { pickNode?: (x: number, y: number) => string | null };
+      if (typeof adapter.pickNode !== 'function') return null;
+      const el = document.querySelector('.gx-canvas__stage');
+      const r = el === null ? { width: 1400, height: 900 } : el.getBoundingClientRect();
+      const rnd = mulberry32(seed);
+      const pts = Array.from({ length: n }, () => [rnd() * r.width, rnd() * r.height] as const);
+      let hits = 0;
+      const t0 = performance.now();
+      for (const [x, y] of pts) if (adapter.pickNode(x, y) !== null) hits++;
+      return { n, totalMs: performance.now() - t0, hits };
+    },
+    timerResolutionMs: () => {
+      let best = Infinity;
+      for (let i = 0; i < 2000; i++) {
+        const a = performance.now();
+        let b = performance.now();
+        while (b === a) b = performance.now();
+        best = Math.min(best, b - a);
+      }
+      return best;
+    },
   };
 }
 
@@ -267,6 +327,7 @@ function PerfCanvas({ inst, fx, lodRef }: PerfCanvasProps): ReactElement {
     (id: string | null) => {
       if (id !== null) {
         inst.counters.select++;
+        inst.selectLog.push(id);
         inst.markSelect();
       }
       setSelectedId(id);
@@ -275,6 +336,7 @@ function PerfCanvas({ inst, fx, lodRef }: PerfCanvasProps): ReactElement {
   );
   const onHover = useCallback(
     (id: string | null) => {
+      inst.hoverLog.push(id);
       if (id !== null) inst.counters.hover++;
     },
     [inst],
@@ -290,6 +352,7 @@ function PerfCanvas({ inst, fx, lodRef }: PerfCanvasProps): ReactElement {
       camera={camera}
       reducedMotion
       lod={lod}
+      renderProbe={() => void inst.counters.canvasRenders++}
       layoutEngine={layoutEngine}
       onSelect={onSelect}
       onHover={onHover}

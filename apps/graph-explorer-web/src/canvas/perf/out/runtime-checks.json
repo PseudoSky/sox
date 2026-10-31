@@ -21,6 +21,6 @@
   "notInScanDistAllowlist": [
     "https://iquilezles.org/articles/distfunctions2d/"
   ],
-  "bundleBytes": 709433,
-  "jsGzipBytes": 193349
+  "bundleBytes": 716362,
+  "jsGzipBytes": 195575
 }
