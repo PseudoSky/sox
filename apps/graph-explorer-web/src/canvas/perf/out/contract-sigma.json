@@ -2,15 +2,12 @@
   "ac": "7aa7ca41 AC-UI3",
   "host": {
     "loadavg": [
-      42.2,
-      24.4,
-      18
+      6.1,
+      7.8,
+      10.3
     ],
     "cpus": 10,
-    "gl": {
-      "webgl2": true,
-      "renderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Max, Unspecified Version)"
-    }
+    "gl": null
   },
   "results": [
     {

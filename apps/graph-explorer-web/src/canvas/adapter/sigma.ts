@@ -304,6 +304,7 @@ class SigmaAdapter implements RendererAdapter {
   }
 
   destroy(): void {
+    this.waiting.clear();
     const sigma = this.sigma;
     if (sigma === null) return;
     this.sigma = null;
@@ -370,6 +371,24 @@ class SigmaAdapter implements RendererAdapter {
     else g.addDirectedEdgeWithKey(e.id, e.source, e.target, this.edgeAttrs(e));
   }
 
+  /** Stops tracking edge `key`: out of the wanted set and out of every `waiting` set that names it. */
+  private forgetEdge(key: string): void {
+    const e = this.edges.get(key);
+    this.edges.delete(key);
+    if (e === undefined) return;
+    for (const end of [e.source, e.target]) {
+      const set = this.waiting.get(end);
+      if (set === undefined) continue;
+      set.delete(key);
+      if (set.size === 0) this.waiting.delete(end);
+    }
+  }
+
+  /** Test seam: ids that still have edges waiting for them (the bookkeeping must not retain ids that are gone for good). */
+  waitingIds(): NodeId[] {
+    return [...this.waiting.keys()];
+  }
+
   /** A node arrived: place the edges that were waiting for it. */
   private releaseWaitingEdges(id: NodeId): void {
     const ids = this.waiting.get(id);
@@ -409,6 +428,8 @@ class SigmaAdapter implements RendererAdapter {
     for (const id of delta.removeNodes ?? []) {
       if (g.hasNode(id)) {
         // graphology drops the incident edges with the node; keep the ones still wanted so they return with it. O(degree).
+        // The entry lives only while one of those edges is still wanted: `removeEdges` (which diffRender sends in the same
+        // delta once the node leaves the snapshot) prunes it through `forgetEdge`, so a node removed for good leaves nothing.
         g.forEachEdge(id, (key) => {
           const set = this.waiting.get(id);
           if (set === undefined) this.waiting.set(id, new Set([key]));
@@ -437,7 +458,7 @@ class SigmaAdapter implements RendererAdapter {
     }
     for (const id of delta.removeEdges ?? []) {
       if (g.hasEdge(id)) g.dropEdge(id);
-      this.edges.delete(id);
+      this.forgetEdge(id);
     }
     if (moved.size > 0) {
       this.geometryVersion++;

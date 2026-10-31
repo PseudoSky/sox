@@ -23,11 +23,14 @@ export interface HoverController {
 export function createHoverController(delayMs: number = HOVER_TOOLTIP_DELAY_MS): HoverController {
   let current: HoverSnapshot | null = null;
   let timer: ReturnType<typeof setTimeout> | null = null;
+  /** Id the pending timer is counting down for; lets a repeated hover over the same node leave the timer alone. */
+  let pendingId: NodeId | null = null;
   const listeners = new Set<() => void>();
   const emit = (): void => listeners.forEach((l) => l());
   const clear = (): void => {
     if (timer !== null) clearTimeout(timer);
     timer = null;
+    pendingId = null;
   };
   const hide = (): void => {
     clear();
@@ -42,9 +45,14 @@ export function createHoverController(delayMs: number = HOVER_TOOLTIP_DELAY_MS):
         hide();
         return;
       }
+      if (timer !== null && pendingId === id) return; // same node, timer already running: pointermove must not restart it
+      if (current !== null && current.id === id) return; // already showing for this node
+      if (current !== null) hide(); // moved to a different node: the old tooltip goes at once
       clear();
+      pendingId = id;
       timer = setTimeout(() => {
         timer = null;
+        pendingId = null;
         current = { id, clientX, clientY };
         emit();
       }, delayMs);

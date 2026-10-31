@@ -158,4 +158,50 @@ describe('buildHitIndex: grid equals brute force', () => {
     expect(queries).toBe(400 * 150);
     expect(hits).toBeGreaterThan(5000); // the fixtures actually exercise hits, not just misses
   });
+
+  it('graph-ui-5 blind-review CAN-AC3 the winner is identical for every shuffle of the candidate list, and equals the brute-force result', () => {
+    const rnd = mulberry32(8080);
+    const shuffle = <T,>(a: readonly T[]): T[] => {
+      const o = a.slice();
+      for (let i = o.length - 1; i > 0; i--) {
+        const j = Math.floor(rnd() * (i + 1));
+        [o[i], o[j]] = [o[j] as T, o[i] as T];
+      }
+      return o;
+    };
+    let hits = 0;
+    for (let f = 0; f < 150; f++) {
+      const n = 2 + Math.floor(rnd() * 40);
+      const pts: HitPoint[] = [];
+      for (let i = 0; i < n; i++) {
+        pts.push({
+          id: `n${i}`,
+          x: Math.round((rnd() * W) / 20) * 20,
+          y: Math.round((rnd() * H) / 20) * 20,
+          drawnRadius: rnd() < 0.5 ? 2 : 10 + Math.floor(rnd() * 3) * 5,
+          zIndex: Math.floor(rnd() * 2),
+          order: Math.floor(rnd() * 4),
+          meta: rnd() < 0.3,
+        });
+      }
+      for (let q = 0; q < 40; q++) {
+        const aimed = pts[Math.floor(rnd() * pts.length)] as HitPoint;
+        const px = Math.min(W, Math.max(0, aimed.x + Math.round((rnd() - 0.5) * 4) * 5));
+        const py = Math.min(H, Math.max(0, aimed.y + Math.round((rnd() - 0.5) * 4) * 5));
+        const expected = hitTest(pts, px, py);
+        if (expected !== null) hits++;
+        for (let k = 0; k < 6; k++) expect(hitTest(shuffle(pts), px, py)).toBe(expected);
+        expect(hitTest(pts.slice().reverse(), px, py)).toBe(expected);
+        expect(buildHitIndex(shuffle(pts), { width: W, height: H }).query(px, py)).toBe(expected);
+      }
+    }
+    expect(hits).toBeGreaterThan(500);
+  });
+
+  it('graph-ui-5 blind-review CAN-AC3 scores a hair apart are ordered by score, not treated as a tie', () => {
+    const near = pt('z', 0, 1, { drawnRadius: 10 });
+    const far = pt('a', 0, 1 + 1e-12, { drawnRadius: 10 });
+    expect(hitTest([far, near], 0, 0, 1)).toBe('z');
+    expect(hitTest([near, far], 0, 0, 1)).toBe('z');
+  });
 });

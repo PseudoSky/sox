@@ -14,8 +14,11 @@ import { readProductionSources, stripComments, type SourceFile } from '../test/s
 
 const APP_ROOT = resolve(__dirname, '../..');
 
-const RENDERER_LIB = /^(sigma|@react-sigma\/|cytoscape|graphology|d3-force|three|pixi)/;
-const LAYOUT_LIB = /^graphology/;
+// Exact package names (or subpaths of them), never a bare prefix: `sigma`, `sigma/rendering`, `three`, `three/examples/...`
+// match; `sigmatic` and `three-utils` do not. The graphology family (`graphology`, `graphology-layout-forceatlas2`, ...) and the
+// scoped renderer packages are listed explicitly.
+export const RENDERER_LIB = /^(?:sigma|@sigma\/[^/]+|@react-sigma\/[^/]+|cytoscape|graphology(?:-[a-z0-9-]+)?|d3-force|three|pixi(?:\.js)?|@pixi\/[^/]+)(?:\/|$)/;
+export const LAYOUT_LIB = /^graphology(?:-[a-z0-9-]+)?(?:\/|$)/;
 
 function moduleSpecifiers(text: string): string[] {
   const code = stripComments(text);
@@ -41,6 +44,25 @@ function libraryViolations(files: readonly SourceFile[]): string[] {
 }
 
 describe('7aa7ca41 AC-UI1 renderer library seam', () => {
+  it('graph-ui-5 blind-review CAN-AC5 the matcher accepts exactly the renderer packages and their subpaths and rejects look-alikes', () => {
+    for (const ok of ['sigma', 'sigma/rendering', 'three', 'three/examples/jsm/controls/OrbitControls', 'graphology', 'graphology-layout-forceatlas2', '@react-sigma/core', '@sigma/node-border', 'cytoscape', 'd3-force', 'pixi.js', '@pixi/core']) {
+      expect(RENDERER_LIB.test(ok), ok).toBe(true);
+    }
+    for (const no of ['sigmatic', 'sigma-utils', 'three-utils', 'threejs', 'threeish/core', 'cytoscape-popper', 'd3-force-3d', 'pixie', 'graphologyx', '@react-sigmas/core', '@types/three', 'react', './sigma', '../three']) {
+      expect(RENDERER_LIB.test(no), no).toBe(false);
+    }
+    expect(LAYOUT_LIB.test('graphology-layout')).toBe(true);
+    expect(LAYOUT_LIB.test('graphologyx')).toBe(false);
+  });
+
+  it('graph-ui-5 blind-review CAN-AC5 a look-alike import outside the adapter is not reported, a real renderer import is', () => {
+    const files: SourceFile[] = [
+      { path: 'src/panels/a.ts', text: "import x from 'sigmatic';\nimport y from 'three-utils';\n" },
+      { path: 'src/panels/b.ts', text: "import t from 'three/examples/jsm/x';\n" },
+    ];
+    expect(libraryViolations(files)).toEqual(['src/panels/b.ts imports three/examples/jsm/x']);
+  });
+
   it('7aa7ca41 AC-UI1 negative control: a library import outside the adapter is reported, inside it is not', () => {
     const files: SourceFile[] = [
       { path: 'src/canvas/GraphCanvas.tsx', text: "import Sigma from 'sigma';\n" },

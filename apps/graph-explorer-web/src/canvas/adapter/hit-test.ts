@@ -9,7 +9,7 @@
  *
  * Rule. `hitRadius = max(drawnRadius, radius)` (radius defaults to `MIN_HIT_RADIUS_PX`). A point is a candidate when the
  * pointer is within `hitRadius` of its centre. The winner has the smallest `distance / hitRadius`. A tie (scores equal to
- * within `SCORE_EPSILON`) breaks, in order, by: higher `zIndex`; a meta-node over a regular node; higher draw `order` (later
+ * exactly) breaks, in order, by: higher `zIndex`; a meta-node over a regular node; higher draw `order` (later
  * drawn = on top); smaller id.
  *
  * Spec note: UI-SPEC-states section 5 lists "zIndex, then draw order, then smaller id; a meta-node outranks a regular node on a
@@ -33,9 +33,6 @@ export interface HitPoint {
   meta: boolean;
 }
 
-/** Scores closer than this are a tie (they are ratios in [0, 1], so this is far below one device pixel at any radius). */
-export const SCORE_EPSILON = 1e-9;
-
 export const hitRadiusOf = (p: Pick<HitPoint, 'drawnRadius'>, radius: number = MIN_HIT_RADIUS_PX): number => Math.max(p.drawnRadius, radius);
 
 /** Negative when `a` beats `b` at equal-or-near score (the tie-break chain), positive when `b` wins. */
@@ -46,10 +43,12 @@ function tieBreak(a: HitPoint, b: HitPoint): number {
   return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
 }
 
-/** True when candidate `a` (score `sa`) beats the current best `b` (score `sb`). */
+/**
+ * True when candidate `a` (score `sa`) beats the current best `b` (score `sb`). Scores compare exactly and the tie-break chain
+ * ends in the id, so this is a strict total order on distinct ids and the winner never depends on iteration order.
+ */
 function beats(a: HitPoint, sa: number, b: HitPoint, sb: number): boolean {
-  if (sa < sb - SCORE_EPSILON) return true;
-  if (sa > sb + SCORE_EPSILON) return false;
+  if (sa !== sb) return sa < sb;
   return tieBreak(a, b) < 0;
 }
 

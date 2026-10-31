@@ -327,6 +327,38 @@ describe('node and edge bookkeeping', () => {
     expect(hasEdge('ag')).toBe(true);
   });
 
+  const waitingIds = (): string[] => (adapter as unknown as { waitingIds(): string[] }).waitingIds();
+
+  it('graph-ui-5 blind-review CAN-AC4 removing nodes together with their edges leaves no waiting entry for them', () => {
+    mount();
+    adapter.apply({
+      addNodes: [node('a', 0, 0), node('b', 1, 1), node('c', 2, 2)],
+      addEdges: [edge('ab', 'a', 'b'), edge('bc', 'b', 'c'), edge('ag', 'a', 'ghost')],
+    });
+    expect(waitingIds()).toEqual(['ghost']);
+    adapter.apply({ removeNodes: ['a', 'b'], removeEdges: ['ab', 'bc', 'ag'] });
+    expect(waitingIds()).toEqual([]);
+    adapter.apply({ addNodes: [node('a', 0, 0), node('b', 1, 1), node('ghost', 3, 3)] });
+    expect(edgeCount()).toBe(0); // nothing resurrected from a retained entry
+  });
+
+  it('graph-ui-5 blind-review CAN-AC4 an edge removed while its endpoint never arrived leaves no waiting entry', () => {
+    mount();
+    adapter.apply({ addNodes: [node('a', 0, 0)], addEdges: [edge('ag', 'a', 'ghost')] });
+    expect(waitingIds()).toEqual(['ghost']);
+    adapter.apply({ removeEdges: ['ag'] });
+    expect(waitingIds()).toEqual([]);
+  });
+
+  it('graph-ui-5 blind-review CAN-AC4 a node removed while its edges are still wanted keeps them pending, and destroy leaves none', () => {
+    mount();
+    adapter.apply({ addNodes: [node('a', 0, 0), node('b', 1, 1)], addEdges: [edge('ab', 'a', 'b')] });
+    adapter.apply({ removeNodes: ['a'] });
+    expect(waitingIds()).toEqual(['a']);
+    adapter.destroy();
+    expect(waitingIds()).toEqual([]);
+  });
+
   it('7aa7ca41 AC-UI3 a self loop is still skipped for good', () => {
     mount();
     adapter.apply({ addNodes: [node('a', 0, 0)], addEdges: [edge('l', 'a', 'a')] });
