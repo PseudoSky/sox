@@ -9,6 +9,11 @@
  * render loop; it records calls. Anything that depends on sigma's real behaviour (draw output, framing, event timing, fps)
  * is measured in a real Chrome by the tier-P run (`node src/canvas/perf/run.mjs`), not here.
  *
+ * 7aa7ca41 AC-UI54 (backlog f67d20a8): the fake's `getHitAtPosition` always answers a GPU node ('gpu-node') that is nowhere near the
+ * pointer, so every pointer spec below fails if hover, click, double-click, drag-start or right-click still consult sigma's own
+ * picking. Fidelity gap: the specs emulate sigma's mouse captor (read `getHitAtPosition`, then emit `<verb>Node` / `<verb>Stage`);
+ * that the real captor does exactly that, and that real pointer input reaches the adapter, is the tier-P AC-UI54 run.
+ *
  * Seeded faults (red evidence): `webgl2Available` without `loseContext` fails L13; the edge scan in `removeNodes` fails L15;
  * dropping the pending-edge retry fails L16; recomputing hulls on every `apply` fails M9; dropping the overlay cache fails
  * M10; `setPositions` without `refreshHullsFor` fails L12.
@@ -60,6 +65,10 @@ const fake = await vi.hoisted(async () => {
     viewportCalls = 0;
     dims = { width: 800, height: 600 };
     killed = false;
+    nodeStates = new Map<string, Record<string, unknown>>();
+    /** Counts the requests sigma's own GPU hover resolver would receive (the adapter replaces `request` with a no-op). */
+    gpuHoverRequests = 0;
+    internals = { hoverResolver: { request: (): void => { this.gpuHoverRequests++; } } };
     constructor(
       public graph: unknown,
       public el: HTMLElement,
@@ -94,6 +103,17 @@ const fake = await vi.hoisted(async () => {
     }
     scaleSize(n: number): number {
       return n;
+    }
+    /** What sigma's WebGL picking buffer would answer: always a node that is NOT where the CPU hit-test puts it. */
+    bbox = { x: [0, 1] as [number, number], y: [0, 1] as [number, number] };
+    getBBox(): { x: [number, number]; y: [number, number] } {
+      return this.bbox;
+    }
+    getHitAtPosition(): { kind: string; key: string } | null {
+      return { kind: 'node', key: 'gpu-node' };
+    }
+    setNodeState(key: string, state: Record<string, unknown>): void {
+      this.nodeStates.set(key, { ...this.nodeStates.get(key), ...state });
     }
     scheduleRender(): void {
       this.renders++;
@@ -470,17 +490,192 @@ describe('ensureVisible (M5)', () => {
   });
 });
 
-describe('hover does not touch the graph (M8 unit side; the real-GL count is in the tier-P run)', () => {
-  it('7aa7ca41 AC-G44 enterNode / leaveNode only call the hover event: no render, refresh or graph write from the adapter', () => {
+describe('pointer picking is the CPU pickNode (7aa7ca41 AC-UI54, backlog f67d20a8)', () => {
+  // Seeded faults: leaving `getHitAtPosition` as sigma's GPU read fails the click / dblclick / down / up / rightClick specs;
+  // subscribing enterNode / leaveNode for hover fails the "GPU hover is not consulted" spec; not switching the GPU hover resolver
+  // off fails the "silenced" spec; keeping the first index forever fails the camera and node-geometry specs; skipping the
+  // listener removal in destroy fails the destroy spec.
+  const move = (x: number, y: number, over: MouseEventInit = {}): void => {
+    el.dispatchEvent(new MouseEvent('pointermove', { clientX: x, clientY: y, buttons: 0, bubbles: true, ...over }));
+  };
+  const hit = (x: number, y: number): { kind: string; key: string } | null =>
+    (sigma as unknown as { getHitAtPosition(p: { x: number; y: number }): { kind: string; key: string } | null }).getHitAtPosition({ x, y });
+
+  it('f67d20a8 AC-UI54 the GPU picking read is replaced: sigma.getHitAtPosition answers pickNode, including a size-2 dot 5 px off-centre', () => {
+    mount();
+    adapter.apply({ addNodes: [node('dot', 100, 100, { size: 2 }), node('other', 300, 300)] });
+    const pick = vi.spyOn(adapter, 'pickNode');
+    expect(hit(105, 100)).toEqual({ kind: 'node', key: 'dot' });
+    expect(pick).toHaveBeenCalledWith(105, 100);
+    expect(hit(107, 100)).toBeNull();
+    expect(hit(300, 303)).toEqual({ kind: 'node', key: 'other' });
+  });
+
+  it.each(['click', 'doubleClick', 'down', 'up', 'rightClick'] as const)(
+    'f67d20a8 AC-UI54 %s resolves the node through pickNode, not through the GPU buffer (hover, click, double-click, drag-start, context menu share one answer)',
+    (verb) => {
+      const clicked: string[] = [];
+      const doubled: string[] = [];
+      mount({ onNodeClick: (id) => clicked.push(id), onNodeDoubleClick: (id) => doubled.push(id) });
+      adapter.apply({ addNodes: [node('dot', 100, 100, { size: 2 })] });
+      // sigma's captor: resolve the hit for the verb, emit `<verb>Node` with the hit's key, else `<verb>Stage`
+      const resolved = hit(104, 101);
+      expect(resolved).toEqual({ kind: 'node', key: 'dot' });
+      if (verb === 'click') sigma.fire('clickNode', { node: (resolved as { key: string }).key, event: { original: {} } });
+      if (verb === 'doubleClick') sigma.fire('doubleClickNode', { node: (resolved as { key: string }).key, preventSigmaDefault: () => undefined });
+      expect(clicked).toEqual(verb === 'click' ? ['dot'] : []);
+      expect(doubled).toEqual(verb === 'doubleClick' ? ['dot'] : []);
+      expect(hit(104 + 40, 101)).toBeNull(); // nothing there: the captor falls through to the stage verb
+    },
+  );
+
+  it('f67d20a8 AC-UI54 drag-start: a pointer-down 4 px off a size-2 node arms that node, and nodeDragEnd still reports the pinned position', () => {
+    const ends: Array<[string, { x: number; y: number }]> = [];
+    mount({ onNodeDragEnd: (id, pos) => ends.push([id, pos]) });
+    adapter.apply({ addNodes: [node('dot', 100, 100, { size: 2 })] });
+    expect((hit(103, 98) as { key: string }).key).toBe('dot'); // what sigma's handleDown stores as pendingNode
+    (sigma.graph as { setNodeAttribute(k: string, a: string, v: number): void }).setNodeAttribute('dot', 'x', 250);
+    sigma.fire('nodeDragEnd', { node: 'dot' });
+    expect(ends).toEqual([['dot', { x: 250, y: 100 }]]);
+    expect(hit(250, 100)).toEqual({ kind: 'node', key: 'dot' }); // the index followed the dragged node
+    expect(hit(100, 100)).toBeNull();
+  });
+
+  it('f67d20a8 AC-UI54 hover: pointermove resolves through pickNode, fires onNodeHover only when the node changes, and pointerleave clears it', () => {
+    const hovered: Array<[string | null, number, number]> = [];
+    mount({ onNodeHover: (id, x, y) => hovered.push([id, x, y]) });
+    adapter.apply({ addNodes: [node('dot', 100, 100, { size: 2 }), node('other', 300, 300)] });
+    move(104, 100);
+    move(105, 100);
+    move(200, 200);
+    move(300, 296);
+    el.dispatchEvent(new MouseEvent('pointerleave'));
+    expect(hovered).toEqual([['dot', 104, 100], [null, 200, 200], ['other', 300, 296], [null, 0, 0]]);
+    expect(sigma.nodeStates.get('dot')).toEqual({ isHovered: false });
+    expect(sigma.nodeStates.get('other')).toEqual({ isHovered: false });
+  });
+
+  it('f67d20a8 AC-UI54 hover drives sigma\'s isHovered state for exactly one node at a time', () => {
+    mount();
+    adapter.apply({ addNodes: [node('a', 100, 100), node('b', 300, 300)] });
+    move(100, 100);
+    expect(sigma.nodeStates.get('a')).toEqual({ isHovered: true });
+    move(300, 300);
+    expect(sigma.nodeStates.get('a')).toEqual({ isHovered: false });
+    expect(sigma.nodeStates.get('b')).toEqual({ isHovered: true });
+  });
+
+  it('f67d20a8 AC-UI54 sigma\'s GPU hover is not consulted: enterNode / leaveNode are not subscribed and its resolver is silenced', () => {
     const hovered: Array<string | null> = [];
     mount({ onNodeHover: (id) => hovered.push(id) });
     adapter.apply({ addNodes: [node('a', 0, 0)] });
+    expect(sigma.handlers.has('enterNode')).toBe(false);
+    expect(sigma.handlers.has('leaveNode')).toBe(false);
+    sigma.fire('enterNode', { node: 'a', event: { x: 3, y: 4, original: { clientX: 7, clientY: 8 } } });
+    expect(hovered).toEqual([]);
+    sigma.internals.hoverResolver.request();
+    expect(sigma.gpuHoverRequests).toBe(0);
+  });
+
+  it('7aa7ca41 AC-G44 AC-UI7 a hover costs the renderer nothing: no render, refresh, graph write or apply from the adapter', () => {
+    mount();
+    adapter.apply({ addNodes: [node('a', 100, 100, { size: 2 })] });
     const renders = sigma.renders;
     const refreshes = sigma.refreshes;
-    sigma.fire('enterNode', { node: 'a', event: { x: 3, y: 4, original: { clientX: 7, clientY: 8 } } });
-    sigma.fire('leaveNode');
-    expect(hovered).toEqual(['a', null]);
+    const edges = edgeCount();
+    move(103, 100);
+    move(500, 500);
+    move(100, 100);
     expect(sigma.renders).toBe(renders);
     expect(sigma.refreshes).toBe(refreshes);
+    expect(edgeCount()).toBe(edges);
+  });
+
+  it('f67d20a8 AC-UI54 a held button (stage pan or node drag) does not re-resolve hover; a touch pointer does', () => {
+    const hovered: Array<string | null> = [];
+    mount({ onNodeHover: (id) => hovered.push(id) });
+    adapter.apply({ addNodes: [node('a', 100, 100)] });
+    move(100, 100, { buttons: 1 });
+    expect(hovered).toEqual([]);
+    el.dispatchEvent(Object.assign(new MouseEvent('pointermove', { clientX: 100, clientY: 100, buttons: 1, bubbles: true }), { pointerType: 'touch' }));
+    expect(hovered).toEqual(['a']);
+  });
+
+  it('f67d20a8 AC-UI54 the hit index is rebuilt lazily when the camera, the node geometry or the node set changes', () => {
+    mount();
+    adapter.apply({ addNodes: [node('a', 100, 100)] });
+    expect(adapter.pickNode(100, 100)).toBe('a');
+    // camera: the projection shifts 300 px right and the camera state key changes
+    sigma.viewport = (p) => ({ x: p.x + 300, y: p.y });
+    sigma.camera.setState({ x: 0.6 });
+    expect(adapter.pickNode(100, 100)).toBeNull();
+    expect(adapter.pickNode(400, 100)).toBe('a');
+    // node geometry: an update that moves the node
+    adapter.apply({ updateNodes: [{ id: 'a', x: 200, y: 100 }] });
+    expect(adapter.pickNode(500, 100)).toBe('a');
+    expect(adapter.pickNode(400, 100)).toBeNull();
+    // size: a size change alters the hit radius (6 floor -> 20)
+    adapter.apply({ updateNodes: [{ id: 'a', size: 20 }] });
+    expect(adapter.pickNode(500 + 18, 100)).toBe('a');
+    // setPositions and removal
+    adapter.setPositions(new Map([['a', { x: 0, y: 0 }]]));
+    expect(adapter.pickNode(300, 0)).toBe('a');
+    adapter.apply({ removeNodes: ['a'] });
+    expect(adapter.pickNode(300, 0)).toBeNull();
+  });
+
+  it('f67d20a8 AC-UI54 an index built before sigma renders new nodes is rebuilt once the frame changes its measured extent', () => {
+    mount();
+    adapter.apply({ addNodes: [node('a', 100, 100)] });
+    expect(adapter.pickNode(100, 100)).toBe('a'); // built from the previous frame's extent
+    sigma.viewport = (p) => ({ x: p.x * 2, y: p.y * 2 }); // the frame that renders 'a' renormalises every position...
+    sigma.bbox = { x: [0, 500], y: [0, 500] }; // ...and sigma reports the extent it measured
+    expect(adapter.pickNode(100, 100)).toBeNull();
+    expect(adapter.pickNode(200, 200)).toBe('a');
+  });
+
+  it('f67d20a8 AC-UI54 a selection-only update (state, colour) does not invalidate the hit index', () => {
+    mount();
+    adapter.apply({ addNodes: [node('a', 100, 100), node('b', 300, 300)] });
+    adapter.pickNode(100, 100);
+    const projected = sigma.viewportCalls;
+    adapter.apply({ updateNodes: [{ id: 'a', state: 'selected', colorSlot: 3 }] });
+    expect(adapter.pickNode(100, 100)).toBe('a');
+    expect(sigma.viewportCalls).toBe(projected);
+  });
+
+  it('f67d20a8 AC-UI54 removing the hovered node ends its hover', () => {
+    const hovered: Array<string | null> = [];
+    mount({ onNodeHover: (id) => hovered.push(id) });
+    adapter.apply({ addNodes: [node('a', 100, 100)] });
+    move(100, 100);
+    adapter.apply({ removeNodes: ['a'] });
+    expect(hovered).toEqual(['a', null]);
+  });
+
+  it('f67d20a8 AC-UI54 the hover pick reports its time and whether it rebuilt the index to the tier-P probe', () => {
+    const picks: Array<{ ms: number; rebuild: { ms: number; nodes: number } | null }> = [];
+    adapter = createSigmaAdapter({ probe: { refresh: () => undefined, scheduleRender: () => undefined, render: () => undefined, pointerPick: (ms, rebuild) => picks.push({ ms, rebuild }) } });
+    el = document.createElement('div');
+    document.body.appendChild(el);
+    adapter.mount(el, noopEvents(), CONTRACT_THEME);
+    sigma = fake.FakeSigma.instances.at(-1) as InstanceType<typeof fake.FakeSigma>;
+    adapter.apply({ addNodes: [node('a', 100, 100), node('b', 300, 300)] });
+    move(100, 100);
+    move(101, 100);
+    expect(picks).toHaveLength(2);
+    expect(picks[0]?.rebuild?.nodes).toBe(2);
+    expect(picks[1]?.rebuild).toBeNull();
+    expect(picks.every((p) => Number.isFinite(p.ms) && p.ms >= 0)).toBe(true);
+  });
+
+  it('f67d20a8 AC-UI54 destroy removes the pointer listeners and pickNode answers null afterwards', () => {
+    const hovered: Array<string | null> = [];
+    mount({ onNodeHover: (id) => hovered.push(id) });
+    adapter.apply({ addNodes: [node('a', 100, 100)] });
+    adapter.destroy();
+    move(100, 100);
+    expect(hovered).toEqual([]);
+    expect(adapter.pickNode(100, 100)).toBeNull();
   });
 });

@@ -62,12 +62,15 @@ const GRID: RenderNode[] = [node('a', 0, 0), node('b', 100, 0), node('c', 0, 100
 export function runRendererAdapterContract(makeAdapter: () => RendererAdapter, t: ContractTestApi, options: ContractOptions = {}): void {
   const { describe, it, expect } = t;
   const container = options.container ?? defaultContainer;
+  let mountedEl: HTMLElement | null = null;
   const withAdapter = async (fn: (a: RendererAdapter, events: RendererEvents[]) => void | Promise<void>): Promise<void> => {
     const a = makeAdapter();
     const seen: RendererEvents[] = [];
     const events = noopEvents();
     seen.push(events);
-    a.mount(container(), events, CONTRACT_THEME);
+    const el = container();
+    mountedEl = el;
+    a.mount(el, events, CONTRACT_THEME);
     try {
       await fn(a, seen);
     } finally {
@@ -175,6 +178,62 @@ export function runRendererAdapterContract(makeAdapter: () => RendererAdapter, t
         expect(after.ratio).toBeCloseTo(before.ratio, 6);
         expect(after.x === before.x && after.y === before.y).toBe(false);
       }));
+
+    // A renderer maps graph to screen with the extent it measured at its last frame, so a pointer test waits for that frame first.
+    const settle = (): Promise<void> => new Promise<void>((resolve) => setTimeout(resolve, 120));
+    // `pickNode` takes css px relative to the canvas element; `graphToClient` returns client px.
+    const canvasPoint = (a: RendererAdapter, id: string, dx = 0, dy = 0): { x: number; y: number } => {
+      const c = a.graphToClient(a.nodePositions().get(id) as { x: number; y: number });
+      const r = (mountedEl as HTMLElement).getBoundingClientRect();
+      return { x: c.x - r.left + dx, y: c.y - r.top + dy };
+    };
+
+    it('7aa7ca41 AC-UI54 pickNode returns the node under the pointer, null on empty canvas, and null before anything is applied', () =>
+      withAdapter(async (a) => {
+        expect(a.pickNode(10, 10)).toBeNull();
+        a.apply({ addNodes: GRID });
+        await settle();
+        for (const id of ['a', 'b', 'c', 'd', 'e']) {
+          const p = canvasPoint(a, id);
+          expect(a.pickNode(p.x, p.y)).toBe(id);
+        }
+        const b = canvasPoint(a, 'b');
+        expect(a.pickNode(b.x + 40, b.y + 40)).toBeNull();
+      }));
+
+    it('7aa7ca41 AC-UI54 pickNode floors the hit radius at 6 css px: a size-2 node is hit 5 px away and missed 9 px away', () =>
+      withAdapter(async (a) => {
+        // the anchor sits so far away that sigma (which sizes items in graph units) draws `tiny` far below the 6 px floor
+        a.apply({ addNodes: [node('tiny', 0, 0, { size: 2 }), node('anchor', 100000, 0)] });
+        await settle();
+        const near = canvasPoint(a, 'tiny', 5, 0);
+        const far = canvasPoint(a, 'tiny', 9, 0);
+        expect(a.pickNode(near.x, near.y)).toBe('tiny');
+        expect(a.pickNode(far.x, far.y)).toBeNull();
+      }));
+
+    it('7aa7ca41 AC-UI54 pickNode: of two nodes drawn at the same spot the later-drawn one is hit', () =>
+      withAdapter(async (a) => {
+        a.apply({ addNodes: [node('under', 0, 0), node('anchor', 100, 0), node('over', 0, 0)] });
+        await settle();
+        const p = canvasPoint(a, 'under');
+        expect(a.pickNode(p.x, p.y)).toBe('over');
+      }));
+
+    it('7aa7ca41 AC-UI54 pickNode follows a removed node, and answers null once destroyed', async () => {
+      const a = makeAdapter();
+      const el = container();
+      mountedEl = el;
+      a.mount(el, noopEvents(), CONTRACT_THEME);
+      a.apply({ addNodes: GRID });
+      await settle();
+      const before = canvasPoint(a, 'a');
+      expect(a.pickNode(before.x, before.y)).toBe('a');
+      a.apply({ removeNodes: ['a'] });
+      expect(a.pickNode(before.x, before.y)).toBeNull();
+      a.destroy();
+      expect(a.pickNode(before.x, before.y)).toBeNull();
+    });
 
     it('7aa7ca41 AC-UI3 destroy is idempotent', () => {
       const a = makeAdapter();

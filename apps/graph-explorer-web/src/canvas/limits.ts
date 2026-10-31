@@ -45,3 +45,12 @@ export const LAYOUT_ALL_BUDGET_MS = 4000;
 /** Keyboard pan step as a fraction of the visible span, and zoom factor per key press. */
 export const KEY_PAN_STEP = 0.1;
 export const KEY_ZOOM_FACTOR = 1.5;
+
+/**
+ * Pointer hit radius floor, css px (7aa7ca41 AC-UI54): a node is hit within `max(drawn radius, MIN_HIT_RADIUS_PX)` of its
+ * centre, so the size-2 dots drawn at LOD 0 stay clickable. Resolved on the CPU by `pickNode` (adapter/hit-test.ts), never by
+ * sigma's WebGL picking buffer.
+ */
+export const MIN_HIT_RADIUS_PX = 6;
+/** Cell edge of the uniform grid `pickNode` indexes screen positions with, css px. */
+export const HIT_GRID_CELL_PX = 16;

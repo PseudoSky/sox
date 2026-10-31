@@ -254,6 +254,52 @@ describe('hover (no re-render of the canvas)', () => {
     expect(renderProbe.mock.calls.length).toBe(rendersBefore);
   });
 
+  it('7aa7ca41 AC-UI7 AC-UI54 f67d20a8 a pointer moving onto and off nodes (resolved by pickNode) shows the tooltip with zero renders of GraphCanvas and zero applies', async () => {
+    const renderProbe = vi.fn();
+    const onHover = vi.fn();
+    const { mock } = setup({ graph: collapsed, renderProbe, onHover });
+    await waitFor(() => expect(mock.nodes.size).toBe(5));
+    const p1 = mock.nodes.get('p1') as { x: number; y: number };
+    const rendersBefore = renderProbe.mock.calls.length;
+    const appliesBefore = mock.callsTo('apply').length;
+    const picks = mock.callsTo('pickNode').length;
+    vi.useFakeTimers();
+    // 4 px off the centre of a size-<=6 node: inside the MIN_HIT_RADIUS_PX = 6 floor
+    act(() => void mock.pointer.move(p1.x + 4, p1.y));
+    expect(mock.callsTo('pickNode').length).toBeGreaterThan(picks);
+    expect(onHover).toHaveBeenLastCalledWith('p1');
+    act(() => {
+      vi.advanceTimersByTime(120);
+    });
+    expect(screen.getByTestId('node-tooltip')).toHaveTextContent('p1');
+    act(() => void mock.pointer.move(p1.x + 4, p1.y + 1)); // same node: no new hover event
+    expect(onHover).toHaveBeenCalledTimes(1);
+    act(() => void mock.pointer.move(p1.x + 4000, p1.y)); // empty canvas
+    expect(onHover).toHaveBeenLastCalledWith(null);
+    expect(screen.queryByTestId('node-tooltip')).toBeNull();
+    expect(renderProbe.mock.calls.length).toBe(rendersBefore);
+    expect(mock.callsTo('apply').length).toBe(appliesBefore);
+  });
+
+  it('7aa7ca41 AC-UI54 f67d20a8 click, double-click and a click on empty canvas are all resolved by pickNode', async () => {
+    const onSelect = vi.fn();
+    const onExpandRequest = vi.fn();
+    const { mock } = setup({ graph: collapsed, onSelect, onExpandRequest });
+    await waitFor(() => expect(mock.nodes.size).toBe(5));
+    const p2 = mock.nodes.get('p2') as { x: number; y: number };
+    const before = mock.callsTo('pickNode').length;
+    act(() => void mock.pointer.click(p2.x - 3, p2.y + 3));
+    expect(onSelect).toHaveBeenLastCalledWith('p2', 'pointer');
+    act(() => void mock.pointer.doubleClick(p2.x + 2, p2.y));
+    expect(onExpandRequest).toHaveBeenLastCalledWith('p2');
+    act(() => void mock.pointer.click(p2.x + 4000, p2.y));
+    expect(onSelect).toHaveBeenLastCalledWith(null, 'pointer');
+    expect(mock.callsTo('pickNode').length - before).toBe(3);
+    expect(mock.pointer.down(p2.x, p2.y)).toBe('p2');
+    expect(mock.dragTarget).toBe('p2');
+    expect(mock.pointer.contextMenu(p2.x, p2.y)).toBe('p2');
+  });
+
   it('7aa7ca41 AC-G44 hovering never re-applies the graph to the renderer (the whole graph is not redrawn)', async () => {
     const { mock } = setup({ graph: collapsed });
     await waitFor(() => expect(mock.nodes.size).toBe(5));

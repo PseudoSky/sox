@@ -11,6 +11,20 @@
  *  - Hulls, the meta-node ring, the expired hollow centre, the pinned badge and the selected / focused rings are drawn
  *    on one 2D overlay canvas redrawn after each sigma render (sigma has no border layer). Hull fill therefore sits
  *    above the WebGL layer at 8% alpha rather than below it; the visual difference is imperceptible at that alpha.
+ *  - Pointer targets are NOT resolved by sigma's WebGL picking buffer (7aa7ca41 AC-UI54; it measured 1-33 percent for small nodes,
+ *    0.7 percent for the size-2 dots at LOD 0). `pickNode` is a CPU nearest-node hit-test (hit-test.ts) over a uniform grid of
+ *    the screen-projected nodes, rebuilt lazily when the camera, the container size or the node geometry changed. It feeds:
+ *      hover       container pointermove / pointerleave -> `onNodeHover` and sigma's `isHovered` style state (sigma's own GPU hover
+ *                  resolver is switched off, so two nodes can never be drawn hovered);
+ *      click, double-click, drag-start, context menu
+ *                  sigma's mouse captor resolves every one of them with `getHitAtPosition`; that instance method is replaced by
+ *                  `pickNode`, so sigma's own click / dblclick / down / up / rightClick routing, drag session and
+ *                  `nodeDragEnd` keep working on the CPU answer. enterNode / leaveNode / the GPU read are never consulted.
+ *    The grid rebuild costs one projection of every node, so it is lazy (nothing is built while the camera animates and no one
+ *    asks) and the hover path reuses a stale index for at most CAMERA_MIRROR_THROTTLE_MS (100 ms, the camera mirror throttle);
+ *    click-family resolution always rebuilds first, so a click can never land on a stale answer.
+ *    Failure mode: a sigma upgrade that renames `internals.hoverResolver` leaves GPU hover running next to the CPU one (a second
+ *    node drawn hovered); `silenceGpuHover` warns when it cannot find it.
  *  - Dashed edges are not drawn (`capabilities.edgeDash` is false): rel stays readable through colour, the legend,
  *    the inspector and the table, as UI-SPEC section 5 allows for WebGL sigma.
  */
@@ -19,8 +33,9 @@ import Sigma from 'sigma';
 import { extremityArrow, layerFill, pathLine, sdfCircle, sdfDiamond, sdfSquare, sdfTriangle } from 'sigma/rendering';
 import type { NodeId } from '@adhd/sox-graph-source/wire';
 import type { CameraState } from '../../state/types';
-import { CAMERA_ANIMATION_MS, DIMMED_ALPHA, EDGE_ALPHA, EXPIRED_ALPHA, HULL_FILL_ALPHA, HULL_PADDING_PX, HULL_STROKE_ALPHA, HULL_STROKE_PX } from '../limits';
+import { CAMERA_ANIMATION_MS, CAMERA_MIRROR_THROTTLE_MS, DIMMED_ALPHA, EDGE_ALPHA, EXPIRED_ALPHA, HULL_FILL_ALPHA, HULL_PADDING_PX, HULL_STROKE_ALPHA, HULL_STROKE_PX } from '../limits';
 import { boundsOf, centroid, convexHull, nearestInDirection, padPolygon } from './geometry';
+import { buildHitIndex, type HitIndex, type HitPoint } from './hit-test';
 import {
   webgl2UnavailableError,
   type Direction,
@@ -86,6 +101,11 @@ export interface SigmaProbe {
    * pickable hit, or null), so it can ask "which node does sigma resolve here" without going through mouse events.
    */
   hitTest?(hit: (p: { x: number; y: number }) => { kind: string; key: string } | null): void;
+  /**
+   * One pointer-driven `pickNode` (hover path): `ms` is the whole call, `rebuild` is non-null when it also rebuilt the hit-test
+   * index (`ms` of the rebuild alone, node count indexed).
+   */
+  pointerPick?(ms: number, rebuild: { ms: number; nodes: number } | null): void;
 }
 
 export interface SigmaAdapterOptions {
@@ -154,6 +174,17 @@ class SigmaAdapter implements RendererAdapter {
   /** Bumped whenever a node is added, removed or moved: sigma's graph -> viewport mapping depends on the graph's extent. */
   private geometryVersion = 0;
   private clientRectCache: DOMRect | null = null;
+  // ---- pointer picking (7aa7ca41 AC-UI54) ----
+  private events: RendererEvents | null = null;
+  /** Bumped whenever a node is added, removed, resized, re-meta'd or moved: the hit index is only valid for one value. */
+  private pickVersion = 0;
+  private hitIndex: HitIndex | null = null;
+  private hitKey = '';
+  private hitBuiltAt = 0;
+  private hoveredId: NodeId | null = null;
+  private lastPointer: { clientX: number; clientY: number; buttons: number; touch: boolean } | null = null;
+  private reevalTimer: ReturnType<typeof setTimeout> | null = null;
+  private pointerCleanup: (() => void) | null = null;
 
   constructor(private readonly options: SigmaAdapterOptions = {}) {}
 
@@ -230,7 +261,14 @@ class SigmaAdapter implements RendererAdapter {
       },
     });
     this.sigma = sigma;
+    this.events = events;
     this.attachProbe(sigma);
+    this.silenceGpuHover(sigma);
+    // sigma's mouse captor resolves click / dblclick / down / up / rightClick (and so the drag session) through this one read.
+    (sigma as unknown as { getHitAtPosition: (p: XYPoint) => { kind: string; key: string } | null }).getHitAtPosition = (p) => {
+      const id = this.pickNode(p.x, p.y);
+      return id === null ? null : { kind: 'node', key: id };
+    };
 
     const overlay = sigma.createCanvas(OVERLAY_ID, { style: { position: 'absolute', inset: '0', pointerEvents: 'none' } });
     overlay.setAttribute('aria-hidden', 'true');
@@ -245,12 +283,7 @@ class SigmaAdapter implements RendererAdapter {
       preventSigmaDefault();
       events.onNodeDoubleClick(node);
     });
-    sigma.on('enterNode', ({ node, event }) => {
-      const o = event.original;
-      const r = el.getBoundingClientRect();
-      events.onNodeHover(node, 'clientX' in o ? o.clientX : r.left + event.x, 'clientY' in o ? o.clientY : r.top + event.y);
-    });
-    sigma.on('leaveNode', () => events.onNodeHover(null, 0, 0));
+    this.bindPointer(el);
     sigma.on('clickStage', () => events.onStageClick());
     sigma.on('nodeDragEnd', ({ node }) => {
       const x = this.graph.getNodeAttribute(node, 'x');
@@ -258,11 +291,15 @@ class SigmaAdapter implements RendererAdapter {
       const cur = this.nodes.get(node);
       if (cur !== undefined) this.nodes.set(node, { ...cur, x, y });
       this.geometryVersion++;
+      this.pickVersion++;
       this.refreshHullsFor([node]);
       events.onNodeDragEnd(node, { x, y });
     });
     sigma.on('webglContextLost', () => events.onContextLost());
-    this.cameraListener = (s) => events.onCameraChange({ x: s.x, y: s.y, ratio: s.ratio, angle: s.angle });
+    this.cameraListener = (s) => {
+      events.onCameraChange({ x: s.x, y: s.y, ratio: s.ratio, angle: s.angle });
+      this.scheduleHoverReeval();
+    };
     sigma.getCamera().on('updated', this.cameraListener);
   }
 
@@ -270,6 +307,14 @@ class SigmaAdapter implements RendererAdapter {
     const sigma = this.sigma;
     if (sigma === null) return;
     this.sigma = null;
+    this.pointerCleanup?.();
+    this.pointerCleanup = null;
+    if (this.reevalTimer !== null) clearTimeout(this.reevalTimer);
+    this.reevalTimer = null;
+    this.events = null;
+    this.hitIndex = null;
+    this.hoveredId = null;
+    this.lastPointer = null;
     if (this.cameraListener !== null) sigma.getCamera().off('updated', this.cameraListener);
     this.cameraListener = null;
     sigma.kill();
@@ -290,7 +335,12 @@ class SigmaAdapter implements RendererAdapter {
     const probe = this.options.probe;
     if (probe === undefined) return;
     // `getHitAtPosition` is public at runtime but private in sigma's typings; the harness is its only caller.
-    probe.hitTest?.((p) => (sigma as unknown as { getHitAtPosition(p: { x: number; y: number }): { kind: string; key: string } | null }).getHitAtPosition(p));
+    // sigma's own (GPU) picking read, captured before `mount` replaces `getHitAtPosition` with the CPU `pickNode`.
+    const read = (sigma as unknown as { getHitAtPosition?: (p: XYPoint) => { kind: string; key: string } | null }).getHitAtPosition;
+    if (read !== undefined) {
+      const gpuHit = read.bind(sigma);
+      probe.hitTest?.((p) => gpuHit(p));
+    }
     const refresh = sigma.refresh.bind(sigma);
     sigma.refresh = (...args: Parameters<typeof sigma.refresh>) => {
       probe.refresh();
@@ -338,6 +388,7 @@ class SigmaAdapter implements RendererAdapter {
     for (const n of delta.addNodes ?? []) {
       const known = this.nodes.get(n.id);
       if (known === undefined || known.x !== n.x || known.y !== n.y) moved.add(n.id);
+      if (known === undefined || known.x !== n.x || known.y !== n.y || known.size !== n.size || known.meta !== n.meta) this.pickVersion++;
       this.nodes.set(n.id, n);
       if (g.hasNode(n.id)) g.replaceNodeAttributes(n.id, this.nodeAttrs(n));
       else g.addNode(n.id, this.nodeAttrs(n));
@@ -349,6 +400,7 @@ class SigmaAdapter implements RendererAdapter {
       if (cur === undefined || !g.hasNode(u.id)) continue;
       const next: RenderNode = { ...cur, ...u };
       if (next.x !== cur.x || next.y !== cur.y) moved.add(u.id);
+      if (next.x !== cur.x || next.y !== cur.y || next.size !== cur.size || next.meta !== cur.meta) this.pickVersion++;
       this.nodes.set(u.id, next);
       g.replaceNodeAttributes(u.id, this.nodeAttrs(next));
       if (this.isDecorated(next)) this.decorated.add(u.id);
@@ -364,6 +416,8 @@ class SigmaAdapter implements RendererAdapter {
         });
         g.dropNode(id);
         moved.add(id);
+        this.pickVersion++;
+        if (this.hoveredId === id) this.setHovered(null, 0, 0);
       }
       this.nodes.delete(id);
       this.decorated.delete(id);
@@ -508,6 +562,7 @@ class SigmaAdapter implements RendererAdapter {
     }
     if (moved.length > 0) {
       this.geometryVersion++;
+      this.pickVersion++;
       this.refreshHullsFor(moved);
     }
     this.sigma?.scheduleRender();
@@ -532,6 +587,125 @@ class SigmaAdapter implements RendererAdapter {
     const screen = new Map<NodeId, XYPoint>();
     this.graph.forEachNode((id, a) => screen.set(id, sigma.graphToViewport({ x: a.x, y: a.y })));
     return nearestInDirection(screen, from, dir);
+  }
+
+
+  // ---- pointer picking (7aa7ca41 AC-UI54) ----
+
+  /**
+   * Switches off sigma's GPU hover resolver (an async read of the picking framebuffer per pointer move and per rendered frame):
+   * hover is driven by `pickNode` instead, and leaving both running would draw two nodes as hovered. The resolver is private
+   * API, so a missing one is reported rather than assumed.
+   */
+  private silenceGpuHover(sigma: Sigma<NodeAttrs, EdgeAttrs>): void {
+    const resolver = (sigma as unknown as { internals?: { hoverResolver?: { request?: () => void } } }).internals?.hoverResolver;
+    if (resolver === undefined || typeof resolver.request !== 'function') {
+      console.warn('graph-explorer: sigma hover resolver not found; GPU hover stays on next to the CPU pick (two nodes may draw as hovered)');
+      return;
+    }
+    resolver.request = () => undefined;
+  }
+
+  /** Screen-space view of every node sigma draws; draw order is graph insertion order (sigma sets no zIndex here). */
+  private hitPoints(sigma: Sigma<NodeAttrs, EdgeAttrs>): HitPoint[] {
+    const points: HitPoint[] = [];
+    let order = 0;
+    for (const [id, n] of this.nodes) {
+      order++;
+      if (!this.graph.hasNode(id)) continue;
+      const v = sigma.graphToViewport({ x: this.graph.getNodeAttribute(id, 'x'), y: this.graph.getNodeAttribute(id, 'y') });
+      points.push({ id, x: v.x, y: v.y, drawnRadius: sigma.scaleSize(n.size), zIndex: 0, order, meta: n.meta });
+    }
+    return points;
+  }
+
+  /**
+   * Makes `hitIndex` current. `allowStale` (the hover path) keeps an index younger than the camera mirror throttle, because a
+   * rebuild projects every node and a pan would otherwise pay it on every pointer move; a trailing re-evaluation then corrects
+   * the hover. Returns the rebuild's cost when one happened.
+   */
+  private ensureHitIndex(sigma: Sigma<NodeAttrs, EdgeAttrs>, allowStale: boolean): { ms: number; nodes: number } | null {
+    const cam = sigma.getCamera().getState();
+    const { width, height } = sigma.getDimensions();
+    // sigma maps graph -> viewport through the node extent it measured at its LAST render, so the extent is part of the key: an
+    // index built between an `apply` and the frame that renders it would otherwise outlive the frame that moves every node.
+    const bbox = (sigma as unknown as { getBBox?: () => { x: readonly [number, number]; y: readonly [number, number] } }).getBBox?.();
+    const extent = bbox === undefined ? '' : `${bbox.x[0]},${bbox.x[1]},${bbox.y[0]},${bbox.y[1]}`;
+    const key = `${cam.x}|${cam.y}|${cam.ratio}|${cam.angle}|${width}x${height}|${extent}|${this.pickVersion}`;
+    if (this.hitIndex !== null && key === this.hitKey) return null;
+    const now = performance.now();
+    if (allowStale && this.hitIndex !== null && now - this.hitBuiltAt < CAMERA_MIRROR_THROTTLE_MS) {
+      this.scheduleHoverReeval();
+      return null;
+    }
+    const points = this.hitPoints(sigma);
+    this.hitIndex = buildHitIndex(points, { width, height });
+    this.hitKey = key;
+    this.hitBuiltAt = performance.now();
+    return { ms: this.hitBuiltAt - now, nodes: points.length };
+  }
+
+  pickNode(x: number, y: number): NodeId | null {
+    const sigma = this.sigma;
+    if (sigma === null) return null;
+    this.ensureHitIndex(sigma, false);
+    return this.hitIndex?.query(x, y) ?? null;
+  }
+
+  private setHovered(id: NodeId | null, clientX: number, clientY: number): void {
+    if (id === this.hoveredId) return;
+    const sigma = this.sigma;
+    const prev = this.hoveredId;
+    this.hoveredId = id;
+    if (sigma !== null) {
+      if (prev !== null && this.graph.hasNode(prev)) sigma.setNodeState(prev, { isHovered: false });
+      if (id !== null && this.graph.hasNode(id)) sigma.setNodeState(id, { isHovered: true });
+    }
+    this.events?.onNodeHover(id, clientX, clientY);
+  }
+
+  /** Hover for a pointer at client position (`clientX`, `clientY`); times the pick for the tier-P probe. */
+  private hoverAt(clientX: number, clientY: number): void {
+    const sigma = this.sigma;
+    const el = this.el;
+    if (sigma === null || el === null) return;
+    const t0 = performance.now();
+    const r = this.clientRect(el);
+    const rebuild = this.ensureHitIndex(sigma, true);
+    const id = this.hitIndex?.query(clientX - r.left, clientY - r.top) ?? null;
+    this.options.probe?.pointerPick?.(performance.now() - t0, rebuild);
+    this.setHovered(id, clientX, clientY);
+  }
+
+  /** The camera moved or the index went stale under a resting pointer: re-resolve hover once the throttle window has passed. */
+  private scheduleHoverReeval(): void {
+    if (this.reevalTimer !== null || this.lastPointer === null) return;
+    this.reevalTimer = setTimeout(() => {
+      this.reevalTimer = null;
+      const p = this.lastPointer;
+      if (p === null || this.sigma === null || (p.buttons !== 0 && !p.touch)) return;
+      this.hoverAt(p.clientX, p.clientY);
+    }, CAMERA_MIRROR_THROTTLE_MS);
+  }
+
+  private bindPointer(el: HTMLElement): void {
+    const onMove = (e: PointerEvent): void => {
+      const touch = e.pointerType === 'touch';
+      this.lastPointer = { clientX: e.clientX, clientY: e.clientY, buttons: e.buttons, touch };
+      // a held button is a stage pan or a node drag: hover is not re-resolved until it is released
+      if (e.buttons !== 0 && !touch) return;
+      this.hoverAt(e.clientX, e.clientY);
+    };
+    const onLeave = (): void => {
+      this.lastPointer = null;
+      this.setHovered(null, 0, 0);
+    };
+    el.addEventListener('pointermove', onMove, { passive: true });
+    el.addEventListener('pointerleave', onLeave, { passive: true });
+    this.pointerCleanup = () => {
+      el.removeEventListener('pointermove', onMove);
+      el.removeEventListener('pointerleave', onLeave);
+    };
   }
 
   private drawOverlay(): void {

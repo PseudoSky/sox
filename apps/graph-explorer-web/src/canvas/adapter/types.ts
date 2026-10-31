@@ -123,6 +123,13 @@ export interface RendererAdapter {
    * camera untouched. Used after every keyboard-focus move, because `nearestInDirection` searches all nodes (AC-UI45).
    */
   ensureVisible(id: NodeId, opts: { animate: boolean }): void;
+  /**
+   * The node under a pointer at (`x`, `y`), css px relative to the canvas element, or null. The single source of truth for
+   * pointer targets (7aa7ca41 AC-UI54): hover, click, double-click, drag-start and the context menu all resolve through it. It is
+   * a CPU nearest-node hit-test (`hit-test.ts`, hit radius `max(drawn radius, MIN_HIT_RADIUS_PX)`), never the renderer's
+   * WebGL picking buffer.
+   */
+  pickNode(x: number, y: number): NodeId | null;
   screenshot?(): Promise<Blob>;
 }
 

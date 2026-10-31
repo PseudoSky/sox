@@ -5,6 +5,7 @@
 import type { NodeId } from '@adhd/sox-graph-source/wire';
 import type { CameraState } from '../../state/types';
 import { nearestInDirection } from './geometry';
+import { hitTest, type HitPoint } from './hit-test';
 import {
   webgl2UnavailableError,
   type Direction,
@@ -54,6 +55,9 @@ export class MockRendererAdapter implements RendererAdapter {
   destroyCount = 0;
   private camera: CameraState = { x: 0.5, y: 0.5, ratio: 1, angle: 0 };
   private events: RendererEvents | null = null;
+  private hovered: NodeId | null = null;
+  /** Node a pointer-down picked (the drag-start target), until `emit.dragEnd` or the next pointer-down. */
+  dragTarget: NodeId | null = null;
 
   constructor(private readonly options: MockRendererOptions = {}) {
     this.capabilities = {
@@ -94,6 +98,8 @@ export class MockRendererAdapter implements RendererAdapter {
     this.nodes.clear();
     this.edges.clear();
     this.hulls = [];
+    this.hovered = null;
+    this.dragTarget = null;
   }
 
   apply(delta: GraphDelta): void {
@@ -184,6 +190,20 @@ export class MockRendererAdapter implements RendererAdapter {
     return nearestInDirection(this.nodePositions(), from, dir);
   }
 
+  /** CPU hit-test over the nodes as projected by `graphToViewport` (identity unless `options.viewport` is set). */
+  pickNode(x: number, y: number): NodeId | null {
+    this.record('pickNode', x, y);
+    if (!this.mounted) return null;
+    const points: HitPoint[] = [];
+    let order = 0;
+    for (const [id, n] of this.nodes) {
+      order++;
+      const v = this.graphToViewport(n);
+      points.push({ id, x: v.x, y: v.y, drawnRadius: n.size, zIndex: 0, order, meta: n.meta });
+    }
+    return hitTest(points, x, y);
+  }
+
   // ---- test controls: fire the renderer events a real adapter would emit ----
   emit = {
     click: (id: NodeId, mods: { shift?: boolean; meta?: boolean } = {}): void =>
@@ -197,5 +217,44 @@ export class MockRendererAdapter implements RendererAdapter {
       this.events?.onCameraChange({ ...c });
     },
     contextLost: (): void => this.events?.onContextLost(),
+  };
+
+  /**
+   * Pointer helpers that behave like a real adapter: every node target is resolved by `pickNode` at the given canvas-relative
+   * position (7aa7ca41 AC-UI54), then reported through the same events. `move` fires `onNodeHover` only when the picked node
+   * changes. Each returns the node the pointer resolved to.
+   */
+  pointer = {
+    move: (x: number, y: number, clientX: number = x, clientY: number = y): NodeId | null => {
+      const id = this.pickNode(x, y);
+      if (id !== this.hovered) {
+        this.hovered = id;
+        this.events?.onNodeHover(id, clientX, clientY);
+      }
+      return id;
+    },
+    leave: (): void => {
+      if (this.hovered === null) return;
+      this.hovered = null;
+      this.events?.onNodeHover(null, 0, 0);
+    },
+    click: (x: number, y: number, mods: { shift?: boolean; meta?: boolean } = {}): NodeId | null => {
+      const id = this.pickNode(x, y);
+      if (id === null) this.events?.onStageClick();
+      else this.events?.onNodeClick(id, { shift: mods.shift === true, meta: mods.meta === true });
+      return id;
+    },
+    doubleClick: (x: number, y: number): NodeId | null => {
+      const id = this.pickNode(x, y);
+      if (id !== null) this.events?.onNodeDoubleClick(id);
+      return id;
+    },
+    /** Pointer-down: the node a drag would start on (null = a stage pan). */
+    down: (x: number, y: number): NodeId | null => {
+      this.dragTarget = this.pickNode(x, y);
+      return this.dragTarget;
+    },
+    /** Right-click / long-press target: the node the context menu would open for. */
+    contextMenu: (x: number, y: number): NodeId | null => this.pickNode(x, y),
   };
 }
