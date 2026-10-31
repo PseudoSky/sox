@@ -234,13 +234,26 @@ describe('capabilities and settings', () => {
     expect(visibility({ labelVisibility: 'hidden' }, { isHovered: false })).toBe('hidden');
   });
 
-  it('7aa7ca41 AC-G41 edges are hidden while the camera moves by default, and a measurement can turn that off', () => {
+  it('7aa7ca41 AC-G41 / AC-UI12 edges are hidden while the camera moves by default, and a measurement can turn that off', () => {
     mount();
     expect(sigma.opts.settings['hideEdgesOnMove']).toBe(true);
     adapter.destroy();
     adapter = createSigmaAdapter({ hideEdgesOnMove: false });
     adapter.mount(document.createElement('div'), noopEvents(), CONTRACT_THEME);
     expect((fake.FakeSigma.instances.at(-1) as InstanceType<typeof fake.FakeSigma>).opts.settings['hideEdgesOnMove']).toBe(false);
+  });
+});
+
+describe('picking resolution (config pin)', () => {
+  // Tier: unit / contract CONFIG PIN against the fake sigma. It pins the constructor option only; it cannot show that picking
+  // works (jsdom has no WebGL). The behavioural proof is the tier-P AC-G44 hit-rate check (perf/run.mjs): ratio 2 -> 0.317, ratio 1 -> 0.95.
+  it('f67d20a8 (736d9428) AC-G44 sigma is built with pickingDownSizingRatio 1, and the option can override it', () => {
+    mount();
+    expect(sigma.opts.settings['pickingDownSizingRatio']).toBe(1);
+    adapter.destroy();
+    adapter = createSigmaAdapter({ pickingDownSizingRatio: 2 });
+    adapter.mount(document.createElement('div'), noopEvents(), CONTRACT_THEME);
+    expect((fake.FakeSigma.instances.at(-1) as InstanceType<typeof fake.FakeSigma>).opts.settings['pickingDownSizingRatio']).toBe(2);
   });
 });
 

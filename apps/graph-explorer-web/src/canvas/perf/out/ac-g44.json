@@ -3,12 +3,12 @@
   "method": "Real mouse input over CDP on the real GraphCanvas + sigma adapter in Chrome; counters are the adapter's apply() calls and sigma's own refresh / scheduleRender / afterRender, tallied in entry.tsx",
   "host": {
     "loadavg": [
-      8.2,
-      12.3,
-      14.4
+      12,
+      15.1,
+      16.1
     ],
     "cpus": 10,
-    "power": "Now drawing from 'AC Power' | -InternalBattery-0 (id=8061027) 44%; charging; 1:57 remaining present: true"
+    "power": "Now drawing from 'AC Power' | -InternalBattery-0 (id=8061027) 85%; charging; 0:49 remaining present: true"
   },
   "scenario": "lod1500-hide-on-move",
   "fixture": {
@@ -28,12 +28,21 @@
     "select": 0,
     "lodChanges": 0
   },
+  "picking": {
+    "ratioParam": "shipped (1)",
+    "lod": 1,
+    "dpr": 1,
+    "aimed": 60,
+    "resolvedToThatNode": 57,
+    "resolvedNull": 2,
+    "resolvedAnotherNode": 1,
+    "hitRate": 0.95
+  },
   "hover": {
-    "candidates": 136,
-    "attempts": 83,
-    "landed": 30,
-    "hitRate": 0.36,
-    "tooltipsShown": 28,
+    "aimed": 60,
+    "landed": 58,
+    "hitRate": 0.967,
+    "tooltipsShown": 57,
     "counters": {
       "apply": 0,
       "applyMs": 0,
@@ -41,33 +50,35 @@
       "updateNodes": 0,
       "addEdges": 0,
       "refresh": 0,
-      "scheduleRender": 60,
-      "render": 60,
-      "hover": 30,
+      "scheduleRender": 120,
+      "render": 119,
+      "hover": 60,
       "select": 0,
       "lodChanges": 0
     }
   },
   "selection": {
-    "clicks": 10,
+    "aimed": 60,
+    "selected": 58,
+    "hitRate": 0.967,
     "counters": {
-      "apply": 10,
-      "applyMs": 14.5,
+      "apply": 60,
+      "applyMs": 28.1,
       "addNodes": 0,
-      "updateNodes": 3102,
+      "updateNodes": 6771,
       "addEdges": 0,
       "refresh": 0,
-      "scheduleRender": 10390,
-      "render": 28,
-      "hover": 9,
-      "select": 9,
+      "scheduleRender": 21893,
+      "render": 176,
+      "hover": 58,
+      "select": 58,
       "lodChanges": 0
     },
     "selectToRenderMs": {
-      "n": 9,
-      "median": 7.5,
-      "p95": 23,
-      "max": 23
+      "n": 58,
+      "median": 6.8,
+      "p95": 11.4,
+      "max": 21.5
     }
   },
   "focusLabels": {
@@ -82,5 +93,14 @@
       "outsideViewport": 0,
       "notLabelledAtA": 76
     }
+  },
+  "knownLimitationLod0": {
+    "lod": 0,
+    "aimed": 150,
+    "resolvedToThatNode": 1,
+    "hitRate": 0.007,
+    "dpr": 1,
+    "pickingDownSizingRatio": 1,
+    "note": "size-2 floor at LOD 0 (render-model.ts); not asserted, tracked as a design decision"
   }
 }

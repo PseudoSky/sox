@@ -29,7 +29,10 @@ import { build } from 'vite';
 import { chromium } from 'playwright-core';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const OUT = resolve(HERE, 'out');
+// GX_OUT redirects the json records (a red/diagnostic run must not overwrite the committed evidence); GX_PICKING=<n> loads the
+// lod1500 page with sigma's `pickingDownSizingRatio: n` (unset = the shipped value, 1).
+const OUT = process.env.GX_OUT ? resolve(process.env.GX_OUT) : resolve(HERE, 'out');
+const PICKING = process.env.GX_PICKING ? Number(process.env.GX_PICKING) : null;
 mkdirSync(OUT, { recursive: true });
 const CHROME = process.env.GX_CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const MIN_FPS = 30;
@@ -81,7 +84,7 @@ async function openPage(browser, query = '') {
   const logs = [];
   page.on('console', (m) => logs.push(`${m.type()}: ${m.text()}`));
   page.on('pageerror', (e) => logs.push(`pageerror: ${e.message}`));
-  await page.goto(base + query);
+  await page.goto(base + query + (PICKING !== null && query.startsWith('?scenario=lod1500') ? `&picking=${PICKING}` : ''));
   await page.waitForFunction(() => window.__ready === true, null, { timeout: 90000 });
   return { page, logs };
 }
@@ -277,7 +280,13 @@ async function runScenario(sc) {
 }
 
 // ---- AC-G44 / AC-UI6: hover, selection and focus-level labels with real input on the lod1500 page -----------------
-const HOVER_GOAL = 30;
+// 736d9428 red -> green (lod1500 page, LOD 1, dpr 1, 60 arbitrary node centres, sigma.getHitAtPosition):
+//   pickingDownSizingRatio 2 (sigma default): getHitAtPosition 19/60 (0.317), real hover 20/60 (0.333), real click 19/60 (0.317) -> FAIL (>= 0.9 required)
+//   pickingDownSizingRatio 1 (shipped):       getHitAtPosition 57/60 (0.95), real hover 58/60 (0.967), real click 58/60 (0.967) -> PASS
+// Reproduce the red run: GX_ONLY=lod1500-hide-on-move GX_PICKING=2 GX_OUT=<scratch dir> node src/canvas/perf/run.mjs
+const SAMPLE = 60;
+const HIT_RATE_MIN = 0.9;
+const CLICK_SETTLE_MS = 360;
 async function runInteractions(page, sc, snap, setCam) {
   console.log(`--- interactions on ${sc.id}`);
   const out = {};
@@ -306,16 +315,28 @@ async function runInteractions(page, sc, snap, setCam) {
   const idle0 = await snap(); await page.waitForTimeout(1500); const idle1 = await snap();
   out.idleBaseline1500ms = diff(idle0, idle1);
 
-  // hover: enter and leave `targets.length` nodes with real mouse moves
+  // hover: enter and leave EVERY arbitrary target with real mouse moves. No candidate is pre-screened and none is retried:
+  // 736d9428 was a picking framebuffer at 1/2 resolution that answered null for ~2 of 3 aimed centres, and the earlier loop
+  // (try candidates until 30 landed) hid it. The first GOAL targets in viewport order are the sample; the hit rate is over all of them.
+  const sample = targets.slice(0, SAMPLE);
+  const hitOf = (t) => page.evaluate(([x, y]) => window.__gx.hitAt({ x, y }), [t.x - stage.left, t.y - stage.top]);
+  // sigma's own picking read at every aimed centre (what getHitAtPosition resolves, before any event plumbing)
+  let pickHits = 0; let pickNull = 0; let pickOther = 0;
+  for (const t of sample) {
+    const hit = await hitOf(t);
+    if (hit === null) pickNull++;
+    else if (hit.kind === 'node' && hit.key === t.id) pickHits++;
+    else pickOther++;
+  }
+  out.picking = { ratioParam: PICKING ?? 'shipped (1)', lod: await page.evaluate(() => window.__gx.lod), dpr: await page.evaluate(() => window.devicePixelRatio), aimed: sample.length, resolvedToThatNode: pickHits, resolvedNull: pickNull, resolvedAnotherNode: pickOther, hitRate: +(pickHits / sample.length).toFixed(3) };
+  check('AC-G44', sample.length >= 60, `picking: ${sample.length} arbitrary node centres aimed at (need >= 60), none pre-screened`);
+  check('AC-G44', out.picking.lod === 1 && out.picking.dpr === 1, `picking: measured at LOD ${out.picking.lod}, devicePixelRatio ${out.picking.dpr} (need LOD 1, dpr 1)`);
+  check('AC-G44', out.picking.hitRate >= HIT_RATE_MIN, `picking: sigma.getHitAtPosition returned the aimed node at ${pickHits} of ${sample.length} centres (hit rate ${out.picking.hitRate}; ${pickNull} null, ${pickOther} another node; need >= ${HIT_RATE_MIN}; pickingDownSizingRatio ${PICKING ?? 1})`);
+
   let tooltips = 0;
-  let attempts = 0;
   const landed = [];
   const h0 = await snap();
-  // Sigma resolves the node under the pointer itself and does not report a hit for every aimed node centre (see
-  // `hitRate`), so candidates are tried in order until HOVER_GOAL of them registered; the attempts are reported.
-  for (const t of targets) {
-    if (landed.length >= HOVER_GOAL) break;
-    attempts++;
+  for (const t of sample) {
     const before = (await snap()).hover;
     await page.mouse.move(t.x - 7, t.y - 7);
     await page.mouse.move(t.x, t.y, { steps: 4 });
@@ -329,32 +350,35 @@ async function runInteractions(page, sc, snap, setCam) {
   }
   await page.waitForTimeout(300);
   const h1 = await snap();
-  out.hover = { candidates: targets.length, attempts, landed: landed.length, hitRate: +(landed.length / attempts).toFixed(2), tooltipsShown: tooltips, counters: diff(h0, h1) };
+  out.hover = { aimed: sample.length, landed: landed.length, hitRate: +(landed.length / sample.length).toFixed(3), tooltipsShown: tooltips, counters: diff(h0, h1) };
   const hd = out.hover.counters;
-  check('AC-G44', landed.length >= HOVER_GOAL, `hover: ${landed.length} of ${attempts} aimed node centres registered a sigma hover (hit rate ${out.hover.hitRate}), ${hd.hover} hover events reached the canvas, ${tooltips} tooltips appeared`);
+  check('AC-G44', out.hover.hitRate >= HIT_RATE_MIN, `hover: ${landed.length} of ${sample.length} aimed node centres registered a sigma hover through real mouse input (hit rate ${out.hover.hitRate}, need >= ${HIT_RATE_MIN}), ${hd.hover} hover events reached the canvas, ${tooltips} tooltips appeared`);
   check('AC-G44', hd.apply === 0, `hover/leave over ${landed.length} nodes caused ${hd.apply} graph applies on the real sigma adapter (baseline idle: ${out.idleBaseline1500ms.apply}); the whole graph is not redrawn`);
   check('AC-G44', hd.refresh === 0 && hd.addNodes === 0 && hd.updateNodes === 0, `hover/leave caused ${hd.refresh} full sigma refresh() calls and ${hd.addNodes + hd.updateNodes} node writes (idle baseline: ${out.idleBaseline1500ms.refresh} / ${out.idleBaseline1500ms.updateNodes})`);
   check('AC-G44', hd.render <= out.idleBaseline1500ms.render + 6 * hd.hover, `hover/leave caused ${hd.render} sigma renders over ${hd.hover} hover events (idle baseline ${out.idleBaseline1500ms.render} per 1.5 s; bound: baseline + 6 per hover event)`);
   check('AC-G44', tooltips >= Math.floor(landed.length * 0.9), `hover: ${tooltips} of ${landed.length} registered hovers showed the tooltip (the pipeline sigma -> HoverController -> NodeTooltip works in a real browser)`);
 
-  // selection: click nodes; each selection is one delta, never a full refresh
-  const sel = landed.slice(0, 10);
+  // selection: click the same arbitrary nodes; each selection is one delta, never a full refresh. sigma holds `clickNode` for
+  // its double-click timeout (see CLICK_SETTLE_MS), so each click waits that long after mouse up before it is judged.
   const s0 = await snap();
-  for (const t of sel) {
+  let clicked = 0;
+  for (const t of sample) {
+    const before = (await snap()).select;
     await page.mouse.move(t.x - 7, t.y - 7);
     await page.mouse.move(t.x, t.y, { steps: 4 });
     await page.waitForTimeout(120); // sigma resolves the node under the pointer from the last move
     await page.mouse.down(); await page.mouse.up();
-    await page.waitForTimeout(300);
+    await page.waitForTimeout(CLICK_SETTLE_MS);
+    if ((await snap()).select > before) clicked++;
   }
   await page.mouse.click(park.x, park.y); await page.waitForTimeout(300);
   const s1 = await snap();
   const latencies = await page.evaluate(() => window.__gx.selectLatencies());
-  out.selection = { clicks: sel.length, counters: diff(s0, s1), selectToRenderMs: latencies.length ? { n: latencies.length, median: r2(median(latencies)), p95: r2(pct(latencies, 0.95)), max: r2(Math.max(...latencies)) } : null };
+  out.selection = { aimed: sample.length, selected: clicked, hitRate: +(clicked / sample.length).toFixed(3), counters: diff(s0, s1), selectToRenderMs: latencies.length ? { n: latencies.length, median: r2(median(latencies)), p95: r2(pct(latencies, 0.95)), max: r2(Math.max(...latencies)) } : null };
   const sd = out.selection.counters;
-  check('AC-G44', sd.select >= sel.length - 1, `selection: ${sd.select} of ${sel.length} clicks selected a node through real input`);
+  check('AC-G44', out.selection.hitRate >= HIT_RATE_MIN, `selection: ${clicked} of ${sample.length} real clicks on aimed node centres selected a node (hit rate ${out.selection.hitRate}, need >= ${HIT_RATE_MIN}; ${CLICK_SETTLE_MS} ms after mouse up)`);
   check('AC-G44', sd.refresh === 0, `selection caused ${sd.refresh} full sigma refresh() calls`);
-  check('AC-G44', sd.apply >= sd.select && sd.apply <= 2 * sel.length + 2, `selection: ${sd.apply} applies for ${sd.select} selections + 1 deselect (${sd.updateNodes} node updates in total, ${r2(sd.applyMs)} ms inside adapter.apply)`);
+  check('AC-G44', sd.apply >= sd.select && sd.apply <= 2 * sample.length + 2, `selection: ${sd.apply} applies for ${sd.select} selections + 1 deselect (${sd.updateNodes} node updates in total, ${r2(sd.applyMs)} ms inside adapter.apply)`);
   if (out.selection.selectToRenderMs) console.log(`    select -> next sigma render: ${JSON.stringify(out.selection.selectToRenderMs)} ms`);
 
   // focus-level labels follow the camera (M1) in a real renderer
@@ -375,6 +399,28 @@ async function runInteractions(page, sc, snap, setCam) {
   check('AC-UI6', A.lod === 3 && B.lod === 3, `focus labels: both probes ran at LOD ${A.lod} / ${B.lod} (derived from the real camera mirror)`);
   check('AC-G43', A.labelled > 0 && A.labelled <= 150 && B.labelled > 0 && B.labelled <= 150, `focus labels: ${A.labelled} then ${B.labelled} labelled nodes (<= 150)`);
   check('AC-G43', A.outside === 0 && B.outside === 0 && fresh > 0, `focus labels follow the camera in real sigma: ${B.outside} labelled nodes outside the viewport after the pan, ${fresh} nodes newly labelled that were not at the first position`);
+  // Known limitation, measured not asserted: at LOD 0 non-meta nodes are drawn at size max(2, size/2), so a 2 px node is mostly
+  // unpickable even at full-resolution picking. Design decision (size floor vs CPU nearest-node fallback) is routed separately.
+  await setCam({ x: 0.5, y: 0.5, ratio: 2.5, angle: 0 });
+  await page.waitForTimeout(900);
+  const lod0 = await page.evaluate(() => {
+    const a = window.__gx.adapter; const r = document.querySelector('.gx-canvas__stage').getBoundingClientRect();
+    const kept = [];
+    for (const [id, p] of a.nodePositions()) {
+      const c = a.graphToClient(p);
+      if (c.x < r.left + 20 || c.x > r.right - 20 || c.y < r.top + 20 || c.y > r.bottom - 20) continue;
+      if (kept.some((k) => Math.hypot(k.x - c.x, k.y - c.y) < 12)) continue;
+      kept.push({ id, x: c.x - r.left, y: c.y - r.top });
+      if (kept.length >= 150) break;
+    }
+    let hit = 0;
+    for (const k of kept) { const h = window.__gx.hitAt({ x: k.x, y: k.y }); if (h !== null && h.kind === 'node' && h.key === k.id) hit++; }
+    return { lod: window.__gx.lod, aimed: kept.length, resolvedToThatNode: hit };
+  });
+  out.knownLimitationLod0 = { ...lod0, hitRate: lod0.aimed ? +(lod0.resolvedToThatNode / lod0.aimed).toFixed(3) : null, dpr: 1, pickingDownSizingRatio: PICKING ?? 1, note: 'size-2 floor at LOD 0 (render-model.ts); not asserted, tracked as a design decision' };
+  check('AC-G44', lod0.lod === 0 && lod0.aimed >= 60, `LOD-0 limitation probe ran at LOD ${lod0.lod} with ${lod0.aimed} aimed nodes: ${lod0.resolvedToThatNode} resolved (hit rate ${out.knownLimitationLod0.hitRate}); recorded, not asserted`);
+  await setCam({ x: 0.5, y: 0.5, ratio: 1, angle: 0 });
+  await page.waitForTimeout(500);
   record('ac-g44', {
     ac: '7aa7ca41 AC-G44 / AC-UI6 / AC-G43', method: 'Real mouse input over CDP on the real GraphCanvas + sigma adapter in Chrome; counters are the adapter\'s apply() calls and sigma\'s own refresh / scheduleRender / afterRender, tallied in entry.tsx',
     host: { ...load, power }, scenario: sc.id, fixture: { nodes: 1500, edges: 3600 }, ...out,

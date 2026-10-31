@@ -59,6 +59,8 @@ export interface PerfGlobals {
   labelled: () => string[];
   /** ms from each `onSelect` to the next finished sigma render. */
   selectLatencies: () => number[];
+  /** sigma's own picking read (`getHitAtPosition`) at a viewport position relative to the stage. */
+  hitAt: (p: { x: number; y: number }) => { kind: string; key: string } | null;
   hideEdgesOnMove: boolean;
 }
 export interface ContractResult {
@@ -135,18 +137,25 @@ interface Instrumented {
   visibleEdges: () => number;
   labelled: () => string[];
   selectLatencies: number[];
+  /** sigma's own picking read at a viewport position (relative to the stage); null before mount. */
+  hitAt: (p: { x: number; y: number }) => { kind: string; key: string } | null;
   /** Called by the page when the user selects; the next finished render closes the latency sample. */
   markSelect: () => void;
 }
 
 /** A sigma adapter whose `apply` is timed and whose deltas are tallied, with sigma's own refresh / render calls counted. */
 function instrumentedAdapter(hideEdgesOnMove: boolean): Instrumented {
+  const picking = Number(new URLSearchParams(location.search).get('picking') ?? '');
   const counters: PerfSnapshot = { apply: 0, applyMs: 0, addNodes: 0, updateNodes: 0, addEdges: 0, refresh: 0, scheduleRender: 0, render: 0, hover: 0, select: 0, lodChanges: 0 };
   const selectLatencies: number[] = [];
+  const hitFn: { current: ((p: { x: number; y: number }) => { kind: string; key: string } | null) | null } = { current: null };
   let selectAt: number | null = null;
   const adapter = createSigmaAdapter({
     hideEdgesOnMove,
+    // `?picking=2` reproduces sigma's default for the AC-G44 red run; absent, the shipped value (1) applies.
+    ...(picking > 0 ? { pickingDownSizingRatio: picking } : {}),
     probe: {
+      hitTest: (hit) => void (hitFn.current = hit),
       refresh: () => void counters.refresh++,
       scheduleRender: () => void counters.scheduleRender++,
       render: () => {
@@ -182,6 +191,7 @@ function instrumentedAdapter(hideEdgesOnMove: boolean): Instrumented {
     visibleEdges: () => [...hiddenEdge.values()].filter((h) => !h).length,
     labelled: () => [...labelledNodes],
     selectLatencies,
+    hitAt: (p) => hitFn.current?.(p) ?? null,
     markSelect: () => {
       selectAt = performance.now();
     },
@@ -201,6 +211,7 @@ function installGlobals(scenario: string, fx: PerfFixture, inst: Instrumented, h
     visibleEdges: inst.visibleEdges,
     labelled: inst.labelled,
     selectLatencies: () => [...inst.selectLatencies],
+    hitAt: inst.hitAt,
     hideEdgesOnMove,
   };
 }

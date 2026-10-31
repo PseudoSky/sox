@@ -81,6 +81,11 @@ export interface SigmaProbe {
   scheduleRender(): void;
   /** One finished sigma render (the `afterRender` event). */
   render(): void;
+  /**
+   * Hands the harness sigma's own picking read (`getHitAtPosition`, a viewport position inside the container -> the topmost
+   * pickable hit, or null), so it can ask "which node does sigma resolve here" without going through mouse events.
+   */
+  hitTest?(hit: (p: { x: number; y: number }) => { kind: string; key: string } | null): void;
 }
 
 export interface SigmaAdapterOptions {
@@ -89,6 +94,12 @@ export interface SigmaAdapterOptions {
    * behaviour; a frame-rate measurement sets `false` to time frames with the edges drawn.
    */
   hideEdgesOnMove?: boolean;
+  /**
+   * Resolution divisor of sigma's picking framebuffer. The shipped value is 1 (full resolution); sigma's own default is 2,
+   * which leaves a size-3 node (LOD 1) a 0-4 css px^2 pickable footprint at dpr 1. Exposed only so the tier-P harness can
+   * reproduce the defect (red run); nothing in the app passes it.
+   */
+  pickingDownSizingRatio?: number;
   probe?: SigmaProbe;
 }
 
@@ -206,7 +217,17 @@ class SigmaAdapter implements RendererAdapter {
         },
         stage: { background: () => self.theme?.bg ?? '#ffffff' },
       },
-      settings: { renderEdgeLabels: false, enableNodeDrag: true, hideEdgesOnMove: this.options.hideEdgesOnMove ?? true },
+      settings: {
+        renderEdgeLabels: false,
+        enableNodeDrag: true,
+        hideEdgesOnMove: this.options.hideEdgesOnMove ?? true,
+        // 736d9428 (HIGH): sigma 4 resolves hover and click by reading ONE pixel of a picking framebuffer rendered at
+        // 1/pickingDownSizingRatio resolution, and its default is 2. A size-3 node (LOD 1, render-model.ts importance 0 -> 3)
+        // then owns a 0-4 css px^2 footprint at dpr 1. Measured in Chrome (tier-P, 1,500-node window, LOD 1, dpr 1, 40 aimed
+        // node centres): ratio 2 -> 11/40 hover and 11/40 click; ratio 1 -> 38/40 and 38/40. Full-resolution picking costs
+        // frame time only in the picking pass; AC-G41 is re-measured at ratio 1 (perf/out/ac-g41.json).
+        pickingDownSizingRatio: this.options.pickingDownSizingRatio ?? 1,
+      },
     });
     this.sigma = sigma;
     this.attachProbe(sigma);
@@ -268,6 +289,8 @@ class SigmaAdapter implements RendererAdapter {
   private attachProbe(sigma: Sigma<NodeAttrs, EdgeAttrs>): void {
     const probe = this.options.probe;
     if (probe === undefined) return;
+    // `getHitAtPosition` is public at runtime but private in sigma's typings; the harness is its only caller.
+    probe.hitTest?.((p) => (sigma as unknown as { getHitAtPosition(p: { x: number; y: number }): { kind: string; key: string } | null }).getHitAtPosition(p));
     const refresh = sigma.refresh.bind(sigma);
     sigma.refresh = (...args: Parameters<typeof sigma.refresh>) => {
       probe.refresh();
