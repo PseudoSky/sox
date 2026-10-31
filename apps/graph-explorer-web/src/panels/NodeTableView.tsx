@@ -8,7 +8,7 @@
  * Selection is the shared store selection, so the canvas and the table always agree.
  */
 import type { NodeId, WireNode } from '@adhd/sox-graph-source/wire';
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactElement } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactElement } from 'react';
 import { formatCount } from './format';
 import { ShapeIcon } from './ShapeIcon';
 import type { StyleBook } from './style-book';
@@ -79,13 +79,26 @@ export function NodeTableView(props: NodeTableViewProps): ReactElement {
   const [active, setActive] = useState(0);
   const [pendingFocus, setPendingFocus] = useState<number | null>(null);
 
-  const viewport = gridRef.current?.clientHeight || FALLBACK_VIEWPORT_PX;
+  const [measured, setMeasured] = useState(0);
+  const viewport = measured || FALLBACK_VIEWPORT_PX;
   const first = Math.max(0, Math.floor(scrollTop / ROW_HEIGHT_PX) - TABLE_OVERSCAN);
   const last = Math.min(sorted.length - 1, Math.ceil((scrollTop + viewport) / ROW_HEIGHT_PX) + TABLE_OVERSCAN);
   const activeIndex = Math.min(active, Math.max(0, sorted.length - 1));
   // After a mouse scroll the active row may be unmounted; the nearest mounted row then holds the tab stop so the
   // grid stays reachable with Tab.
   const tabStop = Math.max(first, Math.min(last, activeIndex));
+
+  // The grid's real height drives the row window: measured once on mount and again whenever it resizes. Without a
+  // ResizeObserver (old engines, jsdom) the one measurement stands.
+  useLayoutEffect(() => {
+    const grid = gridRef.current;
+    if (grid === null) return;
+    setMeasured(grid.clientHeight);
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => setMeasured(grid.clientHeight));
+    observer.observe(grid);
+    return () => observer.disconnect();
+  }, []);
 
   // Follow the shared selection: the row of the selected node becomes the focus target. Only a CHANGE of selection
   // re-anchors; a background update of the rows (a new array, a re-sort) must not snap the keyboard anchor away.

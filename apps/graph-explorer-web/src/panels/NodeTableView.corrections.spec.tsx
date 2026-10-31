@@ -7,7 +7,7 @@
  */
 import type { WireNode } from '@adhd/sox-graph-source/wire';
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SCHEMA, node } from '../test/builders';
 import { NodeTableView, ROW_HEIGHT_PX, type NodeTableViewProps } from './NodeTableView';
 import { createStyleBook } from './style-book';
@@ -152,5 +152,46 @@ describe('NodeTableView row keys and the nested Expand button', () => {
     vi.mocked(p.onSelect).mockClear();
     expect(fireEvent.keyDown(screen.getByRole('button', { name: 'Expand Row 002' }), { key: ' ' })).toBe(true);
     expect(p.onSelect).not.toHaveBeenCalled();
+  });
+});
+
+describe('NodeTableView viewport measurement', () => {
+  const realRO = globalThis.ResizeObserver;
+  afterEach(() => {
+    globalThis.ResizeObserver = realRO;
+    vi.restoreAllMocks();
+  });
+
+  it('graph-ui-5 blind-review PAN-AC2 a taller measured grid grows the row window; the observer disconnects on unmount', () => {
+    let callback: ResizeObserverCallback = () => undefined;
+    const disconnect = vi.fn();
+    class FakeRO {
+      constructor(cb: ResizeObserverCallback) {
+        callback = cb;
+      }
+      observe = vi.fn();
+      unobserve = vi.fn();
+      disconnect = disconnect;
+    }
+    globalThis.ResizeObserver = FakeRO as unknown as typeof ResizeObserver;
+    let height = 0;
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(() => height);
+
+    const { unmount } = render(<NodeTableView {...props()} />);
+    const mounted = (): number => screen.getAllByRole('row').filter((r) => r.hasAttribute('data-row-index')).length;
+    const before = mounted();
+    height = 3200; // 100 rows tall
+    act(() => callback([], {} as ResizeObserver));
+    expect(mounted()).toBeGreaterThan(before + 50);
+    unmount();
+    expect(disconnect).toHaveBeenCalledTimes(1);
+  });
+
+  it('graph-ui-5 blind-review PAN-AC2 renders without a ResizeObserver using the one-off measurement', () => {
+    // @ts-expect-error simulate an environment without ResizeObserver
+    delete globalThis.ResizeObserver;
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(() => 3200);
+    render(<NodeTableView {...props()} />);
+    expect(screen.getAllByRole('row').filter((r) => r.hasAttribute('data-row-index')).length).toBeGreaterThan(50);
   });
 });

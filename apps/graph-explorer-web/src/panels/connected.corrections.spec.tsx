@@ -31,7 +31,7 @@ async function withSource(h: ReturnType<typeof renderPanel>): Promise<void> {
 }
 
 describe('NodeInspectorConnected', () => {
-  it('1fdcd72f AC-G46 keeps "This node no longer exists" visible instead of dropping the selection', async () => {
+  it('graph-ui-5 blind-review PAN-AC3 1fdcd72f AC-G46 keeps "This node no longer exists" visible instead of dropping the selection', async () => {
     const h = renderPanel(<NodeInspectorConnected />, {
       api: {
         getNode: async () => {

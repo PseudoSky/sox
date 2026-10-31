@@ -168,3 +168,46 @@ describe('SourcePicker accessibility', () => {
     expect(await seriousViolations(v.container)).toEqual([]);
   });
 });
+
+describe('SourcePicker keyboard drafts', () => {
+  it('graph-ui-5 blind-review PAN-AC1 a type-ahead letter is a draft: no onSelect until Enter, blur or pointer commit', () => {
+    const { onSelect } = view();
+    const select = screen.getByRole('combobox', { name: 'Source' });
+    fireEvent.keyDown(select, { key: 'b' });
+    fireEvent.change(select, { target: { value: 'backlog' } });
+    fireEvent.keyUp(select, { key: 'b' });
+    expect(onSelect).not.toHaveBeenCalled();
+    expect(select).toHaveValue('backlog');
+    fireEvent.keyDown(select, { key: 'Enter' });
+    expect(onSelect).toHaveBeenCalledTimes(1);
+    expect(onSelect).toHaveBeenCalledWith('backlog');
+  });
+
+  it('graph-ui-5 blind-review PAN-AC1 a type-ahead draft commits on blur and is abandoned by Escape', () => {
+    const { onSelect } = view();
+    const select = screen.getByRole('combobox', { name: 'Source' });
+    fireEvent.keyDown(select, { key: 'b' });
+    fireEvent.change(select, { target: { value: 'backlog' } });
+    fireEvent.keyUp(select, { key: 'b' });
+    fireEvent.keyDown(select, { key: 'Escape' });
+    expect(select).toHaveValue('memory');
+    expect(onSelect).not.toHaveBeenCalled();
+    fireEvent.keyDown(select, { key: 'c' });
+    fireEvent.change(select, { target: { value: 'backlog' } });
+    fireEvent.keyUp(select, { key: 'c' });
+    fireEvent.blur(select);
+    expect(onSelect).toHaveBeenCalledWith('backlog');
+  });
+
+  it('graph-ui-5 blind-review PAN-AC1 navigation keys still draft and a pointer choice still commits at once', () => {
+    const { onSelect } = view();
+    const select = screen.getByRole('combobox', { name: 'Source' });
+    fireEvent.keyDown(select, { key: 'ArrowDown' });
+    fireEvent.change(select, { target: { value: 'backlog' } });
+    fireEvent.keyUp(select, { key: 'ArrowDown' });
+    expect(onSelect).not.toHaveBeenCalled();
+    fireEvent.keyDown(select, { key: 'Escape' });
+    fireEvent.change(select, { target: { value: 'backlog' } });
+    expect(onSelect).toHaveBeenCalledWith('backlog');
+  });
+});

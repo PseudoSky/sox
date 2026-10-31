@@ -27,7 +27,6 @@ function Host(props: { onPick?: (h: SearchHit) => void; supported?: boolean; onR
     <SearchBox
       sourceId="s"
       supported={props.supported ?? true}
-     
       value={value}
       onValueChange={setValue}
       onPick={props.onPick ?? (() => undefined)}

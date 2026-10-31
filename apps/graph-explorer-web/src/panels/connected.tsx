@@ -345,14 +345,14 @@ export function NodeInspectorConnected(): ReactElement {
   });
   const [pending, setPending] = useState<NodeId | null>(null);
 
+  // E_NOT_FOUND ("This node no longer exists", UI-SPEC-states section 4): the selection is kept so the inspector can
+  // keep saying so; the next selection or Close replaces it.
   const query = {
     status: detail.isPending ? (detail.fetchStatus === 'idle' ? ('idle' as const) : ('loading' as const)) : detail.isError ? ('error' as const) : ('success' as const),
     ...(detail.data !== undefined && { data: detail.data }),
     ...(detail.isError && { error: toUiError(detail.error) }),
   };
 
-  // E_NOT_FOUND ("This node no longer exists", UI-SPEC-states section 4): the selection is kept so the inspector can
-  // keep saying so; the next selection or Close replaces it.
   const focusToken = useSyncExternalStore(subscribeInspectorFocus, readInspectorFocusRequests, readInspectorFocusRequests);
 
   // Closing returns focus to whatever had it when the node was opened. A selection made while nothing held focus (a

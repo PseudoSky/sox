@@ -11,7 +11,7 @@ export function formatClock(epochMs: number): string {
   return `${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`;
 }
 
-/** An ISO timestamp is shown as the server sent it, so the text never depends on the viewer's time zone. */
+/** True when `iso` parses to an instant strictly before `nowMs`; an unparseable timestamp is never past. */
 export function isPast(iso: string, nowMs: number): boolean {
   const t = Date.parse(iso);
   return Number.isFinite(t) && t < nowMs;

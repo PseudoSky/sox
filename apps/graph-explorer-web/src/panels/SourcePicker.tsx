@@ -6,8 +6,9 @@
  *   unavailable  "⚠ unavailable: <code>"       (not selectable: shows code, message and Retry, current graph untouched)
  *
  * A native select fires `change` for every arrow key, which would switch sources (and abort and reload the graph) once
- * per key. A choice made with the keyboard is therefore a draft: Enter or blur commits it, Escape abandons it. A pointer
- * or touch choice (no navigation key held) commits at once.
+ * per key (and so does type-ahead). A choice made with any keyboard key held (arrows, Home / End, paging, type-ahead
+ * letters) is therefore a draft: Enter or blur commits it, Escape abandons it. A pointer or touch choice (no key held)
+ * commits at once.
  */
 import type { SourceId, SourceInfo } from '@adhd/sox-graph-source/wire';
 import { useId, useRef, useState, type KeyboardEvent, type ReactElement } from 'react';
@@ -23,7 +24,8 @@ export interface SourcePickerProps {
   onRetry(): void;
 }
 
-const NAVIGATION_KEYS: ReadonlySet<string> = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown']);
+/** Keys that never start a draft: Enter / Escape / Tab resolve one, and bare modifiers change nothing. */
+const NON_DRAFT_KEYS: ReadonlySet<string> = new Set(['Enter', 'Escape', 'Tab', 'Shift', 'Control', 'Alt', 'Meta']);
 
 export function healthText(s: SourceInfo): string {
   switch (s.health.state) {
@@ -91,7 +93,7 @@ export function SourcePicker(props: SourcePickerProps): ReactElement {
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLSelectElement>): void => {
-    if (NAVIGATION_KEYS.has(e.key)) {
+    if (!NON_DRAFT_KEYS.has(e.key)) {
       keyboardChoice.current = true;
       return;
     }
