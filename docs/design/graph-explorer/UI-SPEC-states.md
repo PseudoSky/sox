@@ -183,8 +183,9 @@ jitter; user-initiated Retry resets the count.
 
 Every node target below (click, shift/cmd-click, double-click, hover, drag-start, right-click/long-press) is resolved by
 the single pure `pickNode(x, y)` (UI-SPEC-components §3) at every LOD. Candidate = minimum `distance / hitRadius` within
-`hitRadius = max(drawnRadius, MIN_HIT_RADIUS_PX = 6 css px)`; ties break by higher `zIndex`, then later draw order, then
-smaller id; a meta-node outranks a regular node on a remaining tie. Hover stays outside React (AC-UI7). Arrow-key
+`hitRadius = max(drawnRadius, MIN_HIT_RADIUS_PX = 6 css px)`; ties break in this order: higher `zIndex`, then a meta-node
+over a regular node, then later draw order, then smaller id (draw order is unique, so a meta rule placed after it could never
+decide anything; meta never overrides an explicit zIndex). Hover stays outside React (AC-UI7). Arrow-key
 `nearestInDirection` is the keyboard path and does not replace pointer hit-testing.
 
 | Gesture | Target | Result |
