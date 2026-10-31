@@ -601,6 +601,7 @@ async function runUi54Combo({ dpr, picking }) {
     : { pointermoves: 0, note: 'the adapter reported no pointer-pick timings (no pickNode path)' };
   check('AC-UI54', times.length > 0 && median(times) < 1, `${tag}: median hit-test time per pointermove ${out.pickMs.median ?? 'n/a'} ms over ${times.length} pointermoves (p95 ${out.pickMs.p95 ?? 'n/a'} ms; need median < 1 ms; timer resolution ${out.pickMs.timerResolutionMs ?? '?'} ms; batched ${out.pickMs.batchedMicrobenchmark?.perCallMs ?? 'n/a'} ms per call)`);
   check('AC-UI54', !logs.some((l) => l.startsWith('error:') || l.startsWith('pageerror:')), `${tag}: no console errors (${logs.length} console lines)`);
+  check('AC-UI54', !logs.some((l) => l.includes('hover resolver not found')), `${tag}: sigma's GPU hover resolver was found and silenced, so only the CPU-picked node draws hovered`);
   out.pass = out.passing === targets.length && targets.length === UI54_TARGETS && times.length > 0 && median(times) < 1 && sd.canvasRenders === 0 && sd.apply === 0 && sd.refresh === 0;
   await page.context().close();
   return out;
@@ -661,6 +662,7 @@ try {
   const results = await c.page.evaluate(() => window.__contract.results);
   for (const r of results) check('AC-UI3', r.ok, `real sigma adapter contract: ${r.name}${r.ok ? '' : ` -- ${r.error}`}`);
   check('AC-UI3', results.length >= 9, `${results.length} contract tests ran against the real sigma adapter`);
+  check('AC-UI54', !c.logs.some((l) => l.includes('hover resolver not found')), `real sigma: the adapter found and silenced sigma's GPU hover resolver on every mount (${c.logs.length} console lines)`);
   record('contract-sigma', { ac: '7aa7ca41 AC-UI3', host: { ...load, gl: glHost }, results });
   await c.page.close();
 
