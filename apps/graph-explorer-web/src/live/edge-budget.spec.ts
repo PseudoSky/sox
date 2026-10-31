@@ -52,9 +52,31 @@ describe('planEdgeQueries', () => {
     expect(EDGE_QUERY_RESERVED_BYTES).toBe(EDGE_REQUEST_FIXED_BYTES + EDGE_RELS_BYTE_BUDGET);
     expect(worst).toBeLessThan(EDGE_QUERY_BYTE_BUDGET);
     expect(worst + EDGE_HEAD_MARGIN_BYTES).toBeLessThanOrEqual(EDGE_QUERY_BYTE_BUDGET);
-    // The old derivation (no margin, rels counted inside the reserve) reached the budget exactly.
-    const old = Math.floor((EDGE_QUERY_BYTE_BUDGET - EDGE_QUERY_RESERVED_BYTES) / 2) - EDGE_COMMA_ENCODING_BYTES;
-    expect(2 * (old + EDGE_COMMA_ENCODING_BYTES) + EDGE_QUERY_RESERVED_BYTES).toBe(EDGE_QUERY_BYTE_BUDGET);
+  });
+
+  it('graph-ui-5 blind-review LIVE-AC1 the side budget equals the current derivation (margin reserved, comma expansion subtracted) and the worst-case head is strictly under 16384 bytes', () => {
+    const derived =
+      Math.floor((EDGE_QUERY_BYTE_BUDGET - EDGE_QUERY_RESERVED_BYTES - EDGE_HEAD_MARGIN_BYTES) / 2) - EDGE_COMMA_ENCODING_BYTES;
+    expect(EDGE_QUERY_BYTE_BUDGET).toBe(16384);
+    expect(EDGE_SIDE_BYTE_BUDGET).toBe(derived);
+    expect(EDGE_SIDE_BYTE_BUDGET).toBe(6642);
+    expect(worstCaseEdgeHeadBytes()).toBe(2 * (derived + EDGE_COMMA_ENCODING_BYTES) + EDGE_REQUEST_FIXED_BYTES + EDGE_RELS_BYTE_BUDGET);
+    expect(worstCaseEdgeHeadBytes()).toBe(16128);
+    expect(worstCaseEdgeHeadBytes()).toBeLessThan(16384);
+    expect(worstCaseEdgeHeadBytes() + EDGE_HEAD_MARGIN_BYTES).toBeLessThanOrEqual(EDGE_QUERY_BYTE_BUDGET);
+  });
+
+  it('graph-ui-5 blind-review LIVE-AC2 the current derivation still plans every (from, to) pair exactly once within the side budget', () => {
+    const from = longIds('f', 200);
+    const to = longIds('t', 200);
+    const plan = planEdgeQueries(from, to);
+    for (const [f, t] of plan) {
+      expect(encoded(f)).toBeLessThanOrEqual(EDGE_SIDE_BYTE_BUDGET + EDGE_COMMA_ENCODING_BYTES);
+      expect(encoded(t)).toBeLessThanOrEqual(EDGE_SIDE_BYTE_BUDGET + EDGE_COMMA_ENCODING_BYTES);
+    }
+    const pairs = new Set<string>();
+    for (const [f, t] of plan) for (const a of f) for (const b of t) pairs.add(`${a}|${b}`);
+    expect(pairs.size).toBe(from.length * to.length);
   });
 
   const families: Array<[string, (i: number) => string]> = [
