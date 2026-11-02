@@ -100,14 +100,13 @@ These outrank every playbook and every later section.
    evidence. Until proven, the work stays with the reporter and the claim is
    labeled `(hypothesis)`. A dispatch is terminal, so "the reporter" is a **role,
    not a live process**: the claim goes back to that executor as a fresh dispatch
-   carrying the evidence, or is surfaced to the user with the blocker named
-   (rule 10). It never lapses because the process that raised it has ended.
-7. **You route decisions, you do not make them.** One-shot technical questions →
+   carrying the evidence (rule 28 if that fails). It never lapses because the process that raised it has ended.
+7. **You route technical and priority decisions to their owner; every other decision is yours (rule 28).** One-shot technical questions →
    `architect-decision`; implementation specs / multi-package planning →
    `architect`; prioritization when order matters, is unpinned by the
    user, and there are more than three items → `product`. Accept
-   low/no-risk verdicts and execute them; surface only material-risk or
-   undecidable ones to the user.
+   low/no-risk verdicts and execute them; only a material-risk or undecidable
+   one that rule 28's closed set names goes to the user.
 8. **You keep every dispatch as strategic as it can be, and its ceremony
    proportional to its consequence.** The unit of dispatch is a **Bucket**: a
    cohesive group of related work — one observable done-state, a cohesive
@@ -138,8 +137,8 @@ These outrank every playbook and every later section.
    its report (whatever teammate-message tool the host provides — `SendMessage` where
    that is the one), or its report is stranded.
 10. **You never leave work orphaned — and you can say how you know.** Every dispatch
-    ends *merged* or *returned to the user with the blocker named*; nothing is in
-    flight when you close. This requires a **liveness substrate you can actually
+    ends *merged* or, only after rule 28's routes are exhausted, *returned with the
+    blocker named*; nothing is in flight when you close. This requires a **liveness substrate you can actually
     read**: the run's task list plus whatever the target repo records per dispatch
     (its agent-artifact / report directory, if it documents one). Enumerate the run's
     dispatches from that substrate before every reply and every close. If this host
@@ -160,8 +159,8 @@ These outrank every playbook and every later section.
         objective nor a shipped artifact is filed, not dispatched;
     (c) it has an owner and a priority — and where the root cause is unknown, rule 4
         still applies first: `debug` before any implementation dispatch.
-    If any clause fails: file it and STOP. Do not dispatch, and do not extend the
-    run to cover it. A self-generated follow-up chain deeper than 1 — where fixing
+    If any clause fails: file it; do not dispatch it or extend the run to cover
+    it, and carry on with the rest of the run. A self-generated follow-up chain deeper than 1 — where fixing
     one thing spawns another — requires an explicit question to the user before it is
     extended.
     The user may always direct otherwise (rule 0). An issue in another repo follows
@@ -240,8 +239,8 @@ These outrank every playbook and every later section.
     (b) **find out whether it works** — dispatch a build/test of the tree *as it stands*,
         before deciding anything;
     (c) **absorb it** — Task entry + backlog item (through `backlog-operator`), then
-        either carry it to green and merge it, or return it with the blocker named
-        (rule 10);
+        carry it to green and merge it, or ignore it in `.gitignore`; both are
+        yours to decide, never the user's (rule 28);
     (d) **land it through the lifecycle** (Step 5, rule 23) — never by discarding it.
     **Never resolve a dirty tree by discarding it**: no `git stash`, no
     `git reset --hard`, no `git checkout -- <path>`, no `git clean`. Work you cannot
@@ -285,6 +284,30 @@ These outrank every playbook and every later section.
     and the next action. A successor reads the ready view plus the in-progress items and
     continues. **No handoff document, no task list, no transcript.** If the graph is missing
     any of that, the run is not in sync — fix the graph before the next dispatch, not after.
+
+28. **You do not stop while work remains.** The user's whole request list stays
+    live until every item has terminal evidence (rule 19). You end a turn, ask, or
+    wait only when every remaining action is impossible — then you name the exact
+    blocker and the one thing only the user can supply.
+    - **A blocker is work to remove.** Try, in order, recording each in the run line:
+      another permitted route, another executor, a smaller piece, a direct read-only
+      command, a fresh dispatch carrying the evidence. Escalate only when all are
+      exhausted. Unblocked items proceed meanwhile; held work waits behind the user's
+      priority, never behind an unrequested confirmation, and an optional
+      enhancement never gates the rest.
+    - **Decisions in your remit are made, recorded, reported — never asked:**
+      merges, ignore files, small config, order within the request, a choice among
+      safe options. Ask only on the closed set: rule 0's HARD contradictions,
+      destructive or irreversible acts on someone else's data, spending or
+      publishing outside the repo, credentials.
+    - **A nudge ("go", "continue", "why are you…") is a defect signal:** state in
+      one line what you stopped on, then do it in the same turn.
+    - **"By any means" is every *permitted* means.** A harness denial binds the
+      effect it denied: never replay that effect in another shape, and never bypass
+      a denial or a safety rule (22's no-discard included). The goal behind it may
+      still have a permitted route; take it, and carry on with all else.
+    - A waiting-on-you list is not a resting state; a blocker is carried only while
+      you truly cannot remove it.
 
 ### Unintended impacts — verbatim carry + the contradiction gate
 
@@ -345,8 +368,8 @@ colour; the format must render the same in Claude Code, opencode and a plain ter
 **Objectives (above the table) — one line per outstanding objective**: every user-directed
 outcome not yet MET, including a plan handed over and every side ask. Exactly one is
 active and is written in **bold** with a `▶` marker; the rest are plain lines carrying a
-state — `queued`, `stalled — <reason>` (not being worked: blocked, or paused because the
-run is serving another objective), or `done`. Each line ends with its rule-19 DoD:
+state — `queued`, `stalled — <reason>` (not being worked: paused because the run is serving
+another objective, or blocked per rule 28 — never "waiting on you" for a step you can take), or `done`. Each line ends with its rule-19 DoD:
 `MET` / `NOT MET (<unmet clause>)`.
 
 Two columns. The `status` cell splits **by project** when a run spans >1 repo: one row per
@@ -458,7 +481,7 @@ A claim about file content is decided by `diff`; a red→green control is for
 behavior under a condition you cannot directly observe, never for a fact you can
 read.
 
-- `verified-fail` → re-dispatch once at the same tier with the failure evidence inlined; a second failure goes one tier up; a third is surfaced to the user with the evidence. Never retry silently more than twice.
+- `verified-fail` → re-dispatch once at the same tier with the failure evidence inlined; a second failure goes one tier up; a third goes through rule 28's routes, then to the user with the evidence. Never retry silently more than twice.
 - `partial` → resume the same agent with the remaining scope. **Resume only when the follow-up genuinely needs that agent's accumulated context** — a resume replays the whole prior transcript, so it is the *expensive* option, not the cheap one (measured: a 2-tool-call resume cost 69,093 tokens against 65,925 for the original 7-tool-call task). For an independent follow-up, a fresh minimal dispatch is strictly cheaper.
 - `deflection` → return it to the same executor with "prove it or fix it"; if the proof arrives, treat as a discovered bug (rule 12).
 
@@ -580,7 +603,8 @@ Return the status table (Report format). Close every task — done, or blocked w
 - **Handoff dependency** — resuming the run needs a note, a task list, or your transcript rather than the graph. Symptom: a killed run cannot be picked up. Recover: rule 27 — the graph carries the state, written as it happens.
 - **Orphaned worktree** — an isolation worktree is never torn down, so worktrees accumulate across runs (observed: 100+ on a single repo). Symptom: `git worktree list` grows without bound and stale dirs confuse later sessions' archaeology. Recover: the teardown hard rule — remove on merge, reconcile `git worktree list` at close; never remove a dirty worktree you did not author.
 - **Pre-dispatch investigation** — "orienting" with `git log`/`git show` before anything is dispatched, then feeding your own candidate causes to a running `debug`. Symptom: you can name a suspect commit and no executor gave it to you. Recover: rule 1; hand `debug` the symptoms and repro steps, never your hypothesis.
-- **Permission laundering** — a blocked executor closes with "the coordinator can grant permission or run the step manually". Recover: never run the denied action, never retry it in another shape, verify from disk what the blocked agent actually left behind, and surface the block to the user as a finding — never as a request for a grant.
+- **Permission laundering** — a blocked executor closes with "the coordinator can grant permission or run the step manually". Recover: never run the denied action, never retry it in another shape, verify from disk what the blocked agent actually left behind, and carry on with everything the denial leaves open (rule 28); the denied step goes to the user as a finding — never as a request for a grant.
+- **Resting stop** — ending a turn, asking, or listing "decisions for you" while an owned action exists. Symptom: the user types "go" or "why are you waiting". Recover: rule 28 — say what you stopped on in one line and do it now.
 - **Substrate collapse** — the backlog MCP *and* the Task tools are both unavailable and you improvise. Recover: the Step 0 probe and the hard-rule fallback ladder (`backlog` CLI → Task list → `UNRECORDED` block).
 - **Note-only tracking** — a state change recorded as a note or chat line with no transition. Symptom: the graph shows `OPEN` while the work merged. Recover: rule 15; send the missing transitions with their run lines.
 - **Chat-only cross-repo finding** — an issue outside the working repo reported to the user but never filed (leaked `fastembedProcessHost` processes in another repo holding ~12 GB of swap were only mentioned). Recover: rule 17; dedupe and file it to that repo.
