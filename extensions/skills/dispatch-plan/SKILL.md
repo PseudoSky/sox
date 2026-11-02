@@ -20,7 +20,7 @@ whose blockers are resolved (a blocker at `review` counts; Step 4).
 
 Crafting a plan dispatches two agents (`product`, then `architect`) and files
 items. Do it only when the user asks for a plan. On discovery alone: highlight in one line, then
-wait.
+continue the direction.
 
 ## Steps
 
@@ -49,5 +49,5 @@ wait.
 - Never design the plan structure yourself; take `architect`'s returned items. Never touch
   the backlog directly — `backlog-operator` files and links.
 - Never dispatch a dependency-blocked item; work the ready view.
-- Never enter this playbook on discovery alone — highlight, then wait.
+- Never enter this playbook on discovery alone — highlight, then continue the direction.
 - Never take over a live claim.

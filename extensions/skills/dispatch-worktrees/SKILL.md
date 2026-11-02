@@ -55,7 +55,7 @@ Both `git diff` lines must exit 0; any other failure is AMBIGUOUS.
 | # | class | when |
 |---|---|---|
 | 0 | EXCLUDED | the primary worktree; a tree whose branch is `T` or the plan branch; a tree with a non-terminal stamp (e8) whose ticket was updated or whose e7 is within 14 days, including this run's own until Step 7 teardown (report it as LIVE) |
-| 1 | AMBIGUOUS | any §4 condition, including a non-terminal stamp silent for 14 days and an unstamped tree that is younger than 24 hours (e9) or has a live process (e10); go to §4 |
+| 1 | AMBIGUOUS | any §4 condition, including a non-terminal stamp silent for 14 days and an unstamped tree that is younger than 24 hours (e9) or has a live process (e10); go to §4 (leave-alone) |
 | 2 | MERGED | e1 = 0 |
 | 3 | LANDED | e3 non-empty and ((no `+` and m = 0) or e4 = 0) |
 | 4 | UNMERGED | e3 has any `+` |
@@ -70,28 +70,32 @@ Tree state: DIRTY when e5 has any record that is not `!!`, otherwise CLEAN. Last
 | MERGED + CLEAN | `git worktree remove <W>`; then, if `<B>` is named, from `T`'s checkout `git branch -d <B>` (git checks `-d` against the cwd checkout's HEAD, not `T`; a refusal is AMBIGUOUS, never `-D`) |
 | LANDED + CLEAN | `git worktree remove <W>`; keep `<B>` (git cannot prove it merged) and list it in the ticket for the retention sweep |
 | UNMERGED + CLEAN | keep `<B>`; `backlog-operator` files or enriches a ticket citing branch, head sha and the `+` lines of e3; route it through `dispatch-direct` (rebase on the plan branch, or on `T` when that is gone; ff-only merge); `git worktree remove <W>` only once the ticket records the sha |
-| DIVERGED + CLEAN | ask (§4) |
+| DIVERGED + CLEAN | leave alone (§4) |
 | any + DIRTY | **rescue** (below), then re-classify |
 
 - **Detached with e2 > 0** (any class): directory removal would orphan the commits. Before anything else, `git -C W switch -c rescue/<slug>`; the tree is then a named-branch tree and re-enters the list at row 2.
-- **Rescue** (`git-manager`), `<slug>` = the directory name, `rescue/<slug>` + a short sha if that branch exists: record `orig=$(git -C W symbolic-ref -q --short HEAD || git -C W rev-parse HEAD)`; `switch -c rescue/<slug>`; `add -- <paths>` and `commit -m "chore: rescue <slug>" -- <paths>` (paths from e5, both names of a rename). The commit runs hooks; the pre-commit guard can run `nx build host-registry` and rewrite a live `dist` — never `--no-verify`. On rejection restore the tree as found: `switch <orig>` (`switch --detach <orig>` when it is a sha; changes carry), `restore --staged -- <paths>`, `branch -d rescue/<slug>` (the empty branch), then ask. Never on `B`'s history; never `stash`.
-- **Unstamped DIRTY trees: probe for a live owner first.** Active = e10 exit 0 or a dirty path with `mt` within 30 minutes. Active → ask, no rescue. (Clean unstamped trees are guarded by row 1 the same way.)
+- **Rescue** (`git-manager`), `<slug>` = the directory name, `rescue/<slug>` + a short sha if that branch exists: record `orig=$(git -C W symbolic-ref -q --short HEAD || git -C W rev-parse HEAD)`; `switch -c rescue/<slug>`; `add -- <paths>` and `commit -m "chore: rescue <slug>" -- <paths>` (paths from e5, both names of a rename). The commit runs hooks; the pre-commit guard can run `nx build host-registry` and rewrite a live `dist` — never `--no-verify`. On rejection restore the tree as found: `switch <orig>` (`switch --detach <orig>` when it is a sha; changes carry), `restore --staged -- <paths>`, `branch -d rescue/<slug>` (the empty branch), then leave alone (§4). Never on `B`'s history; never `stash`.
+- **Unstamped DIRTY trees: probe for a live owner first.** Active = e10 exit 0 or a dirty path with `mt` within 30 minutes. Active → leave alone (§4), no rescue. (Clean unstamped trees are guarded by row 1 the same way.)
 - **Ignored files die with the directory** (`git worktree remove` succeeds on a tree holding only ignored files). Regenerable = under `node_modules`, `dist*`, `.nx`, `.turbo`, `coverage`, `.cache`, `.next`, `.gitnexus`, or `*.tsbuildinfo`; any other `!!` path (`.env*`, notes, local config) is AMBIGUOUS.
 
-## 4. Ambiguity — ask, with the evidence
+## 4. Leave-alone — decide and continue, never stop the sweep
 
-Ask the user (one batched question, not one per tree) when: class is DIVERGED; the rescue commit is rejected; the worktree is prunable, locked, a submodule, or unreadable; its branch is missing (`rev-parse HEAD` fails; `status` alone exits 0 and lies); any evidence command exits non-zero (e1 other than 0/1); a merge, rebase, cherry-pick or revert is in progress, or an unmerged entry exists; non-regenerable ignored files exist; `git worktree remove` or `branch -d` refuses a CLEAN/MERGED tree; a stamp names a run you cannot tell is finished; a non-terminal stamp whose ticket (last update, e8) and last commit (e7) are both older than 14 days — a crashed run; an unstamped tree younger than 24 hours or with a live process (clean or dirty), or a DIRTY one with a path modified in the last 30 minutes; or more than 10 DIRTY trees share one non-empty e6 fingerprint (ask once about the group). The question carries, per tree: path, branch, class, e0–e8 values, and your proposed disposition. Until answered the tree is left exactly as found.
+The dispatcher records a disposition for every tree; none of these stops the sweep or waits on the user. A tree is **left alone** (untouched, exactly as found) when: class is DIVERGED; the rescue commit is rejected; the worktree is prunable, locked, a submodule, or unreadable; its branch is missing (`rev-parse HEAD` fails; `status` alone exits 0 and lies); any evidence command exits non-zero (e1 other than 0/1); a merge, rebase, cherry-pick or revert is in progress, or an unmerged entry exists; non-regenerable ignored files exist; `git worktree remove` or `branch -d` refuses a CLEAN/MERGED tree; a stamp names a run you cannot tell is finished; a non-terminal stamp whose ticket (last update, e8) and last commit (e7) are both older than 14 days; an unstamped tree younger than 24 hours or with a live process (clean or dirty), or a DIRTY one with a path modified in the last 30 minutes; or more than 10 DIRTY trees share one non-empty e6 fingerprint.
+
+- Before leaving one alone, try rule 28's non-destructive routes once: re-run the evidence read, re-classify fresh, `git-manager` for read-only attribution.
+- Record each in the run's notes (path, branch, class, e0–e8, reason), then continue with every other tree.
+- Report the leave-alone trees once, as a count with the notes reference. Ask the user only when the run's objective requires removing a tree and removal would destroy work the dispatcher did not author; then one batched question at close-out, never gating other work.
 
 ## 5. Retention — nothing accumulates, nothing valuable is lost
 
-- **Sweep at every run start and every Step 7**: classify all worktrees in the target repo (read-only), dispose every non-ambiguous one per §3, queue the rest into one §4 question. A tree whose ticket is terminal, or that has no stamp and a last commit older than 14 days, is due at the next sweep; a silent non-terminal stamp is never disposed, only asked (§4).
+- **Sweep at every run start and every Step 7**: classify all worktrees in the target repo (read-only), dispose every non-ambiguous one per §3, count the rest as leave-alone (§4) and continue. A tree whose ticket is terminal, or that has no stamp and a last commit older than 14 days, is due at the next sweep; a silent non-terminal stamp is never disposed, only left alone (§4).
 - **Directories are disposable, commits are not**: a worktree directory is removed only when its content is on a named ref (merged into `T`, landed, or a branch recorded in a ticket). Branches holding commits `T` lacks are never deleted by the dispatcher.
-- **Kept branches expire only by the user**: `<B>` and `rescue/*` branches stay listed in their ticket; once the ticket is resolved and the branch is MERGED or LANDED, the next sweep puts the deletion (`git branch -d`, or the user's `-D` for LANDED — offered only after a fresh e3/e4 re-check) in its §4 batch.
-- **Report the sweep**: counts per class and the ask-queue, in the run's close-out.
+- **Kept branches expire only by the user**: `<B>` and `rescue/*` branches stay listed in their ticket; once the ticket is resolved and the branch is MERGED or LANDED, the next sweep lists the deletion (`git branch -d`, or the user's `-D` for LANDED — offered only after a fresh e3/e4 re-check) in the close-out.
+- **Report the sweep**: counts per class and the leave-alone count, in the run's close-out.
 
 ## Hard rules
 
-- Never `git stash`, `git reset --hard`, `git clean`, `git checkout -- <path>`, or `git worktree remove --force` — a refusal from `git worktree remove` means the tree is not removable: go to §4, never around it.
+- Never `git stash`, `git reset --hard`, `git clean`, `git checkout -- <path>`, or `git worktree remove --force` — a refusal from `git worktree remove` means the tree is not removable: leave it alone (§4), never go around it.
 - Classification is read-only; mutate only after a class is recorded in the run's notes.
 - Never judge value by age, size, or branch name; the evidence rows decide.
 - Stage explicit paths only (`git add -A` and `git commit -a` are banned).
