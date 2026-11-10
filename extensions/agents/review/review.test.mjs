@@ -107,6 +107,14 @@ test('0.4.0 conformance mode: one mode row, departures only, never the document\
   assert.match(c, /verdict: conforms/);
 });
 
+test('0.4.0 conformance mode output contract: mode list, read-only tools, and the documented verdict exception are all stated', () => {
+  assert.match(prose, /First line: `mode: <static\|blind\|blind-deep\|conformance>`/);
+  const c = prose.slice(prose.indexOf('## Conformance mode'));
+  assert.match(c, /Tools: Read, Grep, Glob, and Bash only for the read-only git-diff form above; never edit or write/);
+  assert.match(prose, /Conformance mode is the one documented exception: it ends `verdict: conforms\|departs`/);
+  assert.match(c, /never `approve` or `changes-requested`/);
+});
+
 test('0.3.0 AC2 no allowed command is write-capable: the allow pattern fixes --no-ext-diff --no-textconv, and guards deny output/ext/textconv/config prefixes', () => {
   assert.match(GIT_DIFF_ALLOW, /^git -C \* --no-pager diff --no-ext-diff --no-textconv \*$/);
   // opencode wildcard semantics modeled: `*` = any run, last matching rule wins, and BOTH sides have `\\` rewritten to `/` (a `*\\*` guard denied every path: measured live, see DESIGN.md)

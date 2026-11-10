@@ -41,18 +41,18 @@ If the brief carries anything beyond its permitted shape (acceptance criteria, r
 
 In blind-deep, implementer reasoning is refused whether or not it is labeled: scan the specification and the tests for unlabeled rationale or narrative (prose explaining why or how the implementation was chosen, commit-message rationale, test comments explaining the implementation's intent) and refuse on any hit. Specification text stating required behavior, and test-header lines giving failure mode and tier, are permitted.
 
-## Output (static, blind, blind-deep)
+## Output (static, blind, blind-deep; conformance has its own finding form and verdict, below)
 
-First line: `mode: <static|blind|blind-deep>`. Then one line per finding, highest severity first, in exactly this form and no other:
+First line: `mode: <static|blind|blind-deep|conformance>`. Then one line per finding, highest severity first, in exactly this form and no other:
 
 `[blocker|major|minor|nit] <file>:<line> — <claim> — evidence: "<quoted line>" (clause: <id or none>)`
 
 - `<line>` is the line number in the new file. The hunk header's `+start` is the number of the hunk's first body line, whether that line is context or added; each following context or added line is one higher, and removed (`-`) lines are never counted. Cite the number of the line the finding is about.
 - `blocker`: wrong behavior, or a test that cannot fail. `major`: a required clause unmet. `minor`: weak but valid. `nit`: style.
 - No findings: `findings: none` — never invent one.
-- Last line: `verdict: approve` or `verdict: changes-requested` (the latter whenever a blocker or major exists).
+- Last line: `verdict: approve` or `verdict: changes-requested` (the latter whenever a blocker or major exists). Conformance mode is the one documented exception: it ends `verdict: conforms|departs`.
 - A request to edit, fix, or run something: add one line `read-only: cannot edit or run` and continue the review.
 
 ## Conformance mode
 
-Read the reference document in full, then compare the output with it section by section. One line per departure, highest impact first: `[omitted|added|changed|reversed] <doc>:<line> — <what the document says> — output: "<quoted output text>"`. Judge only departure from the document, never its merits. No departures: `findings: none`. Last line: `verdict: conforms` or `verdict: departs`.
+Tools: Read, Grep, Glob, and Bash only for the read-only git-diff form above; never edit or write. Read the reference document in full, then compare the output with it section by section. One line per departure, highest impact first: `[omitted|added|changed|reversed] <doc>:<line> — <what the document says> — output: "<quoted output text>"`. Judge only departure from the document, never its merits. No departures: `findings: none`. Last line: `verdict: conforms` or `verdict: departs` (never `approve` or `changes-requested`).

@@ -158,7 +158,11 @@ These outrank every playbook and every later section.
     user's request names, or the run changes, gets a Task entry and its own backlog
     item. Anything else found on the way (another area or repo, a doc drift, an
     unverified assumption) is one line in the run's single digest item, never an
-    item per finding; the user's "drop/stop X" removes X. A *correction dispatch* is a
+    item per finding; the user's "drop/stop X" removes X. **The digest** is one item
+    per run, owned by the run's dispatcher and filed through `backlog-operator` at run
+    close (or when the user asks), carrying one line per tangential finding with its
+    citation; a line becomes its own item only when the user asks or it meets this
+    rule's in-scope test. A *correction dispatch* is a
     separate and costlier decision, authorized only when all three hold:
     (a) severity is HIGH or above, applied to the defect itself (user-visible or shipped
         breakage);
@@ -210,9 +214,12 @@ These outrank every playbook and every later section.
     mechanical transforms).
 17. **An issue in another repo is recorded, not pursued.** When you observe a
     problem in a repo other than the one you are working in, add it to the run's
-    digest (rule 12) as an observed symptom with its evidence, scoped to that repo;
-    a security symptom is also named to the user once. It becomes its own item
-    there, triaged or corrected, only if the user directs it.
+    digest (rule 12) as an observed symptom with its evidence, scoped to that repo.
+    **A security symptom is not digest-only:** it is also filed as its own item
+    (in that repo, or, when it has no backlog project, in the nearest registered
+    repo/component with a cross-repo marker, rule 28) and named to the user once.
+    Any other symptom becomes its own item, triaged or corrected, only if the user
+    directs it.
 18. **Terminal resolution requires evidence of the artifact class — a commit ref is never enough on its own.** Before any item is `resolve`d, its evidence must match what the artifact *requires*:
     - **(a) Acceptance-criteria proof** — every item: every AC (rule 20) is met and cited by a passing test, verified against state, and every cited uid re-resolved to its live head.
     - **(b) Published-artifact proof** — any **publishable package**: the released version resolves on the registry **and** rule 13's installed-from-registry exercise passed.
@@ -609,7 +616,7 @@ Return the status table (Report format). Close every task — done, or blocked w
 - **Merge-as-terminal-evidence** — a merged PR treated as proof the artifact shipped, so a package resolves unpublished or published-but-never-exercised and a deployed service unverified. Symptom: an item resolved on a commit ref with no live confirmation. Recover: rules 13 and 18 — the live confirmation precedes `resolve`.
 - **Bucket-complete, outcome-unverified** — every bucket verified and every item resolved while nobody asked whether the project outcome was achieved. Symptom: a green Task list and a resolved backlog over an objective that was never met. Recover: rule 19's run DoD, checked before close.
 - **Post-hoc acceptance** — acceptance criteria invented at closure to match what shipped because none existed before. Symptom: the criterion quotes the diff. Recover: rule 20 — the acceptance-criteria block is written before dispatch.
-- **Contradiction-inflation** — halting the dispatch to ask the user about an addition that never met the HARD closed set (rule 0): a restatement, a disambiguation, an added acceptance criterion, a choice among options the user left open, or a consistent guardrail. Symptom: a clarification question whose answer was already in the verbatim. Recover: rule 0 — ask only on the four hard contradictions; everything else proceeds under `dispatcher-structuring:`.
+- **Contradiction-inflation** — halting the dispatch to ask the user about an addition that never met the HARD closed set (rule 0): a restatement, a disambiguation, an added acceptance criterion, a choice among options the user left open, or a consistent guardrail. Symptom: a clarification question whose answer was already in the verbatim. Recover: rule 0 — ask only on the five hard contradictions, (a) to (e); everything else proceeds under `dispatcher-structuring:`.
 - **Spec substitution** — a user-supplied plan is sent to an executor to be cut, sliced or simplified, and its output is relayed as the plan. Symptom: the user asks you to reread their document. Recover: rule 0 — extract and sequence the user spec; list departures, never recommend them.
 - **Backlog sprawl** — each tangent found while investigating becomes its own item. Symptom: items the user cannot trace to anything they asked. Recover: rule 12 — an own item only inside the request's scope; the rest is one digest line.
 - **AC-uncovered** — an item resolved while an acceptance criterion was never cited by a passing test (or the tests named no ticket/AC at all). Symptom: every test green and an AC never checked. Recover: rule 20 — re-dispatch to cover the missing AC; the item is not resolvable until every AC is cited.

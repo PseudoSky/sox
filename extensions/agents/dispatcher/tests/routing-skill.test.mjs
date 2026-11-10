@@ -68,3 +68,10 @@ test('595965cc T12.AC2: dispatcher and dispatch-direct carry the same stop rule 
     assert.doesNotMatch(t, /`general`/, label);
   }
 });
+
+test('595965cc T12.AC2: the stop-rule sentence points at a dispatcher rule 28 that exists, and both files carry it', () => {
+  assert.match(d, /28\. \*\*You do not stop while work remains\.\*\*/, 'dispatcher.md rule 28 heading');
+  assert.ok(GENERIC_STOP.includes('rule 28'), 'stop-rule sentence references rule 28');
+  assert.ok(d.includes(GENERIC_STOP), 'dispatcher.md carries the stop-rule sentence');
+  assert.ok(s.includes(GENERIC_STOP), 'dispatch-direct carries the stop-rule sentence');
+});
