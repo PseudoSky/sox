@@ -27,7 +27,7 @@ const directRows = () => slice(s, 'Typical matches:', '**Role holders:**');
 const names = (t) => [...new Set([...t.matchAll(/`([^`]+)`/g)].map((m) => m[1].trim())
   .filter((x) => /^[a-z][a-z0-9-]*$/.test(x) && !['sonnet', 'opus', 'haiku'].includes(x)))].sort();
 const installed = new Set(readAgentManifests(makeSource({ root: REPO })).agents.map((a) => a.id));
-const GENERIC_STOP = 'If no row matches, STOP and surface the roster gap to the user; the generic catch-all is never a route.';
+const GENERIC_STOP = 'If no row matches, apply dispatcher rule 28\'s routes (the nearest specialist with the gap stated in its brief; `architect-decision` on the routing question) and record the gap in the run line; the generic catch-all is never a route.';
 
 test('595965cc T12.AC2: dispatch-direct names exactly the agents of the dispatcher work-class sentence', () => {
   assert.deepEqual(names(directRows()), names(dispatcherRows()));

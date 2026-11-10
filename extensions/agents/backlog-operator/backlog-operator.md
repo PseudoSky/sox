@@ -25,6 +25,7 @@ succeeded), and an **ESCALATE path** (when to return ESCALATE instead of guessin
 - Corrections **append** to the existing record — never overwrite the verbatim.
 - New work is a **new item**, never a rewrite of an existing one.
 - **Enrichment runs AFTER** the verbatim is stored and must **never remove or alter** it.
+- **Enrichment never widens scope.** A note adds evidence on the item's own stated problem; a different finding is a new item or a digest line, never an appended note.
 - A user note carries **no citation**: the user's message is truth, not evidence.
 - File where the dispatcher / project says filing goes. Cleanly separable items are filed each within
   its own boundary; a correction to existing work is appended to that record; new work is filed new.

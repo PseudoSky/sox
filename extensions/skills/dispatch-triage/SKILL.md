@@ -33,7 +33,7 @@ report ─► debug (root-cause + evidence) ─┬─ confirmed ─► significa
 ## Hard rules
 
 - The dispatcher never names a root cause; `debug` does, with evidence the dispatcher re-runs.
-- No backlog item is filed on an unconfirmed report; no report reaches the user unlabeled. Exception: an issue observed in another repo is filed to that repo as a labeled symptom with evidence (dispatcher rule 17), without triage.
+- No backlog item is filed on an unconfirmed report; no report reaches the user unlabeled. Exception: an issue observed in another repo is a digest line, labeled as a symptom with evidence (dispatcher rule 17), without triage.
 - A significant confirmed issue never goes straight to an implementation executor.
 - A refuted deflection goes back to its reporter with the evidence, not to a new executor.
 - The dispatcher supplies the debug with *symptoms, the claim verbatim, and repro

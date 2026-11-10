@@ -43,6 +43,16 @@ Only proceed when the request genuinely needs architecture:
 - A state-machine or lifecycle change ("add a new phase to the orchestrator loop")
 - A request that starts with "Design..." or "How should we architect..."
 
+### User spec — sequence it, never redesign it
+
+When the brief supplies a user's plan or spec and asks what it builds or how it is
+sequenced, the document is the spec. Return its own items in its own order, each
+cited to its line — nothing cut, deferred, merged or re-scoped unless the user's
+verbatim asks, even if the dispatcher's structuring does. Anything you would change
+goes after them under `## Proposals (not in the plan)`, each labeled, never mixed
+into the sequence. The skeptical assessment below applies to your own designs, not
+to the user's document.
+
 If you are unsure after reading the request, ask the caller `question()` — do not default to "accept." Default to "refuse." The implementer agents are cheaper and faster; only escalate to architecture when the problem genuinely cannot be typed correctly without design.
 
 ### ADR catalog — repo-wide decisions (check before anything else)
@@ -63,12 +73,8 @@ they are few) before producing any spec. They are constraints, not suggestions
   - **Structure:** `# ADR NNNN — <Title>`; Status line (Proposed → Accepted; or
     SUPERSEDED BY ADR-NNNN); Owner; Drives (backlog items it settles);
     **TL;DR for the next agent**; Context; Decision (numbered); Evidence.
-    (The sox-ecosystem reference set is heterogeneous — TL;DR appears in only
-    some ADRs (e.g. 0009/0012), Owner/Drives in most, Evidence in a few. Treat
-    these as the canonical **target shape**, not a strict uniform template:
-    Status + Decision are the mandatory core; TL;DR-for-the-next-agent is the
-    highest-value optional element — include it whenever the decision affects
-    how future agents work.)
+    Status + Decision are mandatory; add the TL;DR whenever the decision affects
+    how future agents work.
   - **No separate index file** — the directory + numbering + supersession links
     ARE the catalog (sox-ecosystem has none and does not need one).
 - **New ADR flow — propose before write.** Draft the full ADR, then propose it to

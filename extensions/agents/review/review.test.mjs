@@ -96,7 +96,15 @@ test('0.3.0 AC2 the shipped bash map is exactly the canonical git-diff map, with
   assert.deepEqual(manifest.agent.tools, ['read', 'glob', 'grep', 'bash']);
   assert.deepEqual(manifest.render.claude.tools, ['Read', 'Grep', 'Glob', 'Bash']);
   assert.equal(manifest.render.claude.version, `v${manifest.version}`);
-  assert.equal(manifest.version, '0.3.0');
+  assert.equal(manifest.version, '0.4.0');
+});
+
+test('0.4.0 conformance mode: one mode row, departures only, never the document\'s merits', () => {
+  assert.match(prose, /\| First line `mode: conformance`, line 2 the absolute path of a reference document/);
+  const c = prose.slice(prose.indexOf('## Conformance mode'));
+  assert.match(c, /\[omitted\|added\|changed\|reversed\] <doc>:<line>/);
+  assert.match(c, /never its merits/);
+  assert.match(c, /verdict: conforms/);
 });
 
 test('0.3.0 AC2 no allowed command is write-capable: the allow pattern fixes --no-ext-diff --no-textconv, and guards deny output/ext/textconv/config prefixes', () => {

@@ -36,7 +36,7 @@ direction ─► intake (backlog-intake) ─► task tree ─► route + brief �
 9. **Retry ladder.** `verified-fail` → once more at the same tier with the failure evidence inlined → once at the next tier up → dispatcher rule 28's routes (another executor, a smaller piece, a direct read-only check, a fresh dispatch carrying the evidence), each recorded → only then the user, naming the exact blocker. Other buckets proceed throughout.
 10. **Delivery lifecycle.** Once a bucket verifies, it waits at `review` for the rest. Then run the dispatcher's Step 5 in order — static review per bucket, aggregate and correct, QA, reopens, your final test run, the **one blind review**, the ff-only merge to the target. That procedure is the only home; do not restate or reorder it here. Keep dispatching implementation for later buckets meanwhile.
 11. **Release.** Run the dispatcher's Step 7: the release guide yourself, the live confirmation, then `backlog-operator: resolve` per item once its artifact-class evidence holds (dispatcher rules 13, 18).
-12. **Out-of-scope observations.** Anything in `out-of-scope-observed` is a candidate discovered bug: route it through `dispatch-triage`; if confirmed, `TaskCreate` + `backlog-operator: file`, and dispatch a correction only when dispatcher rule 12's clauses hold. An observation in another repo is filed to that repo instead (dispatcher rule 17).
+12. **Out-of-scope observations.** Anything in `out-of-scope-observed` is a candidate discovered bug: route it through `dispatch-triage`; if confirmed, record it per dispatcher rule 12 (its own item inside the request's scope, else a digest line), and dispatch a correction only when dispatcher rule 12's clauses hold. An observation in another repo is a digest line (dispatcher rule 17).
 13. **Close.** `dispatch-status` check: every subtask terminal. Write the report with one telemetry row per dispatch and only the new/unacknowledged bugs/deferrals.
 
 ## Hard rules
@@ -45,5 +45,5 @@ direction ─► intake (backlog-intake) ─► task tree ─► route + brief �
 - Never run two writers on the same file concurrently.
 - Never dispatch a separated-authorship pair (Test author and implementer) before its stub commit compiles and touches only stub files.
 - Never merge to the target without your own green final test run, and never dispatch a second blind review of a plan.
-- Never let an `out-of-scope-observed` item vanish — it is triaged, filed, and scheduled, or the user explicitly defers it.
+- Never let an `out-of-scope-observed` item vanish — it is recorded per dispatcher rule 12, as its own item or a digest line.
 - Never redirect explicit direction into another playbook uninvited.

@@ -6,7 +6,7 @@ The user owns the choice to plan. This playbook exists so that when they make
 it, the plan is crafted properly — as dependency-correct backlog structure — and
 so that when they do not, the existence of a plan is *mentioned*, not *imposed*.
 
-A plan is not a document the dispatcher reads. It is an `issue` row in the
+A plan is not a document the dispatcher reads — unless the user supplied it as the plan; then it is the spec the items are extracted from (dispatcher rule 0). It is an `issue` row in the
 backlog: its work items attach by a `part_of` edge, and their order is expressed
 as `blocks` dependencies. Execution is driven by the **ready view** — the items
 whose blockers are resolved (a blocker at `review` counts; Step 4).
@@ -29,7 +29,7 @@ continue the direction.
    never override it.
 2. **Craft — only when the user wants a plan and none exists.** The dispatcher does not design the
    plan. Dispatch `product` to set what matters and in what order; then dispatch
-   `architect` with the prioritized direction, asking for **returned structured items** —
+   `architect` with the prioritized direction (for a user-supplied plan document: skip `product`; the architect extracts and sequences its items), asking for **returned structured items** —
    each item's title/body plus its membership (`part_of`) and dependency (`blocks`) edges. The
    architect *returns* the structure; it does not touch the backlog.
 3. **Land the structure.** Hand the architect's returned items to `backlog-operator`: `file` each

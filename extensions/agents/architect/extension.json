@@ -1,10 +1,10 @@
 {
   "$schema": "https://your-registry/schemas/extension/v2.json",
   "id": "architect",
-  "version": "0.1.7",
+  "version": "0.2.0",
   "type": "agent",
   "title": "architect",
-  "description": "Use this when you need a read-only architecture agent: takes a vague feature description, delegates research to the researcher agent, analyzes the codebase with gitnexus MCP, and produces a full implementation spec with exact file paths, interface and behavioral changes, independent segments with token estimates, execution strategies for weaker agents, test cases, and documentation updates. ALWAYS delegates research — never does its own.",
+  "description": "Use this when you need a read-only architecture agent: takes a vague feature description, delegates research to the researcher agent, analyzes the codebase with gitnexus MCP, and produces a full implementation spec with exact file paths (or, given a user-supplied plan or spec, returns that document's own items in its own order without redesign), interface and behavioral changes, independent segments with token estimates, execution strategies for weaker agents, test cases, and documentation updates. ALWAYS delegates research — never does its own.",
   "compatibility": {
     "host": ">=1.0.0 <2.0.0"
   },
@@ -24,7 +24,7 @@
   },
   "agent": {
     "name": "architect",
-    "description": "Read-only architecture agent. Takes a vague feature description, delegates research to the researcher agent, analyzes the codebase with gitnexus MCP, and produces a full implementation spec with exact file paths, interface and behavioral changes, independent segments with token estimates, execution strategies for weaker agents, test cases, and documentation updates. ALWAYS delegates research — never does its own.",
+    "description": "Read-only architecture agent. Takes a vague feature description, delegates research to the researcher agent, analyzes the codebase with gitnexus MCP, and produces a full implementation spec with exact file paths (or, given a user-supplied plan or spec, returns that document's own items in its own order without redesign), interface and behavioral changes, independent segments with token estimates, execution strategies for weaker agents, test cases, and documentation updates. ALWAYS delegates research — never does its own.",
     "model": "sonnet",
     "mode": "all",
     "temperature": 0.2,
@@ -72,7 +72,7 @@
     "codex": {},
     "claude": {
       "model": "sonnet",
-      "version": "v0.1.7"
+      "version": "v0.2.0"
     },
     "opencode": {
       "model": "deepseek/deepseek-flash",
