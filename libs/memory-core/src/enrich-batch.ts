@@ -196,6 +196,12 @@ export interface BatchEnrichResult {
    * already honest; this carries the structured detail for `memory_ping`.
    */
   cluster_degraded?: ClusterDegradation;
+  /**
+   * Typed discriminator for a skipped cluster step that is steady state rather than
+   * unfinished work: an incremental join admitted nothing and deferred to a full/subset
+   * pass. The idle-tick gate keys on this, never on `cluster_skip_reason` text.
+   */
+  cluster_skip_kind?: 'incremental_deferred';
 }
 
 interface EpisodeRow {
@@ -395,6 +401,7 @@ export async function runBatchEnrich(
           : `budget: full pass exceeded ${clusterResult.degraded.budgetMs}ms (elapsed ${Math.round(clusterResult.degraded.elapsedMs)}ms); aborted, partition unchanged`;
     } else if (clusterResult.clusters.length === 0 && !clusterResult.full_pass && result.incremental_joined === 0) {
       result.cluster_pass_skipped = true;
+      result.cluster_skip_kind = 'incremental_deferred';
       result.cluster_skip_reason = clusterResult.incremental_joined !== undefined
         ? 'incremental join: no existing community within threshold (deferred to full/subset pass)'
         : 'degenerate-cluster guard: threshold retries exhausted';

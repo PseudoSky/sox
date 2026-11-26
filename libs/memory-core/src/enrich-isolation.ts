@@ -239,10 +239,22 @@ export function shouldSkipIdleEnrichFork(
   return state.consecutiveSkips < IDLE_ENRICH_MAX_CONSECUTIVE_SKIPS;
 }
 
-/** A pass result counts as idle only if the child did no observable work. */
+/**
+ * A pass result counts as idle only if the child did no observable work.
+ *
+ * An incremental join that admits nothing reports `cluster_pass_skipped` with
+ * `cluster_skip_kind: 'incremental_deferred'`. That is the steady state of any
+ * corpus holding episodes below the admission threshold, so it must count as
+ * idle; otherwise the gate never arms and every tick forks a full-corpus child.
+ * A degraded pass (nodeCap/budget) or the mixed-model guard is unfinished work
+ * and stays busy.
+ */
 export function isIdleBatchResult(result: BatchEnrichResult): boolean {
+  const clusterStepIdle =
+    !result.cluster_pass_skipped ||
+    (result.cluster_skip_kind === 'incremental_deferred' && !result.cluster_degraded);
   return (
-    !result.cluster_pass_skipped &&
+    clusterStepIdle &&
     result.communities_upserted === 0 &&
     result.member_of_edges === 0 &&
     result.incremental_joined === 0 &&
