@@ -147,8 +147,19 @@ export async function buildAutoLinks(
 
           const sharedWith = new Map<number, number>();
           for (const entityRowid of new Set(ep_i.entityRowids)) {
-            for (const j of postings.get(entityRowid)!) {
-              if (j > i) sharedWith.set(j, (sharedWith.get(j) ?? 0) + 1);
+            const list = postings.get(entityRowid)!;
+            // Postings are ascending: binary-search the first position > i so a
+            // hub entity's already-visited prefix is never walked.
+            let lo = 0;
+            let hi = list.length;
+            while (lo < hi) {
+              const mid = (lo + hi) >>> 1;
+              if (list[mid]! <= i) lo = mid + 1;
+              else hi = mid;
+            }
+            for (let k = lo; k < list.length; k++) {
+              const j = list[k]!;
+              sharedWith.set(j, (sharedWith.get(j) ?? 0) + 1);
             }
           }
           if (sharedWith.size === 0) continue;

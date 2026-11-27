@@ -148,6 +148,7 @@ describe('BL-ENRICH-IDLE-GATE: gated runner skips the fork after a deferred-incr
       expect(fs.readFileSync(counter, 'utf8').length).toBe(1);
     } finally {
       _setEnrichHostForkResolverForTest(null);
+      fs.rmSync(dir, { recursive: true, force: true });
     }
   });
 });

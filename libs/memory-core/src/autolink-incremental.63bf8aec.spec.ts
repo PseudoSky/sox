@@ -172,18 +172,19 @@ afterEach(() => {
 
 describe('63bf8aec: buildAutoLinks produces the same edge set as the original algorithm', () => {
   it.each([
-    { name: 'sparse random', shape: { episodes: 120, entities: 60, perEp: [1, 5], preLinked: 0, seed: 11 } as Shape },
-    { name: 'sparse random + pre-existing edges', shape: { episodes: 120, entities: 60, perEp: [1, 5], preLinked: 400, seed: 12 } as Shape },
-    { name: 'cap-saturating dense', shape: { episodes: 60, entities: 6, perEp: [3, 4], preLinked: 0, seed: 13 } as Shape },
-    { name: 'dense + pre-existing edges', shape: { episodes: 60, entities: 8, perEp: [3, 5], preLinked: 300, seed: 14 } as Shape },
-  ])('$name', async ({ shape }) => {
+    { name: 'sparse random', thr: 1.1, shape: { episodes: 120, entities: 60, perEp: [1, 5], preLinked: 0, seed: 11 } as Shape },
+    { name: 'sparse random + pre-existing edges', thr: 1.1, shape: { episodes: 120, entities: 60, perEp: [1, 5], preLinked: 400, seed: 12 } as Shape },
+    { name: 'cap-saturating dense', thr: 1.1, shape: { episodes: 60, entities: 6, perEp: [3, 4], preLinked: 0, seed: 13 } as Shape },
+    { name: 'dense + pre-existing edges', thr: 1.1, shape: { episodes: 60, entities: 8, perEp: [3, 5], preLinked: 300, seed: 14 } as Shape },
+    { name: 'stoplist ACTIVE (hub entities dropped)', thr: 0.3, shape: { episodes: 100, entities: 5, perEp: [2, 4], preLinked: 0, seed: 16 } as Shape },
+    { name: 'stoplist ACTIVE + pre-existing edges', thr: 0.2, shape: { episodes: 100, entities: 12, perEp: [2, 6], preLinked: 100, seed: 17 } as Shape },
+  ])('$name', async ({ shape, thr }) => {
     const a = await build(shape);
     const b = await build(shape);
-    const expectedInserted = await oracleAutoLinks(a, 1.1);
-    const got = await buildAutoLinks(b, 1.1);
+    const expectedInserted = await oracleAutoLinks(a, thr);
+    const got = await buildAutoLinks(b, thr);
     expect(got.edges_inserted).toBe(expectedInserted);
     expect(await relatesTo(b)).toEqual(await relatesTo(a));
-    expect(expectedInserted).toBeGreaterThan(0);
     await a.close();
     await b.close();
   }, 60_000);

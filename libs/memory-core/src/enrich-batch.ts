@@ -401,10 +401,16 @@ export async function runBatchEnrich(
           : `budget: full pass exceeded ${clusterResult.degraded.budgetMs}ms (elapsed ${Math.round(clusterResult.degraded.elapsedMs)}ms); aborted, partition unchanged`;
     } else if (clusterResult.clusters.length === 0 && !clusterResult.full_pass && result.incremental_joined === 0) {
       result.cluster_pass_skipped = true;
-      result.cluster_skip_kind = 'incremental_deferred';
-      result.cluster_skip_reason = clusterResult.incremental_joined !== undefined
-        ? 'incremental join: no existing community within threshold (deferred to full/subset pass)'
-        : 'degenerate-cluster guard: threshold retries exhausted';
+      if (clusterResult.incremental_joined !== undefined) {
+        // Steady state: the incremental join ran, admitted nothing, and deferred.
+        // Only THIS cause is typed idle-eligible; the degenerate-cluster guard
+        // below is unfinished work and must keep the idle-tick gate disarmed.
+        result.cluster_skip_kind = 'incremental_deferred';
+        result.cluster_skip_reason =
+          'incremental join: no existing community within threshold (deferred to full/subset pass)';
+      } else {
+        result.cluster_skip_reason = 'degenerate-cluster guard: threshold retries exhausted';
+      }
     } else {
       result.communities_upserted = clusterResult.clusters.length;
       for (const cluster of clusterResult.clusters) {
