@@ -4,6 +4,8 @@
 > must follow this playbook after making code changes. This is not
 > advisory. It is the minimum gate between "code written" and "change shipped."
 
+> **Git (branching, merging, worktree cleanup, commit records):** follow [`docs/GIT-POLICY.md`](./docs/GIT-POLICY.md) — the single git policy for this repo.
+
 ---
 
 ## §1 Universal Pre-Ship Checklist (ALL changes)

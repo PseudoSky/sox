@@ -1,15 +1,13 @@
 # GIT-POLICY.md — how sox-ecosystem uses git
 
-> **Established 2026-09-29; not yet adopted.** This is the single git policy document for this
+> **Established 2026-09-29; adopted 2026-11-27.** This is the single git policy document for this
 > repository, created under the `git-manager` contract
 > ([`extensions/agents/git-manager/git-manager.md`](../extensions/agents/git-manager/git-manager.md))
 > because no one committed document contained every required section — the rules lived split
 > across [`AGENTS.md`](../AGENTS.md) and [`CONTRIBUTING.md`](../CONTRIBUTING.md).
 >
-> **`AGENTS.md` and `CONTRIBUTING.md` remain the operative sources until they are amended to
-> point here.** Nothing in this file supersedes a rule in those documents; where a rule already
-> lives there, this file cites it (`path §section`) rather than restating it. Adopting this
-> document means adding a one-line pointer from each of those files, not moving text out of them.
+> **Both of those files now point here.** Nothing in this file supersedes a rule in them; where a
+> rule already lives there, this file cites it (`path §section`) rather than restating it.
 
 Schema version: **1** (see [§6 Provenance](#6-provenance)).
 

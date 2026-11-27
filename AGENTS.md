@@ -25,6 +25,9 @@ go in `findings/`, state in `STATE.md`, defects filed through the backlog tool (
 `sox-ecosystem`), nowhere else.
 
 
+**Git policy (branching, merging, worktree cleanup, commit records) → [`docs/GIT-POLICY.md`](./docs/GIT-POLICY.md).**
+The commit-by-pathspec, no-stash, and commitlint constraints below remain in force; the policy cites them.
+
 For codebase navigation, see [`docs/routing/ROUTER.md`](./docs/routing/ROUTER.md) (intent→scope mapping) and
 [`docs/routing/INDEX.md`](./docs/routing/INDEX.md) (project listing). For `data/*` package guidance, see
 [`libs/data/CLAUDE.md`](./libs/data/CLAUDE.md).
