@@ -100,6 +100,38 @@ export async function buildAutoLinks(
     const sortedEps = Array.from(episodeEntities.entries()).sort(([a], [b]) => a - b);
     const edgeCountPerEpisode = new Map<number, number>();
 
+    // 63bf8aec: the original walk visited every (i, j) pair of entity-bearing
+    // episodes and issued one INSERT … WHERE NOT EXISTS per qualifying pair on
+    // EVERY pass, even when every edge already existed (profiled: ~105 s of a
+    // ~110 s pass on a 12.4k-episode store). Two changes remove that cost while
+    // producing the identical edge set:
+    //   1. An inverted entity → episode-position index yields, for each i, only
+    //      the j > i that share at least one entity, with the shared count
+    //      accumulated by posting-list walk instead of a per-pair set probe.
+    //      Postings carry one entry per occurrence in the episode's entity list,
+    //      so the count equals the original `ep_j.entityRowids.filter(in set_i)`
+    //      exactly, duplicates included.
+    //   2. The live RELATES_TO set is read once; a pair already in it is skipped
+    //      without a statement. The original INSERT returned rowsAffected = 0
+    //      for those pairs and left the per-episode cap untouched, so skipping
+    //      them is observationally identical.
+    // Candidates are visited in ascending j, the original (i, j) order, so the
+    // cap interaction is unchanged.
+    const existingLinks = new Set<string>();
+    const existingResult = await adapter.executeAll<{ src: number; dst: number }>(
+      `SELECT src, dst FROM edge WHERE rel = 'RELATES_TO' AND t_expired IS NULL`,
+    );
+    for (const row of existingResult.rows) existingLinks.add(`${row.src}:${row.dst}`);
+
+    const postings = new Map<number, number[]>();
+    for (let pos = 0; pos < sortedEps.length; pos++) {
+      for (const entityRowid of sortedEps[pos]![1].entityRowids) {
+        const list = postings.get(entityRowid);
+        if (list) list.push(pos);
+        else postings.set(entityRowid, [pos]);
+      }
+    }
+
     // DEBT-MEMORY-ENRICH-001: chunk the OUTER episode loop so the write lock is
     // released between chunks instead of held for the whole pairwise pass
     // (measured 30,558 INSERTs in one transaction, ~8s per tick). The (i, j)
@@ -112,20 +144,27 @@ export async function buildAutoLinks(
       await adapter.transaction(async (tx) => {
         for (let i = start; i < end; i++) {
           const [rowid_i, ep_i] = sortedEps[i]!;
-          const set_i = new Set(ep_i.entityRowids);
 
-          for (let j = i + 1; j < sortedEps.length; j++) {
+          const sharedWith = new Map<number, number>();
+          for (const entityRowid of new Set(ep_i.entityRowids)) {
+            for (const j of postings.get(entityRowid)!) {
+              if (j > i) sharedWith.set(j, (sharedWith.get(j) ?? 0) + 1);
+            }
+          }
+          if (sharedWith.size === 0) continue;
+
+          const candidates = Array.from(sharedWith.keys()).sort((x, y) => x - y);
+          for (const j of candidates) {
+            const sharedCount = sharedWith.get(j)!;
+            if (sharedCount < 2) continue;
             const [rowid_j, ep_j] = sortedEps[j]!;
 
             const capI = edgeCountPerEpisode.get(rowid_i) ?? 0;
             const capJ = edgeCountPerEpisode.get(rowid_j) ?? 0;
             if (capI >= 10 && capJ >= 10) continue;
 
-            let sharedCount = 0;
-            for (const eRowid of ep_j.entityRowids) {
-              if (set_i.has(eRowid)) sharedCount++;
-            }
-            if (sharedCount < 2) continue;
+            const linkKey = `${rowid_i}:${rowid_j}`;
+            if (existingLinks.has(linkKey)) continue;
 
             const weight = sharedCount / Math.max(ep_i.entityRowids.length, ep_j.entityRowids.length, 1);
 
@@ -139,6 +178,7 @@ export async function buildAutoLinks(
             );
             if (result.rowsAffected > 0) {
               edgesInserted++;
+              existingLinks.add(linkKey);
               edgeCountPerEpisode.set(rowid_i, (edgeCountPerEpisode.get(rowid_i) ?? 0) + 1);
               edgeCountPerEpisode.set(rowid_j, (edgeCountPerEpisode.get(rowid_j) ?? 0) + 1);
             }
