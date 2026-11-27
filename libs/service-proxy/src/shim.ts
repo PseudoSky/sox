@@ -71,6 +71,13 @@ export interface FrontShimOptions {
   output?: NodeJS.WritableStream;
   /** stderr diagnostics sink (default process.stderr). */
   onDiagnostic?: (line: string) => void;
+  /**
+   * Pure-stdio inactivity watchdog (BL-310 / 4ff41ab3): force-close when NO client
+   * frame has arrived for this many ms. The timer is re-armed on every inbound
+   * chunk, so a live session never trips it — only a host that vanished without
+   * closing the pipe does. Default 30 minutes; ignored in HTTP mode.
+   */
+  inactivityTimeoutMs?: number;
   /** Backoff override (forwarded to dialBackend). */
   backoff?: Parameters<typeof dialBackend>[0]['backoff'];
   /**
@@ -324,6 +331,7 @@ export function runFrontShim(opts: FrontShimOptions): FrontShimHandle {
   // ── Read newline-delimited JSON-RPC from the client (MCP stdio wire format). ──
   let lineBuf = '';
   function onInputData(chunk: Buffer | string): void {
+    resetWatchdog();
     lineBuf += chunk.toString();
     let nl: number;
     while ((nl = lineBuf.indexOf('\n')) !== -1) {
@@ -367,6 +375,26 @@ export function runFrontShim(opts: FrontShimOptions): FrontShimHandle {
   // stdio-client case (no httpPort) does the pipe closing tear down the backend — that
   // preserves today's zero-downtime stdio behaviour and the S1.5/S1.6 guarantees.
   const httpActive = opts.httpPort !== undefined;
+
+  // ── BL-310 / 4ff41ab3: inactivity watchdog (defense-in-depth) ─────────────
+  // Pure-stdio mode only: if the MCP host disconnected without cleanly closing the
+  // pipe, force-shutdown after `inactivityTimeoutMs` of silence. It is RE-ARMED on
+  // every inbound client chunk (a one-shot timer killed every healthy session at
+  // exactly 30 minutes). Unref'd so it never keeps the process alive on its own.
+  const inactivityMs = opts.inactivityTimeoutMs ?? 30 * 60 * 1000;
+  let watchdogTimer: ReturnType<typeof setTimeout> | undefined;
+  function resetWatchdog(): void {
+    if (httpActive || inactivityMs <= 0) return;
+    if (watchdogTimer !== undefined) clearTimeout(watchdogTimer);
+    watchdogTimer = setTimeout(() => {
+      diag(`[service-proxy shim:${opts.id}] inactivity watchdog after ${inactivityMs}ms of silence — forcing close`);
+      if (httpServer) httpServer.close();
+      backend.close();
+      resolveDone();
+    }, inactivityMs);
+    watchdogTimer.unref();
+  }
+  resetWatchdog();
 
   input.on('data', onInputData);
   input.on('end', () => {
@@ -676,21 +704,6 @@ export function runFrontShim(opts: FrontShimOptions): FrontShimHandle {
         opts.onHttpBindResult?.(outcome);
       }
     });
-  }
-
-  // ── BL-310: inactivity watchdog (defense-in-depth) ──────────────────────
-  // Fallback 30-minute timeout for pure-stdio mode: if stdin never closes
-  // (MCP host disconnected without cleanly closing the pipe), force-shutdown.
-  // Unref'd so it doesn't prevent process exit when stdin closes normally.
-  let watchdogTimer: ReturnType<typeof setTimeout> | undefined;
-  if (!httpActive) {
-    watchdogTimer = setTimeout(() => {
-      diag(`[service-proxy shim:${opts.id}] inactivity watchdog after 30min — forcing close`);
-      if (httpServer) httpServer.close();
-      backend.close();
-      resolveDone();
-    }, 30 * 60 * 1000);
-    watchdogTimer.unref();
   }
 
   return {
