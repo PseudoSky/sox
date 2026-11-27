@@ -155,7 +155,9 @@ describe('e00c47bb MIG1 — migrated agents carry the explicit nativeWebTools ov
       expect(old.render?.['agent-mcp']?.nativeWebTools).toBeUndefined();
       const now = withoutOverride(id);
       const extra = INTENTIONAL_LATER_TOOLS[id] ?? [];
-      expect(now.agent).toEqual(extra.length ? { ...old.agent, tools: [...(old.agent?.tools ?? []), ...extra] } : old.agent);
+      // `description` is prose that legitimately evolves; this guard pins tools/permissions, not wording.
+      const expected = extra.length ? { ...old.agent, tools: [...(old.agent?.tools ?? []), ...extra] } : old.agent;
+      expect({ ...now.agent, description: undefined }).toEqual({ ...expected, description: undefined });
       expect(now.render?.['agent-mcp']).toEqual(old.render?.['agent-mcp']);
     }
   });
