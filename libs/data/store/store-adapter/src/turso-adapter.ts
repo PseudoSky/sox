@@ -238,6 +238,9 @@ export interface FtsOptimizeOutcome {
  *  `BYPASS_MAX_ATTEMPTS=3` use, so every independent retry loop in the write
  *  path shares one bound. A still-matching failure after this budget is
  *  surfaced with `retryable: true`; the CALLER decides beyond it (§4). */
+/** (d4f8312e) Extra wait before the single recovery re-poll when the mandated
+ *  `-tshm` coordinator has not appeared after the first verification window. */
+const WAL_UNVERIFIED_RECOVERY_WAIT_MS = 250;
 const OPEN_RETRY_MAX_ATTEMPTS = 3;
 
 /** (BL-512 follow-on) Linear backoff between open-handshake retries: 100ms
@@ -3622,8 +3625,38 @@ export class TursoAdapterImpl implements TursoAdapter {
         opts.readonly !== true &&
         opts.allowForeignEngine !== true
       ) {
-        const verified = await verifyMultiprocessWalSidecar(canonicalDb);
+        let verified = await verifyMultiprocessWalSidecar(canonicalDb);
         if (!verified) {
+          // (d4f8312e) ONE bounded recovery before refusing: the sidecar can be
+          // merely late (a loaded host, a sibling's close-time `-tshm` reset
+          // racing this open — ec4b4e96). Wait a beat, then re-poll the whole
+          // window once. No further loop: a coordinator that is still absent
+          // after this is a real refusal, surfaced RETRYABLY.
+          await new Promise((resolve) => setTimeout(resolve, WAL_UNVERIFIED_RECOVERY_WAIT_MS));
+          verified = await verifyMultiprocessWalSidecar(canonicalDb);
+        }
+        if (!verified) {
+          // (d4f8312e) Leave nothing behind: this refused open already created a
+          // driver handle, timers and an open marker. Left in place they leak and
+          // make the NEXT open (the retry) read a dead-pid marker as an unclean
+          // shutdown. The enclosing catch releases the lease.
+          instance._cancelIdleFlush();
+          instance._cancelWalOwnershipHeartbeat();
+          try {
+            // Writable by construction: the enclosing guard excludes readonly.
+            clearStoreOpenMarker(canonicalDb, lease?.token);
+          } catch (markerErr) {
+            log.warn('store_adapter.turso.wal_unverified_marker_clear_failed', {
+              error: markerErr instanceof Error ? markerErr.message : String(markerErr),
+            });
+          }
+          try {
+            await instance.db.close();
+          } catch (closeErr) {
+            log.warn('store_adapter.turso.wal_unverified_close_failed', {
+              error: closeErr instanceof Error ? closeErr.message : String(closeErr),
+            });
+          }
           throw new EWalModeUnverified(canonicalDb);
         }
         instance._capabilities = { ...instance._capabilities, walModeVerified: true };

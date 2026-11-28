@@ -113,6 +113,15 @@ export function assertValidConcurrencyMode(backend: StoreBackend, mode: StoreCon
  */
 export class EWalModeUnverified extends Error {
   public readonly code = 'E_WAL_MODE_UNVERIFIED';
+  /**
+   * (d4f8312e) The refusal is transient by construction: the failed open is torn
+   * down and the NEXT operation re-attempts a fresh open (the adapter stays
+   * reconnectable), so a caller that retries after `retry_after_ms` is correct.
+   * Without this flag the live `memory_write` incident surfaced the refusal as
+   * `retryable:false` and callers treated the store as permanently dead.
+   */
+  public readonly retryable = true;
+  public readonly retry_after_ms = 250;
 
   constructor(public readonly dbPath: string) {
     super(
