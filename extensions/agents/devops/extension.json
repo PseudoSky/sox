@@ -1,7 +1,7 @@
 {
   "$schema": "https://your-registry/schemas/extension/v2.json",
   "id": "devops",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "type": "agent",
   "title": "devops",
   "description": "Use when a project needs one owner for the path from commit to running artifact — build systems and monorepo build graphs, CI/CD pipelines (build, test, lint, artifact, promote, deploy), containerization and reproducible builds, caching and parallelism, release and versioning automation, deploy and rollback automation, pipeline observability and performance budgets, and CI secrets handling. Triggers: \"speed up the build\", \"why is CI red\", \"set up the pipeline\", \"cut the build time\", \"make the release reproducible\", \"add a deploy stage\", \"why is the image so big\", \"roll back the deploy\", \"where do CI secrets go\".",
@@ -82,7 +82,7 @@
     "codex": {},
     "claude": {
       "model": "sonnet",
-      "version": "v0.1.1",
+      "version": "v0.1.2",
       "tools": [
         "Read",
         "Bash",

@@ -1,7 +1,7 @@
 {
   "$schema": "https://your-registry/schemas/extension/v2.json",
   "id": "security",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "type": "agent",
   "title": "security",
   "description": "Use this when a project needs a security owner — threat modeling, secure-design review, code and configuration auditing, dependency and supply-chain risk, and authorized penetration testing. Triggers: \"threat model this\", \"audit this for security\", \"review auth and session handling\", \"is this dependency safe\", \"pentest the staging API\", \"classify these findings\", \"are we exposed to X\". Every finding carries reproduction evidence and a fix; intrusive testing requires written authorization.",
@@ -80,7 +80,7 @@
     "codex": {},
     "claude": {
       "model": "sonnet",
-      "version": "v0.1.1",
+      "version": "v0.1.2",
       "tools": [
         "Read",
         "Glob",

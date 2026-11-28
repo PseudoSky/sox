@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Tiered `nativeTooling.shell.allowCommands`.** The agent's shell tool now carries an explicit command allow-list (read/search/edit utilities, `rg`, `gx`, `nx`/`pnpm`/`npx`, and the `sox-git-*`/`sox-rm` wrappers) instead of an open shell, rendered into the agent-mcp catalog row (faa8064b S3, commit 2c5d2375). This changes the agent's effective command surface: review the list in `extension.json` before relying on a command outside it. (df52e759)
+
 - **595965cc T47 AC4: qa holds the Auditor role.** `extension.json` adds `glob` and `grep` (Claude render: `Glob`, `Grep`) with `allow` permissions, so `agentToolSet` maps them to `search`. Without it a fresh qa lacked the `auditor` tool set (`read, search, shell, edit`) and the role went unbound. Declared `roles-covered` (AU.1-5, SO.1-3) unchanged. Test: `qa-tools.test.mjs` (real manifests and roster).
 
 ## 0.2.0

@@ -1,7 +1,7 @@
 {
   "$schema": "https://your-registry/schemas/extension/v2.json",
   "id": "ui",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "type": "agent",
   "title": "UI Engineer",
   "description": "Use this when building or changing user-facing interface code — components, design systems, styling, theming, accessibility, or front-end performance — across React, Vue, Angular, and Expo/React Native. Owns the path from visual language to shipped, accessible, performant UI; framework specifics load on demand from the ui-playbooks skill.",
@@ -73,7 +73,7 @@
     "codex": {},
     "claude": {
       "model": "sonnet",
-      "version": "v0.1.1",
+      "version": "v0.1.2",
       "tools": [
         "Read",
         "Glob",

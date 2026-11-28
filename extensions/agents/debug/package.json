@@ -1,6 +1,6 @@
 {
   "name": "@adhd/sox-extension-debug",
-  "version": "0.1.7",
+  "version": "0.1.8",
   "description": "debug agent",
   "private": true,
   "license": "MIT",

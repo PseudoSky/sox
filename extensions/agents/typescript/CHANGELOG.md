@@ -2,6 +2,8 @@
 
 ## 0.2.0
 
+- **Tiered `nativeTooling.shell.allowCommands`.** The agent's shell tool now carries an explicit command allow-list (read/search/edit utilities, `rg`, `gx`, `nx`/`pnpm`/`npx`, and the `sox-git-*`/`sox-rm` wrappers) instead of an open shell, rendered into the agent-mcp catalog row (faa8064b S3, commit 2c5d2375). This changes the agent's effective command surface: review the list in `extension.json` before relying on a command outside it. (df52e759)
+
 - **595965cc T13: coverage target replaced by a change-scoped efficacy standard.** The repository-wide "test coverage exceeding 90%" checklist item is gone. The new Testing standard requires every changed behavior to have a test that fails when the behavior is deliberately broken (seeded fault or diff-based mutation run), and reports changed lines no test covers and surviving mutants per change.
 - Default tier S and the header and citation duties now reference the Light-rigor implementer card (`cards/role/implementer-light.md`). Never edits, skips, or deletes a test it did not author.
 - Declares `roles-covered:IM.1-IM.3` (D23), validated against `standards/testing/roles.md`.
