@@ -64,6 +64,21 @@ export interface StorageError {
  * (a second, memory-core-local Turso regex) it was weighed against.
  */
 export function wrapDbError(err: unknown): StorageError {
+  // (d4f8312e) The store-adapter's `-tshm` verification refusal. MUST precede the
+  // StorageError pass-through: `EWalModeUnverified` carries `retryable: true`, so
+  // it satisfies `isStorageError` and would otherwise escape verbatim with a raw
+  // `E_WAL_MODE_UNVERIFIED` code outside the CONTRACTS §B taxonomy. The adapter
+  // tears the refused open down and re-attempts a fresh open on the next op, so
+  // the caller's correct move is to retry.
+  if (
+    err !== null &&
+    typeof err === 'object' &&
+    (err as { code?: unknown }).code === 'E_WAL_MODE_UNVERIFIED'
+  ) {
+    const msg = (err as { message?: string }).message ?? String(err);
+    return { code: 'E_IO', message: msg, retryable: true, retry_after_ms: 250 };
+  }
+
   // Already a StorageError — pass through
   if (isStorageError(err)) return err as StorageError;
 
