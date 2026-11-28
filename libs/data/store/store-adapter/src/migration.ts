@@ -45,6 +45,14 @@ export interface MigrationResult {
   sourceType: 'sqlite' | 'turso';
   targetType: 'sqlite' | 'turso';
   elapsedMs: number;
+  /**
+   * Verdict (BL-97994b45): true iff no table, FTS table or vec_node copy errored. A run that
+   * copied rows for some tables but failed another is NOT ok — callers must check this, never
+   * infer success from `totalRows`.
+   */
+  ok: boolean;
+  /** Names of every table whose copy errored (empty when `ok`). */
+  failedTables: string[];
 }
 
 // ── Internal types ────────────────────────────────────────────────────────────
@@ -381,6 +389,8 @@ export async function migrateStore(
     sourceType: source.config.type,
     targetType: target.config.type,
     elapsedMs: 0,
+    ok: true,
+    failedTables: [],
   };
 
   // ── 1. Enumerate tables from source ─────────────────────────────────────
@@ -618,12 +628,23 @@ export async function migrateStore(
     }
   }
 
-  // ── 6. Stamp _adapter_meta ─────────────────────────────────────────────
+  // ── 6. Verdict + stamp _adapter_meta ───────────────────────────────────
 
-  try {
-    await stampAdapterMeta(target, result.sourceType);
-  } catch {
-    progress?.('_adapter_meta: stamp skipped (non-fatal)');
+  result.failedTables = Object.entries(result.tables)
+    .filter(([, t]) => t.errored)
+    .map(([name]) => name);
+  result.ok = result.failedTables.length === 0;
+
+  // BL-97994b45: never stamp a partial target as migrated — the stamp is the marker later
+  // tooling reads to treat the target as a complete copy.
+  if (result.ok) {
+    try {
+      await stampAdapterMeta(target, result.sourceType);
+    } catch {
+      progress?.('_adapter_meta: stamp skipped (non-fatal)');
+    }
+  } else {
+    progress?.(`_adapter_meta: NOT stamped — failed tables: ${result.failedTables.join(', ')}`);
   }
 
   // ── 7. Finalize ────────────────────────────────────────────────────────

@@ -272,7 +272,9 @@ async function main() {
 
     // Build output matching old script's format
     const output = {
-      ok: values.verify ? (verifyOk ?? false) : (result.totalRows > 0),
+      // BL-97994b45: a failed table fails the run regardless of how many other rows copied.
+      ok: result.ok && (values.verify ? (verifyOk ?? false) : (result.totalRows > 0)),
+      failed_tables: result.failedTables,
       elapsed_ms: elapsed,
       source_rows: result.totalRows,
       target_rows: result.totalRows,
