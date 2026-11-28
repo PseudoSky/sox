@@ -401,6 +401,13 @@ export const GUARDS = [
     watch: ['extensions/agents/dispatcher/dispatcher.md', 'extensions/agents/backlog-operator/backlog-operator.md'],
   },
   {
+    id: '6b692cd2',
+    tier: 1,
+    script: 'test-6b692cd2-commitlint-scope-agent-shell-wrappers.mjs',
+    // Pins `agent-shell-wrappers` in commitlint's advisory scope-enum (alphabetical).
+    watch: ['commitlint.config.js'],
+  },
+  {
     id: '3ec44b8c',
     tier: 1,
     script: 'test-3ec44b8c-product-priority-ownership.mjs',

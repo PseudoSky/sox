@@ -30,6 +30,7 @@ export default {
       1, // warn (not error) — scopes are advisory, not blocking
       'always',
       [
+        'agent-shell-wrappers',
         'agents',
         'architect',
         'authoring',
