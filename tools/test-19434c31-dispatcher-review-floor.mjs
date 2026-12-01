@@ -5,8 +5,8 @@
  * Red->green contract pin for backlog 19434c31 (a review loop that never converges), re-pinned to
  * dispatcher 2.0.0. History: a severity floor kept review on the delivery path and still looped;
  * merge-first moved review after the merge and re-opened work after it landed. 2.0.0 removes the
- * loop's cause: static-analysis reviews run inside the cycle, QA runs the tests, and exactly ONE
- * blind review runs immediately before the merge to `main` — never in a later cycle.
+ * loop's cause: static-analysis reviews run inside the cycle, QA runs the tests, and one
+ * regular pre-PR review runs before any PR opens (owner direction, dispatcher 2.4.0) — never in a loop.
  *
  * Arms (matched against whitespace-normalised prose, so line wrapping is irrelevant):
  *   1. the 2.0.0 lifecycle invariants are PRESENT in dispatcher.md.
@@ -35,20 +35,20 @@ const PRE_FIX = `5. **Code merges on its own gates; review follows the merge.** 
    bundle under budget — **not** a review. Then review FROM \`main\`, per ticket, pinned to the merged sha.`;
 
 // The 2.0.0 delivery lifecycle: review never sits on the delivery path as a looping blind gate.
-// Static reviews run inside the cycle, ONE blind review runs pre-merge — every invariant PRESENT.
+// Static reviews run inside the cycle, a regular pre-PR review runs before every PR — every invariant PRESENT.
 const INVARIANTS = [
   ['rule 5 is the one lifecycle', /One lifecycle carries every plan to `main`/],
-  ['review is static first, blind once', /Review is static first, blind once/],
-  ['exactly ONE blind review per plan, pre-merge, HARD', /Exactly ONE blind review per plan, immediately before the merge to `main` — HARD rule/],
-  ['no correction / reopen / re-dispatch is blind-reviewed', /No correction, reopen cycle or re-dispatch, before or after it, is blind-reviewed/],
-  ['a second blind review is never dispatched', /a second blind review is never dispatched/],
+  ['review is static', /Review is static\.\*\* After every bucket is in `review`/],
+  ['a pre-PR review precedes every pull request, HARD', /A pre-PR review precedes every pull request — HARD rule/],
+  ['auto-merge is enabled only once findings are fixed or filed', /auto-merge is enabled only once they are fixed or filed/],
+  ['a correction is verified on its own gate, never re-reviewed in a loop', /A correction is verified by its own gate and never re-reviewed in a loop/],
   ['static reviewer does not run the suite (QA does)', /does not run the suite \(QA does\)/],
   ['`main` receives only a green plan branch the dispatcher ran', /`main` receives only a plan branch whose final test run you read green/],
   ['a red merged state is an immediate fix', /A red merged state is an immediate fix, never a follow-up/],
   ['write-scope overlaps declared in briefs up front', /Write-scope overlaps are declared in briefs up front/],
   ['Step 5 is the delivery lifecycle', /Step 5 — The delivery lifecycle/],
-  ['stage 9 is the one blind review', /The one blind review \(rule 5, HARD\)/],
-  ['failure mode Repeated blind review', /Repeated blind review/],
+  ['stage 9 is the pre-PR review', /Pre-PR review \(rule 5, HARD\)/],
+  ['failure mode Review loop', /\*\*Review loop\*\*/],
 ];
 
 // The superseded pre-merge severity-floor shape (19434c31 v1.5..v1.7) — every invariant must be ABSENT.
@@ -65,6 +65,7 @@ const SUPERSEDED = [
   ['merge-first: review FROM `main`', /review FROM `main`/],
   ['merge-first: post-merge finding re-opens', /post-merge finding/],
   ['superseded failure mode name', /Review-gate deadlock/],
+  ['blind review is removed', /blind review/i],
 ];
 
 const normalise = (s) => s.replace(/\s+/g, ' ').trim();
@@ -89,7 +90,7 @@ function report(name, ok, detail) {
 const text = fs.readFileSync(TARGET, 'utf8');
 const missingPositive = missing(text, INVARIANTS);
 report(
-  `19434c31: dispatcher carries the one-blind-review delivery lifecycle (${INVARIANTS.length} invariants)`,
+  `19434c31: dispatcher carries the pre-PR-review delivery lifecycle (${INVARIANTS.length} invariants)`,
   missingPositive.length === 0,
   missingPositive.length === 0
     ? `all ${INVARIANTS.length} invariants present in ${path.relative(REPO_ROOT, TARGET)}`

@@ -21,9 +21,9 @@ test('595965cc T12.AC1: every routed name in dispatcher.md is an installed agent
   assert.deepEqual(missing, [], `routed names with no installed extension: ${missing.join(', ')}`);
 });
 
-test('595965cc T12.AC2: test running/audit routes to qa, static and blind review to review, implement and refactor to typescript', () => {
+test('595965cc T12.AC2: test running/audit routes to qa, static review to review, implement and refactor to typescript', () => {
   assert.match(flat, /QA, test runs and test audit → `qa`/);
-  assert.match(flat, /static and blind review → `review`/);
+  assert.match(flat, /static review → `review`/);
   assert.match(flat, /implement, restructure, refactor or type-system work → `typescript`/);
   assert.ok(installed.has('typescript'));
 });

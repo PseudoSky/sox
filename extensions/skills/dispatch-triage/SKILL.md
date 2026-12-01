@@ -28,7 +28,7 @@ report ─► debug (root-cause + evidence) ─┬─ confirmed ─► significa
    - *Refuted*: record the evidence on the task; if the report was an executor's deflection, the original work returns to that executor with the refutation.
    - *Undetermined*: apply dispatcher rule 28's routes (another reproduction route, a debug on a smaller slice, a direct read-only command), each recorded; only when all are exhausted report `(hypothesis, triage incomplete)` with the exact missing evidence. Other buckets proceed meanwhile.
 6. **File and schedule.** On confirmation: `backlog-operator: file` (or `enrich` the dedupe hit) with citations from the debug's evidence; `TaskCreate` the fix; dispatch it in this run (dispatcher rule 12). Deferral only on the user's word — then `backlog-operator: transition` with the reason.
-7. **Close the loop.** The fix rides the delivery lifecycle (`dispatch-direct` Step 10) and is released and confirmed live per `dispatch-direct` Step 11. `backlog-operator: resolve` carries the commit ref, the release evidence for its artifact class, and the reproduction that now passes. A fix to a finding is never blind-reviewed.
+7. **Close the loop.** The fix rides the delivery lifecycle (`dispatch-direct` Step 10) and is released and confirmed live per `dispatch-direct` Step 11. `backlog-operator: resolve` carries the commit ref, the release evidence for its artifact class, and the reproduction that now passes. A fix to a finding is verified on its own gate, never re-reviewed in a loop.
 
 ## Hard rules
 

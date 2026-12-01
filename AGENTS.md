@@ -432,15 +432,12 @@ Orchestration is owned by the **`dispatcher`** extension (`extensions/agents/dis
 
 Every dispatched agent is a structured extension under `extensions/agents/`, or one of the project-scope / built-in agents opencode enumerates. The retired `pro`/`implement`/`flash` agents and the `.opencode/artifacts/` `dispatch.json` protocol they wrote are not part of this model.
 
-## Blind Review
+## Pre-PR Review
 
-The reviewer receives **only the content to review and the instruction "Review"** — no context,
-rationale, review points, or prior state.
-
-**Exactly one blind review runs per plan, immediately before the merge to `main` — HARD rule.** It
-covers the plan's whole delta. Per-bucket reviews earlier in the lifecycle are static-analysis
-reviews and are not blind. No correction, reopen cycle, or re-dispatch — before or after the blind
-review — is blind-reviewed, and a second blind review is never dispatched.
+**A pre-PR review precedes every pull request — HARD rule.** Before any PR is opened, the full
+branch diff gets one regular static review against its spec and ACs; the brief carries the ACs and
+scope. Findings are fixed or filed before auto-merge is enabled. A correction is verified on its own
+gate and never re-reviewed in a loop.
 
 ## ⛔ AGENT CONSTRAINT — LIVE SHIP VERIFICATION (MANDATORY)
 

@@ -6,7 +6,7 @@
  * 2026-10-07; observed in run dispatch-2026-10-06-48dc: post-merge reviews re-opened landed work,
  * bucket worktrees were cut from main, publishes were deferred so nothing shipped):
  *   plan worktree -> bucket worktrees OFF THE PLAN BRANCH -> ff-only merge + `review` ->
- *   static review -> QA -> final test run -> ONE blind review -> ff-only to main (git-manager only
+ *   static review -> QA -> final test run -> pre-PR review -> ff-only to main (git-manager only
  *   for conflicts) -> the dispatcher runs the release guide -> live confirmation to the user.
  * Plus: ACs gate dispatch (no `none applicable`), unit tests mock process/network libraries, e2e
  * is one-shot and fast.
@@ -51,7 +51,7 @@ const PREDICATES = [
   ['QA runs tests, triages, fixes simple, reopens complex with notes, audits tests', (t) => /\(a\) run the unit tests, \(b\) triage every failure, \(c\) apply the simple fixes, \(d\) transition each complex failure's ticket back to `open` with notes/.test(t.dispatcher) && /merge duplicates, remove the unnecessary/.test(t.dispatcher)],
   ['reopens are re-bucketed and corrected, then QA again', (t) => /Reopens → corrections → QA/.test(t.dispatcher)],
   ['the dispatcher runs the final test run', (t) => /Final test run — yours/.test(t.dispatcher)],
-  ['exactly one blind review, pre-merge, HARD', (t) => /Exactly ONE blind review per plan, immediately before the merge to `main` — HARD rule/.test(t.dispatcher)],
+  ['pre-PR review before every PR, HARD', (t) => /A pre-PR review precedes every pull request — HARD rule/.test(t.dispatcher)],
   ['ff-only merge to the target by the dispatcher', (t) => /`git merge --ff-only <plan-branch>`/.test(t.dispatcher)],
   ['the dispatcher runs the release guide itself (rule 1 exception)', (t) => /The one exception — integration and release, which you run yourself/.test(t.dispatcher) && /Release — you run it/.test(t.dispatcher)],
   ['live confirmation: server health+ops, package installed from registry', (t) => /A \*\*server\*\*: its health endpoint and its operations exercised/.test(t.dispatcher) && /installed from the registry into a clean scratch directory/.test(t.dispatcher)],
@@ -59,10 +59,10 @@ const PREDICATES = [
   ['tests cite id + ticket; one test may cite several', (t) => /One test may cite several ACs and several tickets/.test(t.dispatcher) && /one test may cite several ACs/.test(t.contract)],
   ['5416b29f AC1: test standard is the inlined role card + tier-mapping excerpt, not the binary unit-mock standard', (t) => /Inline that role's card/.test(t.contract) && /tier-mapping excerpt/.test(t.contract) && /tier-mapping excerpt/.test(t.brief) && !/Unit tests mock every library that spawns a process/.test(t.contract + t.brief)],
   ['5416b29f AC4: no "one shared scaffold" binary e2e standard in the contract', (t) => !/one shared scaffold/.test(t.contract + t.brief) && /test-writing roles only/.test(t.contract)],
-  ['contract: static review brief does not run the suite; blind brief is diff + Review', (t) => /does \*\*not\*\* run the suite \(QA does\)/.test(t.contract) && /the instruction "Review": no ACs, context, rationale, review points or return contract/.test(t.contract)],
+  ['contract: static review brief does not run the suite; pre-PR brief carries ACs and scope', (t) => /does \*\*not\*\* run the suite \(QA does\)/.test(t.contract) && /\*\*Pre-PR review\*\* \(stage 9, before any PR opens\)/.test(t.contract) && /The brief carries the ACs and scope/.test(t.contract)],
   ['contract brief carries the worktree field', (t) => /\*\*Worktree\*\* \(implementer briefs\)/.test(t.contract)],
-  ['dispatch-direct hands buckets to the lifecycle, never a second blind review', (t) => /never dispatch a second blind review of a plan/.test(t.direct)],
-  ['AGENTS.md: exactly one blind review per plan', (t) => /Exactly one blind review runs per plan, immediately before the merge to `main` — HARD rule/.test(t.agents)],
+  ['dispatch-direct hands buckets to the lifecycle, never a PR before the pre-PR review', (t) => /never open a PR before the pre-PR review's findings are fixed or filed/.test(t.direct)],
+  ['AGENTS.md: a pre-PR review precedes every pull request', (t) => /A pre-PR review precedes every pull request — HARD rule/.test(t.agents)],
 ];
 
 // Each predicate returns true when the SUPERSEDED clause is ABSENT.

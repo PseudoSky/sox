@@ -58,9 +58,9 @@ Target: `<bucket diff on the plan branch>`. Read and analyse against the ACs and
 
 Inline: the auditor card, R1–R6, and the audit record format. Return one audit record per test.
 
-## Blind review (the plan's one blind review — nothing but this)
+## Pre-PR review (before any PR opens)
 
-The brief is the plan's whole diff and the single word: `Review`. Nothing else is added.
+Target: `<the plan's whole diff, start sha to head>`. Read and analyse against the ACs and scope above; do not run the suite. Return findings by severity with file:line evidence.
 
 ## Tools / model
 
