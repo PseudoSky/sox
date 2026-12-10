@@ -43,6 +43,10 @@ export const DATA_SUBDIR = path.join('.adhd', 'sox-ecosystem');
 export function userDataRoot(): string {
   const override = process.env['SOX_ECOSYSTEM_HOME'];
   if (override !== undefined && override !== '') return override;
+  // A sandboxed run (SOX_SANDBOX_ROOT reroutes host placement) keeps its ledger and ownership
+  // index under the sandbox too, so it can never record sandbox paths in the real ledger.
+  const sandbox = process.env['SOX_SANDBOX_ROOT'];
+  if (sandbox !== undefined && sandbox !== '') return path.join(sandbox, DATA_SUBDIR);
   return path.join(os.homedir(), DATA_SUBDIR);
 }
 

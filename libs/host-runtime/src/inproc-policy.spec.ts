@@ -136,7 +136,7 @@ describe('[inproc-policy.3] SOFT-level header note is present (grep check)', () 
   it('confirms the adapters mention SOFT (documentation parity with audit grep)', async () => {
     const fs = await import('node:fs');
     const path = await import('node:path');
-    const base = path.resolve('libs/host-runtime/src/adapters');
+    const base = path.resolve(__dirname, 'adapters');
     const files = ['agent.ts', 'hook.ts', 'command.ts'];
     for (const f of files) {
       const content = fs.readFileSync(path.join(base, f), 'utf-8');

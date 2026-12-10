@@ -13,8 +13,8 @@
  */
 
 import * as fs from 'fs';
-import * as path from 'path';
 import { Ledger, LedgerAction } from '../ledger.js';
+import { readConfig, writeConfig } from './config-merge.js';
 
 // --- Types ---
 
@@ -53,89 +53,7 @@ export interface VerifyResult {
   missing?: string[];
 }
 
-// --- Helpers (minimal, inline — avoids cross-import cycle with config-merge) ---
-
-function isToml(filePath: string): boolean {
-  return filePath.endsWith('.toml');
-}
-
-function readConfig(filePath: string): Record<string, unknown> {
-  if (!fs.existsSync(filePath)) return {};
-  const raw = fs.readFileSync(filePath, 'utf8');
-  if (isToml(filePath)) {
-    // Minimal TOML reader — reuse same approach as config-merge
-    return parseTomlFlat(raw);
-  }
-  return JSON.parse(raw) as Record<string, unknown>;
-}
-
-/** Very small TOML reader that just builds a flat nested object for array fields. */
-function parseTomlFlat(src: string): Record<string, unknown> {
-  const root: Record<string, unknown> = {};
-  let current: Record<string, unknown> = root;
-  for (const rawLine of src.split('\n')) {
-    const line = rawLine.trim();
-    if (line === '' || line.startsWith('#')) continue;
-    if (line.startsWith('[')) {
-      const isArray = line.startsWith('[[');
-      const end = isArray ? line.indexOf(']]') : line.indexOf(']');
-      if (end === -1) continue;
-      const header = isArray ? line.slice(2, end) : line.slice(1, end);
-      const parts = header.trim().split('.').map((p) => p.trim().replace(/^["']|["']$/g, ''));
-      current = root;
-      for (const p of parts) {
-        if (typeof current[p] !== 'object' || current[p] === null) current[p] = {};
-        current = current[p] as Record<string, unknown>;
-      }
-      continue;
-    }
-    const eq = line.indexOf('=');
-    if (eq === -1) continue;
-    const k = line.slice(0, eq).trim();
-    const v = line.slice(eq + 1).trim();
-    if (v.startsWith('[')) {
-      const inner = v.slice(1, v.lastIndexOf(']')).trim();
-      current[k] = inner ? inner.split(',').map((s) => s.trim().replace(/^["']|["']$/g, '')) : [];
-    } else {
-      current[k] = v.replace(/^["']|["']$/g, '');
-    }
-  }
-  return root;
-}
-
-function writeConfig(filePath: string, data: Record<string, unknown>): void {
-  const dir = path.dirname(filePath);
-  if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-  if (isToml(filePath)) {
-    fs.writeFileSync(filePath, serializeTomlFlat(data), 'utf8');
-  } else {
-    fs.writeFileSync(filePath, JSON.stringify(data, null, 2) + '\n', 'utf8');
-  }
-}
-
-function serializeTomlFlat(obj: Record<string, unknown>, prefix: string[] = []): string {
-  const lines: string[] = [];
-  const tables: Array<{ keys: string[]; val: Record<string, unknown> }> = [];
-  for (const [k, v] of Object.entries(obj)) {
-    if (v !== null && typeof v === 'object' && !Array.isArray(v)) {
-      tables.push({ keys: [...prefix, k], val: v as Record<string, unknown> });
-    } else if (Array.isArray(v)) {
-      lines.push(`${k} = [${(v as unknown[]).map((x) => JSON.stringify(x)).join(', ')}]`);
-    } else {
-      lines.push(`${k} = ${JSON.stringify(v)}`);
-    }
-  }
-  let out = '';
-  if (prefix.length > 0 && lines.length > 0) {
-    out += `[${prefix.join('.')}]\n` + lines.join('\n') + '\n';
-  } else if (lines.length > 0) {
-    out += lines.join('\n') + '\n';
-  }
-  for (const { keys, val } of tables) {
-    out += '\n' + serializeTomlFlat(val, keys);
-  }
-  return out;
-}
+// --- Helpers (shared config read/write, format-aware via config-merge) ---
 
 function parseKeyPath(keyPath: string): string[] {
   return keyPath.split('.').filter(Boolean);
@@ -174,7 +92,7 @@ export async function apply(ctx: ArrayMergeCtx): Promise<void> {
   const { values } = ctx.payload;
   const parts = parseKeyPath(keyPath);
 
-  const config = readConfig(filePath);
+  const config = await readConfig(filePath);
   const existing = getByKeyPath(config, parts);
   const arr: string[] = Array.isArray(existing)
     ? (existing as unknown[]).map(String)
@@ -186,7 +104,7 @@ export async function apply(ctx: ArrayMergeCtx): Promise<void> {
 
   const updated = [...arr, ...toAdd];
   setByKeyPath(config, parts, updated);
-  writeConfig(filePath, config);
+  await writeConfig(filePath, config);
 
   const ledger = ctx.ledger ?? Ledger.load(ctx.scopeRoot, ctx.isProject !== undefined ? { isProject: ctx.isProject } : undefined);
   const action: LedgerAction = {
@@ -224,14 +142,14 @@ export async function reverse(ctx: ArrayMergeCtx): Promise<void> {
     return;
   }
 
-  const config = readConfig(filePath);
+  const config = await readConfig(filePath);
   const parts = parseKeyPath(keyPath);
   const existing = getByKeyPath(config, parts);
   const arr: string[] = Array.isArray(existing) ? (existing as unknown[]).map(String) : [];
 
   const updated = arr.filter((v) => !soxValues.has(v));
   setByKeyPath(config, parts, updated);
-  writeConfig(filePath, config);
+  await writeConfig(filePath, config);
 
   ledger.remove(ctx.ext, ctx.host, ctx.scope);
   ledger.save();
@@ -246,7 +164,7 @@ export async function update(ctx: ArrayMergeCtx): Promise<Diff> {
 
   if (!fs.existsSync(filePath)) return { kind: 'add', toAdd: values };
 
-  const config = readConfig(filePath);
+  const config = await readConfig(filePath);
   const parts = parseKeyPath(keyPath);
   const existing = getByKeyPath(config, parts);
   const arr: string[] = Array.isArray(existing) ? (existing as unknown[]).map(String) : [];
@@ -266,7 +184,7 @@ export async function verify(ctx: ArrayMergeCtx): Promise<VerifyResult> {
   if (!fs.existsSync(filePath)) {
     return { ok: false, reason: `config file not found: ${filePath}`, missing: values };
   }
-  const config = readConfig(filePath);
+  const config = await readConfig(filePath);
   const parts = parseKeyPath(keyPath);
   const existing = getByKeyPath(config, parts);
   const arr: string[] = Array.isArray(existing) ? (existing as unknown[]).map(String) : [];
