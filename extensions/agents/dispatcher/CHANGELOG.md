@@ -4,6 +4,9 @@
 
 ## Unreleased
 
+- **Claude Code gains the stop/wait/list verbs (2.4.1).** `render.claude.tools` adds `ListAgents`, `Monitor`, `TaskStop` (required by the standing rule that agents which spawn agents carry them; evidence: a live session's `ToolSearch select:TaskStop` found nothing because the allowlist omitted it; haiku probe of the same definition with the grant: TaskStop/Monitor loaded, ListAgents held; without it all three absent). Step 4's "No stop verb" paragraph now names them per host. No other behaviour changed. Claude Code has no `TeamCreate`/`TeamDelete` tool (teams are session-derived: a named `Agent` call forms the team when `CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1`), so none is granted.
+
+
 - **Closeness-0 bindings are named in telemetry (595965cc T47).** Step 2's telemetry bullet records a role bound with no declared obligation coverage as `role=<role>:<agent>` with covered ids `none` and the flag `bound-no-coverage`. Version is left to the Changesets release flow.
 
 ## 2.1.0

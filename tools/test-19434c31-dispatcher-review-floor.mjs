@@ -34,21 +34,21 @@ const PRE_FIX = `5. **Code merges on its own gates; review follows the merge.** 
    the change's **own gates** — \`pnpm test\` 0 failures, \`tsc --noEmit\` exit 0, the
    bundle under budget — **not** a review. Then review FROM \`main\`, per ticket, pinned to the merged sha.`;
 
-// The 2.0.0 delivery lifecycle: review never sits on the delivery path as a looping blind gate.
-// Static reviews run inside the cycle, ONE blind review runs pre-merge — every invariant PRESENT.
+// The delivery lifecycle: review never sits on the delivery path as a looping gate.
+// Static reviews run inside the cycle; ONE pre-PR review runs before any PR — every invariant PRESENT.
 const INVARIANTS = [
   ['rule 5 is the one lifecycle', /One lifecycle carries every plan to `main`/],
-  ['review is static first, blind once', /Review is static first, blind once/],
-  ['exactly ONE blind review per plan, pre-merge, HARD', /Exactly ONE blind review per plan, immediately before the merge to `main` — HARD rule/],
-  ['no correction / reopen / re-dispatch is blind-reviewed', /No correction, reopen cycle or re-dispatch, before or after it, is blind-reviewed/],
-  ['a second blind review is never dispatched', /a second blind review is never dispatched/],
+  ['review is static', /\*\*Review is static\.\*\*/],
+  ['a pre-PR review precedes every PR, HARD', /A pre-PR review precedes every pull request — HARD rule/],
+  ['corrections are never reviewed again', /Corrections are verified against their own gates and the finding they answer, never reviewed again/],
+  ['the pre-PR review runs before any PR is opened', /Before any PR is opened, the full branch diff/],
   ['static reviewer does not run the suite (QA does)', /does not run the suite \(QA does\)/],
   ['`main` receives only a green plan branch the dispatcher ran', /`main` receives only a plan branch whose final test run you read green/],
   ['a red merged state is an immediate fix', /A red merged state is an immediate fix, never a follow-up/],
   ['write-scope overlaps declared in briefs up front', /Write-scope overlaps are declared in briefs up front/],
   ['Step 5 is the delivery lifecycle', /Step 5 — The delivery lifecycle/],
-  ['stage 9 is the one blind review', /The one blind review \(rule 5, HARD\)/],
-  ['failure mode Repeated blind review', /Repeated blind review/],
+  ['stage 9 is the pre-PR review', /Pre-PR review \(rule 5, HARD\)/],
+  ['failure mode Review loop', /\*\*Review loop\*\*/],
 ];
 
 // The superseded pre-merge severity-floor shape (19434c31 v1.5..v1.7) — every invariant must be ABSENT.

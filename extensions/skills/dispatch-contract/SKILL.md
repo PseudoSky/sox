@@ -33,7 +33,7 @@ Reviews occur twice in a plan (dispatcher Step 5); `templates/brief.md` carries 
 
 - **Static-analysis review** (stage 4, per bucket, guided) — **target**: the bucket's diff on the plan branch. The brief carries the bucket's ACs and scope. The reviewer reads and analyses and does **not** run the suite (QA does); it checks each test's tier and fidelity-gap statement for validity. Return: findings by severity, each with file:line evidence.
 - **Audit** (QA retention audit) — the brief carries the auditor card, R1–R6 and the audit record format, each inlined. Return: one audit record per test.
-- **The blind review** (stage 9, exactly one per plan) — the reviewer receives **only** the plan's whole diff (start sha to head) and the instruction "Review": no ACs, context, rationale, review points or return contract. The dispatcher reads the findings from the reply and files them. A correction, a reopen cycle or a re-dispatch never gets one.
+- **Pre-PR review** (stage 9, before any PR opens) — **target**: the plan's whole diff (start sha to head). The brief carries the ACs and scope; the reviewer (`review` or `code-reviewer`) reads and analyses, does **not** run the suite, and returns findings by severity with file:line evidence. The dispatcher buckets the findings; each is fixed or filed before auto-merge is enabled. A correction is verified on its own gate and never re-reviewed in a loop.
 
 **Test standard** — rides the briefs of test-writing roles only. Inline that role's card (`workspace-standards` `standards/testing/cards/`) and the project's tier-mapping excerpt; do not restate the standard in the brief.
 
