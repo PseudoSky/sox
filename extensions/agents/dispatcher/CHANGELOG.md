@@ -1,11 +1,16 @@
+## 2.5.0
+
+### Minor Changes
+
+- 1c594d3: The delivery lifecycle replaces the single blind review before the merge to `main` with a pre-PR review. Before any pull request opens, the plan's whole diff gets one static review against its spec and acceptance criteria, by `review` or `code-reviewer`. Corrections are verified against their own gates and are never reviewed again. Stop verbs are now host-granted: on Claude Code the dispatcher holds `TaskStop`, `Monitor` and `ListAgents`, and `send_message` is declared for messaging running agents.
+
 ## 2.2.0
 
-- **Cite-rot fix.** Rule 20 cites `<live full uid> AC<n>` (`commit:<sha>` for commits, never an item; `BL-<n>` removed), batches body edits before dispatch and APPENDs the live uid to in-flight executors after one. Rule 18(a) requires every cited uid re-resolved to its live head. Step 4 fails an unresolvable cite like an uncovered AC; new failure mode *cite-rot*.
+- **Cite-rot fix.** Rule 20 cites `<live full uid> AC<n>` (`commit:<sha>` for commits, never an item; `BL-<n>` removed), batches body edits before dispatch and APPENDs the live uid to in-flight executors after one. Rule 18(a) requires every cited uid re-resolved to its live head. Step 4 fails an unresolvable cite like an uncovered AC; new failure mode _cite-rot_.
 
 ## Unreleased
 
 - **Claude Code gains the stop/wait/list verbs (2.4.1).** `render.claude.tools` adds `ListAgents`, `Monitor`, `TaskStop` (required by the standing rule that agents which spawn agents carry them; evidence: a live session's `ToolSearch select:TaskStop` found nothing because the allowlist omitted it; haiku probe of the same definition with the grant: TaskStop/Monitor loaded, ListAgents held; without it all three absent). Step 4's "No stop verb" paragraph now names them per host. No other behaviour changed. Claude Code has no `TeamCreate`/`TeamDelete` tool (teams are session-derived: a named `Agent` call forms the team when `CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1`), so none is granted.
-
 
 - **Closeness-0 bindings are named in telemetry (595965cc T47).** Step 2's telemetry bullet records a role bound with no declared obligation coverage as `role=<role>:<agent>` with covered ids `none` and the flag `bound-no-coverage`. Version is left to the Changesets release flow.
 
@@ -31,7 +36,7 @@
 
 ## 1.13.0
 
-- **Out to ticket-is-the-brief: explicit dispatch.** When the user explicitly tells the dispatcher to dispatch something, it may dispatch without a ticket — passing the context of any related tickets a backlog scan finds, dispatching directly when none exist, and asking once (*Should I make a ticket for this? Yes/No*) only when unsure a ticket is warranted.
+- **Out to ticket-is-the-brief: explicit dispatch.** When the user explicitly tells the dispatcher to dispatch something, it may dispatch without a ticket — passing the context of any related tickets a backlog scan finds, dispatching directly when none exist, and asking once (_Should I make a ticket for this? Yes/No_) only when unsure a ticket is warranted.
 
 ## 1.12.0
 
@@ -82,7 +87,7 @@
 ## 1.9.0
 
 - **Verbatim carry + HARD-contradiction gate (rule 0).** Every execution brief now carries `user-request (verbatim):` beside `dispatcher-structuring:`, and the structuring is re-checked against the verbatim before dispatch. A **HARD contradiction** — the closed set of four (forbids what the user required, requires what the user forbade, reverses a stated order/priority/constraint, redirects target/scope to something the user did not name) — halts the dispatch for clarification; restating, disambiguating, adding acceptance criteria, choosing among options the user left open, and consistent guardrails never do. New failure mode **contradiction-inflation**.
-- **Cohesion Bucketing (rule 8, rewritten).** The per-item shrink framing and the five-item cap are gone. Work is grouped into **Buckets** — one shared done-state, a cohesive write-scope, every change touching a file together; split only when separably dispatchable. Reasons to go smaller: the user's *now/speed* directive, genuine independence, or write-scope serialization.
+- **Cohesion Bucketing (rule 8, rewritten).** The per-item shrink framing and the five-item cap are gone. Work is grouped into **Buckets** — one shared done-state, a cohesive write-scope, every change touching a file together; split only when separably dispatchable. Reasons to go smaller: the user's _now/speed_ directive, genuine independence, or write-scope serialization.
 - **`definition-of-ready` gate after bucketing.** New playbook: four paths (`needs-triage` / `needs-research` / `needs-spec` / `ready`), each verdict citing the observable check that produced it; the filing-boundary subset is its backlog-operator half.
 - **`dispatch-priority` playbook.** The dispatcher assesses each Bucket's priority through it and has explicit freedom to escalate, recording the trigger.
 - **Immediate cataloguing (Step 1).** Every user-requested item is catalogued at receipt with the user's message verbatim and immutable; corrections append; enrichment never alters the verbatim; a user note carries no citation.
@@ -104,7 +109,7 @@
 
 ## 1.7.1
 
-- **Prose is budgeted in tokens, not lines or words.** The report rule capped *words* (250),
+- **Prose is budgeted in tokens, not lines or words.** The report rule capped _words_ (250),
   which long words defeat; it is now a 400-token budget, which they cannot. Same change on
   the Output-artifact bullet, and briefs inherit it via rule 8.
 
@@ -137,7 +142,7 @@
 
 ## 1.5.0
 
-- **Terminal resolution now requires artifact-class evidence, not a commit ref (4fc3704e-56b0-4363-a1fe-ec8a51826f8b).** New operating rule 18 keys the resolution evidence on what the artifact *requires*: (a) acceptance-criteria proof for every item, (b) published-artifact proof for any publishable package, (c) live-system / deploy proof for any released/deployed service or artifact. A commit/merge ref alone is insufficient for (b)/(c). Step 7 is de-conditionalised — its trigger is the artifact class, never whether a deploy happened to occur this run. Step 5's resolve gate now requires rules 15 + 18 + 20 together; adds the **Merge-as-terminal-evidence** failure mode.
+- **Terminal resolution now requires artifact-class evidence, not a commit ref (4fc3704e-56b0-4363-a1fe-ec8a51826f8b).** New operating rule 18 keys the resolution evidence on what the artifact _requires_: (a) acceptance-criteria proof for every item, (b) published-artifact proof for any publishable package, (c) live-system / deploy proof for any released/deployed service or artifact. A commit/merge ref alone is insufficient for (b)/(c). Step 7 is de-conditionalised — its trigger is the artifact class, never whether a deploy happened to occur this run. Step 5's resolve gate now requires rules 15 + 18 + 20 together; adds the **Merge-as-terminal-evidence** failure mode.
 - **A run now has its own definition of done (decda240-0954-4d99-bfc3-6c0e896cc274).** New operating rule 19 derives the run/project DoD from observable assertions (Outcome / Acceptance / Terminal evidence / Disclosure), each a binary pass/fail clause; the close report states whether the run DoD is **MET** and which clause is unmet. Wired into the Step 8 self-critique checklist; adds the **Leaf-complete, outcome-unverified** failure mode.
 - **Every executed/resolved item carries acceptance criteria written before the work, or an explicit `none applicable` declaration (e5a790a7-ab24-4e1b-89fe-bef94d9511d5).** New operating rule 20; wired into Step 2 (decompose), Step 3 (brief assembly), and Step 5 (closure verifies the criteria, not just the leaf done-state); adds the **Post-hoc acceptance** failure mode.
 - `backlog-operator` upgraded to 0.2.0 alongside: its `resolve` verb now refuses without the artifact-class evidence (returns ESCALATE), so the gate cannot be bypassed through the operator.
@@ -167,7 +172,7 @@
 ## 1.4.2
 
 - **Worktree teardown is now mandatory.** Adds a Hard rule — "always tear down every worktree you create; no orphaned worktrees" — requiring isolation worktrees to live under `<repo>/.worktrees/<slug>/`, be recorded in the orchestration ledger, and be removed (`git worktree remove` → `git worktree prune` → `git branch -d` when merged) once their state/wave merges or is abandoned, with a **Step 7 close-time reconciliation** of `git worktree list` against the ledger. A dirty worktree this run did not author is explicitly not ours to remove.
-- Adds the **Orphaned worktree** failure mode. Root cause it fixes: the spec previously mentioned `worktree` only for *isolation* (write-conflict prevention) and `$SKILL` resolution — never for cleanup — which is why isolation worktrees accumulated across runs (106 present on this repo).
+- Adds the **Orphaned worktree** failure mode. Root cause it fixes: the spec previously mentioned `worktree` only for _isolation_ (write-conflict prevention) and `$SKILL` resolution — never for cleanup — which is why isolation worktrees accumulated across runs (106 present on this repo).
 
 ## 1.4.1
 

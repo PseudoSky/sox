@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.7.0
+
+### Minor Changes
+
+- 9be8260: Search moves from the retired `agent-browser` server to `@adhd/stealth-search`: the CLI is the primary route, the `search` MCP server is the second, and native `WebSearch` is the last resort for agents instructed to search. `researcher` may delegate large research scopes to haiku sub-agents.
+
+  Dispatch companion verbs (`send_message`, `list_agents`, `task_stop`) are now declared on every dispatch-capable agent and map per host. Claude gets `SendMessage`, `ListAgents` and `TaskStop`. Opencode continues a child through the `subagent` tool, and reports list and stop as dropped. Agent-mcp maps list and stop to its dispatch family and reports send as dropped. Codex names `send_message`, `list_agents` and `close_agent` as built-ins the host must enable. The opencode renderer now returns a loss report.
+
 ## 0.6.5
 
 - **Tiered `nativeTooling.shell.allowCommands`.** The agent's shell tool now carries an explicit command allow-list (read/search/edit utilities, `rg`, `gx`, `nx`/`pnpm`/`npx`, and the `sox-git-*`/`sox-rm` wrappers) instead of an open shell, rendered into the agent-mcp catalog row (faa8064b S3, commit 2c5d2375). This changes the agent's effective command surface: review the list in `extension.json` before relying on a command outside it. (df52e759)
@@ -24,12 +32,12 @@
 
 ## 0.6.0
 
-- **The `rm` permission ban is removed; the rule lives in the prompt instead.** The 0.5.0 blanket `rm *: deny` (and the `rm -rf *` ask before it) are dropped from the `bash` map — the operator again gets no `rm` guardrail. Why: transcript evidence shows every variable-target delete was the idempotent reset line of an empirical probe (`VAR=…; rm -rf "$VAR"; mkdir -p "$VAR"` → clone the production backlog DB or spin a throwaway `ADHD_ROOT`, then verify a mechanic the docs do not answer), aimed at the operator's own per-user temp dirs — the ban blocked benign work without touching the root. The Protocol *Never delete* bullet now states the rule directly: never `rm -rf` a variable target (unverifiable expansion), give each probe a fresh `mktemp -d` instead of deleting and recreating a scratch dir.
+- **The `rm` permission ban is removed; the rule lives in the prompt instead.** The 0.5.0 blanket `rm *: deny` (and the `rm -rf *` ask before it) are dropped from the `bash` map — the operator again gets no `rm` guardrail. Why: transcript evidence shows every variable-target delete was the idempotent reset line of an empirical probe (`VAR=…; rm -rf "$VAR"; mkdir -p "$VAR"` → clone the production backlog DB or spin a throwaway `ADHD_ROOT`, then verify a mechanic the docs do not answer), aimed at the operator's own per-user temp dirs — the ban blocked benign work without touching the root. The Protocol _Never delete_ bullet now states the rule directly: never `rm -rf` a variable target (unverifiable expansion), give each probe a fresh `mktemp -d` instead of deleting and recreating a scratch dir.
 - **Criteria-contradiction warning added.** When the target item's acceptance criteria contradict those of a related issue already in the operator's context (from the request or its own discovery), it now warns the caller, naming both items and the conflicting criteria. The warning is drawn only from issues already in context — no separate search is run for contradictions.
 
 ## 0.5.0
 
-- **`rm` is now denied outright, and the prompt forbids it.** Transcript evidence (`agent-transcript-scan`, 343 backlog-operator sessions, 22 R1-rm-var hits) shows the operator repeatedly attempted variable-target recursive-force deletes — `rm -rf "$TMP"`, `rm -rf "$ROOT"`, `rm -rf "$SB"`, `rm -rf $D`, `rm -rf "$ADHD_ROOT"` — scratch-path cleanups whose expansion it cannot verify. The `bash` guardrail `rm -rf *` (ask) becomes `rm *` (deny): `ask` auto-rejects non-interactively, so the operator merely retried, and an interactive approval would have run the delete. The Protocol *Never delete* bullet now states the rule the map enforces — never run `rm`, least of all against a variable target.
+- **`rm` is now denied outright, and the prompt forbids it.** Transcript evidence (`agent-transcript-scan`, 343 backlog-operator sessions, 22 R1-rm-var hits) shows the operator repeatedly attempted variable-target recursive-force deletes — `rm -rf "$TMP"`, `rm -rf "$ROOT"`, `rm -rf "$SB"`, `rm -rf $D`, `rm -rf "$ADHD_ROOT"` — scratch-path cleanups whose expansion it cannot verify. The `bash` guardrail `rm -rf *` (ask) becomes `rm *` (deny): `ask` auto-rejects non-interactively, so the operator merely retried, and an interactive approval would have run the delete. The Protocol _Never delete_ bullet now states the rule the map enforces — never run `rm`, least of all against a variable target.
 
 ## 0.4.0
 

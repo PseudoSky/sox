@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.0
+
+### Minor Changes
+
+- 9be8260: Search moves from the retired `agent-browser` server to `@adhd/stealth-search`: the CLI is the primary route, the `search` MCP server is the second, and native `WebSearch` is the last resort for agents instructed to search. `researcher` may delegate large research scopes to haiku sub-agents.
+
+  Dispatch companion verbs (`send_message`, `list_agents`, `task_stop`) are now declared on every dispatch-capable agent and map per host. Claude gets `SendMessage`, `ListAgents` and `TaskStop`. Opencode continues a child through the `subagent` tool, and reports list and stop as dropped. Agent-mcp maps list and stop to its dispatch family and reports send as dropped. Codex names `send_message`, `list_agents` and `close_agent` as built-ins the host must enable. The opencode renderer now returns a loss report.
+
 ## 0.4.2
 
 - **Tiered `nativeTooling.shell.allowCommands`.** The agent's shell tool now carries an explicit command allow-list (read/search/edit utilities, `rg`, `gx`, `nx`/`pnpm`/`npx`, and the `sox-git-*`/`sox-rm` wrappers) instead of an open shell, rendered into the agent-mcp catalog row (faa8064b S3, commit 2c5d2375). This changes the agent's effective command surface: review the list in `extension.json` before relying on a command outside it. (df52e759)
@@ -44,7 +52,7 @@
 
 - **Every `ask` entry removed; the blanket `git *` allow now governs them (owner-directed:
   "remove all ask permissions from git manager").** 0.3.0 left `git checkout*`, `git rebase*`
-  and a trailing `git restore *` as `ask`, so `git restore` — placed *after* the blanket allow —
+  and a trailing `git restore *` as `ask`, so `git restore` — placed _after_ the blanket allow —
   was the live prompt under last-match-wins. All three are deleted; `git *: allow` is now their
   effective last match, so `checkout`, `rebase` and `restore` run without a prompt.
 - **The destructive deny block is unchanged and still last.** `git push --force *`,
@@ -91,7 +99,7 @@
   `workdir` parameter, or `git -C` for read-only work); `git-manager.md` 177 → 179 lines.
 - **Claude Code gets no per-command rule from this file — a host limitation, recorded here on
   purpose.** Claude's subagent frontmatter has no allow-rule field (documented set: `tools`,
-  `disallowedTools`, `permissionMode`, …); a `disallowedTools` specifier drops the *whole* tool,
+  `disallowedTools`, `permissionMode`, …); a `disallowedTools` specifier drops the _whole_ tool,
   and per-command Bash rules live in `settings.json` `permissions`, which governs the entire
   session — the wrong home for one agent's surface, and a downgrade for every other agent. So the
   claude render deliberately carries no permission block; its `tools` list already includes
@@ -113,7 +121,7 @@
   `docs/GIT-POLICY.md` is created as the single authoritative doc, citing existing docs instead
   of restating them.
 - **"Incomplete" is now a sync trigger, and establishment is never a deferral.** The old sync
-  rule fired only on *absent* or *drift* (a false rule, or an omitted repo convention). Missing
+  rule fired only on _absent_ or _drift_ (a false rule, or an omitted repo convention). Missing
   required sections are neither — so the gap was invisible to it. The trigger now includes
   **incomplete**, and the contract states that "there is no policy doc here" and "the doc lacks
   section X" are outcomes the agent fixes inside the operation, not blockers it reports.

@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.3.0
+
+### Minor Changes
+
+- 1c594d3: The delivery lifecycle replaces the single blind review before the merge to `main` with a pre-PR review. Before any pull request opens, the plan's whole diff gets one static review against its spec and acceptance criteria, by `review` or `code-reviewer`. Corrections are verified against their own gates and are never reviewed again. Stop verbs are now host-granted: on Claude Code the dispatcher holds `TaskStop`, `Monitor` and `ListAgents`, and `send_message` is declared for messaging running agents.
+
 ## 2.2.0
 
 - Cite-rot fix: the AC cite is `<live full uid> AC<n>`, resolved with the backlog read verb at cite time (never a recalled prefix); a commit is `commit:<sha>` and never stands in for an item; the `BL-<n>` alternative is removed (the backlog has no such stable field, a body edit supersedes the uid). Every cited uid is re-resolved before dispatch and before any resolve; a `conflict` naming a successor means re-cite and enrich with an `old→new` uid note. Pin test in `tests/pin.test.mjs`.

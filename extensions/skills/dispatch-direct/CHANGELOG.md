@@ -1,3 +1,9 @@
+## 2.2.0
+
+### Minor Changes
+
+- 1c594d3: The delivery lifecycle replaces the single blind review before the merge to `main` with a pre-PR review. Before any pull request opens, the plan's whole diff gets one static review against its spec and acceptance criteria, by `review` or `code-reviewer`. Corrections are verified against their own gates and are never reviewed again. Stop verbs are now host-granted: on Claude Code the dispatcher holds `TaskStop`, `Monitor` and `ListAgents`, and `send_message` is declared for messaging running agents.
+
 ## 2.1.0
 
 - **Role holders are bound closest-eligible (595965cc T47).** Playbook pointers to dispatcher Step 2 (route, binding by `roles-covered`, review debt or Deep block for an unbound role). No other rule prose changed.

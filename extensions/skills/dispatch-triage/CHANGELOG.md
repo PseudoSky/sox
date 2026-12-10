@@ -1,3 +1,9 @@
+## 1.8.0
+
+### Minor Changes
+
+- 1c594d3: The delivery lifecycle replaces the single blind review before the merge to `main` with a pre-PR review. Before any pull request opens, the plan's whole diff gets one static review against its spec and acceptance criteria, by `review` or `code-reviewer`. Corrections are verified against their own gates and are never reviewed again. Stop verbs are now host-granted: on Claude Code the dispatcher holds `TaskStop`, `Monitor` and `ListAgents`, and `send_message` is declared for messaging running agents.
+
 ## 1.7.0
 
 - Close-the-loop and flow diagram follow the delivery lifecycle; a fix to a finding is never blind-reviewed. Matches dispatcher 2.0.0.

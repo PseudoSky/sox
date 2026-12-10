@@ -1,5 +1,12 @@
 # @adhd/sox-store-adapter
 
+## 0.13.6
+
+### Patch Changes
+
+- 0d1f450: `migrateStore` now returns `ok` and `failedTables`: a table, FTS or vec_node copy that errors makes the run not ok, and a partial target is no longer stamped with `migrated_from`. `scripts/migrate-store-to-turso.mjs` exits non-zero and prints `failed_tables` when any table failed (97994b45).
+- cda711e: A mandated `-tshm` coordinator that did not appear after open no longer surfaces as a permanent `retryable:false` refusal (d4f8312e). `EWalModeUnverified` now carries `retryable: true` / `retry_after_ms: 250`; the open performs one bounded recovery (extra wait + re-poll) before refusing, and a refused open closes its driver handle, timers and open marker so the next operation re-attempts a clean open. memory-core's `wrapDbError` maps `E_WAL_MODE_UNVERIFIED` to a retryable `E_IO` (`retry_after_ms: 250`) ahead of the StorageError pass-through.
+
 ## 0.13.5
 
 ### Patch Changes

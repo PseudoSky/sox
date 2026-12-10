@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.0
+
+### Minor Changes
+
+- 9be8260: Search moves from the retired `agent-browser` server to `@adhd/stealth-search`: the CLI is the primary route, the `search` MCP server is the second, and native `WebSearch` is the last resort for agents instructed to search. `researcher` may delegate large research scopes to haiku sub-agents.
+
+  Dispatch companion verbs (`send_message`, `list_agents`, `task_stop`) are now declared on every dispatch-capable agent and map per host. Claude gets `SendMessage`, `ListAgents` and `TaskStop`. Opencode continues a child through the `subagent` tool, and reports list and stop as dropped. Agent-mcp maps list and stop to its dispatch family and reports send as dropped. Codex names `send_message`, `list_agents` and `close_agent` as built-ins the host must enable. The opencode renderer now returns a loss report.
+
 ## 0.2.5
 
 - **Tiered `nativeTooling.shell.allowCommands`.** The agent's shell tool now carries an explicit command allow-list (read/search/edit utilities, `rg`, `gx`, `nx`/`pnpm`/`npx`, and the `sox-git-*`/`sox-rm` wrappers) instead of an open shell, rendered into the agent-mcp catalog row (faa8064b S3, commit 2c5d2375). This changes the agent's effective command surface: review the list in `extension.json` before relying on a command outside it. (df52e759)
@@ -141,7 +149,7 @@
 ## 0.1.4
 
 - **`mode: primary` → `mode: all`.** agent-manager was not `task`-dispatchable, which blocked the
-  blind agent-manager review of a change set — a review that must be performed by a *dispatched*
+  blind agent-manager review of a change set — a review that must be performed by a _dispatched_
   agent-manager. With `all` it stays usable as a primary agent and can also be spawned as a subagent
   via `task`. Set in both `agent.mode` and `render.opencode.mode`; `render.claude.version` bumped in
   lockstep to `v0.1.4`.
