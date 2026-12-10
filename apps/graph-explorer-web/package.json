@@ -6,7 +6,7 @@
   "description": "Read-only graph explorer web app: Vite + React + TypeScript client over the apigen-served sox graph API.",
   "license": "MIT",
   "dependencies": {
-    "@adhd/sox-graph-source": "workspace:*",
+    "@adhd/sox-graph-source": "workspace:^",
     "@tanstack/react-query": "5.104.5",
     "graphology": "0.26.0",
     "graphology-layout-forceatlas2": "0.10.1",
