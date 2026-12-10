@@ -23,6 +23,7 @@ import * as crypto from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
 import { Ledger, LedgerAction } from './ledger.js';
+import { readConfig, writeConfig } from './capabilities/config-merge.js';
 import { OwnershipIndex, type OwnedEntry } from './ownership.js';
 import type { AgentCatalogClient } from './capabilities/agent-catalog.js';
 
@@ -100,15 +101,6 @@ export interface UpdateCtx extends LifecycleCtx {
 function sha256(value: unknown): string {
   const s = value === undefined ? '\0undefined' : JSON.stringify(value);
   return 'sha256:' + crypto.createHash('sha256').update(s).digest('hex');
-}
-
-function readJsonSafe(filePath: string): Record<string, unknown> {
-  if (!fs.existsSync(filePath)) return {};
-  try {
-    return JSON.parse(fs.readFileSync(filePath, 'utf8')) as Record<string, unknown>;
-  } catch {
-    return {};
-  }
 }
 
 function setByKeyPath(obj: Record<string, unknown>, parts: string[], value: unknown): void {
@@ -216,7 +208,7 @@ async function reverseAction(action: LedgerAction, ctx: LifecycleCtx): Promise<v
       }
       let config: Record<string, unknown>;
       try {
-        config = readJsonSafe(target);
+        config = await readConfig(target);
       } catch (e) {
         throw new ReverseAbortError(
           'config-merge',
@@ -229,7 +221,7 @@ async function reverseAction(action: LedgerAction, ctx: LifecycleCtx): Promise<v
       try {
         const dir = path.dirname(target);
         if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-        fs.writeFileSync(target, JSON.stringify(config, null, 2) + '\n', 'utf8');
+        await writeConfig(target, config);
       } catch (e) {
         throw new ReverseAbortError(
           'config-merge',
@@ -248,7 +240,7 @@ async function reverseAction(action: LedgerAction, ctx: LifecycleCtx): Promise<v
 
       let config: Record<string, unknown>;
       try {
-        config = readJsonSafe(target);
+        config = await readConfig(target);
       } catch (e) {
         throw new ReverseAbortError(
           'array-merge',
@@ -281,7 +273,7 @@ async function reverseAction(action: LedgerAction, ctx: LifecycleCtx): Promise<v
       try {
         const dir = path.dirname(target);
         if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-        fs.writeFileSync(target, JSON.stringify(config, null, 2) + '\n', 'utf8');
+        await writeConfig(target, config);
       } catch (e) {
         throw new ReverseAbortError(
           'array-merge',
@@ -319,7 +311,7 @@ async function reverseAction(action: LedgerAction, ctx: LifecycleCtx): Promise<v
 
       let config: Record<string, unknown>;
       try {
-        config = readJsonSafe(target);
+        config = await readConfig(target);
       } catch (e) {
         throw new ReverseAbortError(
           'object-array-merge',
@@ -352,7 +344,7 @@ async function reverseAction(action: LedgerAction, ctx: LifecycleCtx): Promise<v
       try {
         const dir = path.dirname(target);
         if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-        fs.writeFileSync(target, JSON.stringify(config, null, 2) + '\n', 'utf8');
+        await writeConfig(target, config);
       } catch (e) {
         throw new ReverseAbortError(
           'object-array-merge',
@@ -1032,13 +1024,13 @@ export async function update(ctx: UpdateCtx): Promise<UpdateResult> {
       const newHash = sha256(value);
       if (action.appliedHash === newHash) continue; // already current — skip
 
-      const config = readJsonSafe(action.file);
+      const config = await readConfig(action.file);
       const parts = keyPath.split('.').filter(Boolean);
       setByKeyPath(config, parts, value);
 
       const dir = path.dirname(action.file);
       if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-      fs.writeFileSync(action.file, JSON.stringify(config, null, 2) + '\n', 'utf8');
+      await writeConfig(action.file, config);
 
       // Update ledger entry with new hash.
       action.appliedHash = newHash;

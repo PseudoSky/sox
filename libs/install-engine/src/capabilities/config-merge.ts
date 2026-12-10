@@ -135,6 +135,8 @@ async function writeToml(filePath: string, data: TomlTable): Promise<void> {
   const dir = path.dirname(filePath);
   if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
   const existing = fs.existsSync(filePath) ? fs.readFileSync(filePath, 'utf8') : '';
+  // An empty object carries no keys: never create or rewrite a TOML file to say nothing.
+  if (existing.trim() === '' && Object.keys(data).length === 0) return;
   const lib = await loadTomlPatch();
   const out = existing.trim() === '' ? lib.stringify(data) : lib.patch(existing, data);
   fs.writeFileSync(filePath, out, 'utf8');
@@ -199,14 +201,20 @@ function sha256(value: unknown): string {
 
 // --- Read/write the config file (format-aware) ---
 
-async function readConfig(filePath: string): Promise<Record<string, unknown>> {
+/**
+ * Read a shared config file in its own format. A missing file reads as `{}`; a file that
+ * exists but does not parse throws, so a caller can never mistake unreadable content for
+ * an empty config and write it back over the original.
+ */
+export async function readConfig(filePath: string): Promise<Record<string, unknown>> {
   if (isToml(filePath)) {
     return (await readToml(filePath)) as Record<string, unknown>;
   }
   return readJson(filePath);
 }
 
-async function writeConfig(filePath: string, data: Record<string, unknown>): Promise<void> {
+/** Write a shared config file in its own format (TOML stays TOML, JSON stays JSON). */
+export async function writeConfig(filePath: string, data: Record<string, unknown>): Promise<void> {
   if (isToml(filePath)) {
     await writeToml(filePath, data as TomlTable);
   } else {

@@ -115,6 +115,17 @@ export function userLedgerPath(): string {
  *   ledger.remove(ext, host, scope);
  *   ledger.save();
  */
+/**
+ * One recorded action per target. A file-drop is identified by its file; a config-merge by its
+ * file and key path. Other capabilities are never merged, so their records keep their order.
+ */
+function sameTarget(a: LedgerAction, b: LedgerAction): boolean {
+  if (a.cap !== b.cap) return false;
+  if (a.cap === 'file-drop') return a.file === b.file;
+  if (a.cap === 'config-merge') return a.file === b.file && a.keyPath === b.keyPath;
+  return false;
+}
+
 export class Ledger {
   private readonly filePath: string;
   private data: LedgerFile;
@@ -162,7 +173,11 @@ export class Ledger {
       entry = { ext, host, scope, actions: [], installedAt: new Date().toISOString() };
       this.data.entries.push(entry);
     }
-    entry.actions.push(action);
+    // Re-applying the same target replaces its record, so the stored hash is the one the last
+    // apply produced. Appending instead left one stale record per reinstall.
+    const at = entry.actions.findIndex((existing) => sameTarget(existing, action));
+    if (at >= 0) entry.actions[at] = action;
+    else entry.actions.push(action);
   }
 
   /** Return all recorded actions for (ext, host, scope), or []. */
@@ -178,6 +193,25 @@ export class Ledger {
     this.data.entries = this.data.entries.filter(
       (e) => !(e.ext === ext && e.host === host && e.scope === scope)
     );
+  }
+
+  /**
+   * Keep only the most recent action per target in every entry (see sameTarget). Returns the
+   * number of stale records removed. Clears duplicates written before record() replaced them.
+   */
+  compactActions(): number {
+    let removed = 0;
+    for (const entry of this.data.entries) {
+      const kept: LedgerAction[] = [];
+      for (let i = entry.actions.length - 1; i >= 0; i--) {
+        const action = entry.actions[i];
+        if (action === undefined) continue;
+        if (kept.some((k) => sameTarget(k, action))) removed++;
+        else kept.unshift(action);
+      }
+      entry.actions = kept;
+    }
+    return removed;
   }
 
   /** Return a copy of all entries (for testing/inspection). */

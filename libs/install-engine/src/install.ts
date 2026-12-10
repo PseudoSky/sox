@@ -14,7 +14,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import type { ScopeConfig as CascadeScopeConfig, ResolvedConfigMap } from './cascade.js';
 import { cascade } from './cascade.js';
-import { ownershipPathFor, scopeConfigPaths, storeRootFor, type DataScope } from './data-paths.js';
+import { ownershipPathFor, scopeConfigPaths, storeRootFor, userDataRoot, type DataScope } from './data-paths.js';
 import { upsertInstallRecord } from './install-registry.js';
 import { assertWithinBase } from './path-safety.js';
 import { checkProviderCapabilities } from './provider-capabilities.js';
@@ -1963,9 +1963,23 @@ function unownedDestinationRefusal(destPath: string, ext: string, scope: string)
 }
 
 /**
- * 6c9fbf52: loud warning emitted once `--force` has taken over an unowned destination.
- * Install records no backup, so uninstall removes the path and never restores what was
- * there before. `replaced=false` means the destination already held byte-identical
+ * BUG-028 / backup: copies an unowned destination into `<userDataRoot>/backups/<UTC stamp>/`
+ * before `--force` replaces or adopts it, and returns the copy's path. If the copy fails the
+ * error propagates, so the install stops before anything is written.
+ */
+function backupForcedDestination(destPath: string): string {
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+  const relative = path.resolve(destPath).replace(/^(?:[a-zA-Z]:)?[/\\]+/, '');
+  const backupPath = path.join(userDataRoot(), 'backups', stamp, relative);
+  fs.mkdirSync(path.dirname(backupPath), { recursive: true });
+  fs.cpSync(destPath, backupPath, { recursive: true, errorOnExist: true, force: false });
+  return backupPath;
+}
+
+/**
+ * BUG-028 / backup: loud warning emitted once `--force` has taken over an unowned destination.
+ * The previous content was copied to `backupPath` before the write. Uninstall removes the path
+ * and does not restore it. `replaced=false` means the destination already held byte-identical
  * content: nothing was overwritten, but the path is now owned (and so deleted on uninstall).
  */
 function unownedDestinationForceWarning(
@@ -1973,14 +1987,16 @@ function unownedDestinationForceWarning(
   ext: string,
   scope: string,
   replaced: boolean,
+  backupPath: string,
 ): string {
   return replaced
     ? `WARNING [declarative-install] --force: overwrote unowned path ${destPath} for extension ` +
-        `'${ext}' (scope '${scope}'). The previous content is permanently replaced and is not backed ` +
-        `up; \`uninstall ${ext}\` will delete this path and will NOT restore the previous content.`
+        `'${ext}' (scope '${scope}'). The previous content was backed up to ${backupPath}. ` +
+        `\`uninstall ${ext}\` will delete this path and will NOT restore the previous content.`
     : `WARNING [declarative-install] --force: adopted unowned path ${destPath} for extension ` +
         `'${ext}' (scope '${scope}'). Its content already matched the extension, so nothing was ` +
-        `replaced; the path is now owned and \`uninstall ${ext}\` will delete it.`;
+        `replaced; a copy is at ${backupPath}. The path is now owned and \`uninstall ${ext}\` ` +
+        `will delete it.`;
 }
 
 /**
@@ -2349,6 +2365,8 @@ export async function declarativeInstall(
         workspaceRoot,
         opts?.force,
       );
+      // BUG-028 / backup: copy the unowned content aside before anything replaces or adopts it.
+      const forcedBackupPath = forcedClobber ? backupForcedDestination(destPath) : undefined;
 
       // Idempotent: copy only if hash differs.
       // BL-566: for agent type the hashed source is the entrypoint file (the
@@ -2434,10 +2452,16 @@ export async function declarativeInstall(
       if (surface.postInstallHint) {
         fdResult.hints = [surface.postInstallHint];
       }
-      if (forcedClobber) {
+      if (forcedBackupPath !== undefined) {
         // Emitted only now that the write has succeeded; `applied` says whether
         // anything was actually replaced (identical bytes are adopted, not replaced).
-        const forceWarning = unownedDestinationForceWarning(destPath, descriptor.ext, scope, applied);
+        const forceWarning = unownedDestinationForceWarning(
+          destPath,
+          descriptor.ext,
+          scope,
+          applied,
+          forcedBackupPath,
+        );
         console.warn(forceWarning);
         fdResult.hints = [...(fdResult.hints ?? []), forceWarning];
       }
@@ -2667,7 +2691,7 @@ export async function declarativeInstall(
       // recorded ([inv:no-untracked-injection]) and contradict "Nothing was changed".
       // Mirroring REMOVES destination entries absent from the source, so a directory
       // this extension does not own is refused, never deleted.
-      let hookPlan: { hookDestPath: string; forced: boolean } | undefined;
+      let hookPlan: { hookDestPath: string; forced: boolean; backupPath: string | undefined } | undefined;
       if (descriptor.type === 'hook' && descriptor.srcPath) {
         const hookScriptRawTarget = hostMod.surfaces['hook-script']?.paths[scope];
         if (hookScriptRawTarget) {
@@ -2676,7 +2700,7 @@ export async function declarativeInstall(
             : path.join(workspaceRoot, hookScriptRawTarget);
           const hookDestPath = path.join(hookScriptAbsTarget, path.basename(descriptor.srcPath));
           const { forced } = guardUnownedDestination(hookDestPath, descriptor.ext, scope, workspaceRoot, opts?.force);
-          hookPlan = { hookDestPath, forced };
+          hookPlan = { hookDestPath, forced, backupPath: forced ? backupForcedDestination(hookDestPath) : undefined };
         }
       }
       const { apply: oamApply } = await import('./capabilities/object-array-merge.js');
@@ -2720,7 +2744,7 @@ export async function declarativeInstall(
       // unowned-destination guard for this drop already ran (hookPlan, above the
       // settings merge) so a refusal left nothing behind.
       if (hookPlan !== undefined && descriptor.srcPath) {
-        const { hookDestPath, forced: hookForced } = hookPlan;
+        const { hookDestPath, forced: hookForced, backupPath: hookBackupPath } = hookPlan;
         const hookSrcHash = hashPathForInstall(descriptor.srcPath);
         const hookDestHash = fs.existsSync(hookDestPath) ? hashPathForInstall(hookDestPath) : '';
         let hookApplied = false;
@@ -2749,13 +2773,14 @@ export async function declarativeInstall(
           target: hookDestPath,
           applied: hookApplied,
         };
-        if (hookForced) {
+        if (hookForced && hookBackupPath !== undefined) {
           // Emitted only now that the write has succeeded (see file-drop branch).
           const hookForceWarning = unownedDestinationForceWarning(
             hookDestPath,
             descriptor.ext,
             scope,
             hookApplied,
+            hookBackupPath,
           );
           console.warn(hookForceWarning);
           hookResult.hints = [hookForceWarning];

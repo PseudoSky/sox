@@ -17,8 +17,9 @@
  *       index. The hook refusal additionally leaves the settings file byte-identical (the
  *       guard runs before the settings merge, [inv:no-untracked-injection]).
  *   AC4 override is the explicit `--force` CLI flag only (never an env var, ADR-0013);
- *       the clobber is loud (emitted after the write) and says the previous content is
- *       gone; uninstall after a forced overwrite removes the path and restores nothing.
+ *       the previous content is copied to a backup under the user data root before the write,
+ *       and the warning (emitted after the write) names that backup; uninstall after a forced
+ *       overwrite removes the path and restores nothing.
  */
 
 import * as fs from 'node:fs';
@@ -211,6 +212,12 @@ function stagingFor(ext: string): string[] {
 }
 
 /** Every file under the given roots whose bytes contain `needle`. */
+/** Hits outside the data root's backups/ folder: the only place replaced content may survive. */
+function outsideBackups(roots: string[], needle: string): string[] {
+  const backups = path.join(dataDir, 'backups') + path.sep;
+  return filesContaining(roots, needle).filter((p) => !p.startsWith(backups));
+}
+
 function filesContaining(roots: string[], needle: string): string[] {
   const hits: string[] = [];
   const walk = (abs: string): void => {
@@ -316,7 +323,7 @@ describe.each(CASES)('6c9fbf52 — unowned existing $label destination is refuse
     expect(stagingFor(c.id), `${c.label}: refusal must leave no sox-render staging`).toEqual([]);
   });
 
-  it(`6c9fbf52 AC4: --force (library option force:true) is the only override; it warns loudly and the old content is gone`, async () => {
+  it(`6c9fbf52 AC4: --force (library option force:true) is the only override; it backs up the old content and warns loudly`, async () => {
     const srcPath = c.makeSrc();
     const dest = await resolveDest(c, srcPath);
     plantChecked(c, dest);
@@ -333,16 +340,19 @@ describe.each(CASES)('6c9fbf52 — unowned existing $label destination is refuse
     expect(warned).toContain('WARNING');
     expect(warned).toContain('--force');
     expect(warned).toContain(dest);
-    expect(warned).toMatch(/not backed\s+up/);
     expect(warned).toMatch(/will NOT restore the previous content/);
+    const backup = /backed up to (\S+)\./.exec(warned)?.[1];
+    expect(backup, 'the warning names the backup path').toBeDefined();
+    expect(snapshot(backup as string), 'the backup holds the exact previous content').toEqual(planted);
+    expect(backup?.startsWith(dataDir), 'the backup lives under the user data root').toBe(true);
     // The warning also rides the result so non-console callers can surface it.
     expect(fd?.hints?.some((h) => h.includes(dest) && h.includes('WARNING'))).toBe(true);
 
-    // The clobbered path is now owned (so uninstall will remove it) — and no backup of the
-    // previous content exists anywhere (placement root or data root), so it cannot be restored.
+    // The clobbered path is now owned (so uninstall will remove it). The previous content is
+    // kept only under the data root's backups/ folder; nothing staged is left behind.
     expect(ownedEntryFor(c, dest)).toBe(true);
     const everything = [...listing(sandboxRoot), ...listing(dataDir)];
-    expect(everything.some((p) => /\.(bak|orig|backup)$|\.staging-/.test(p))).toBe(false);
+    expect(everything.some((p) => /\.staging-/.test(p))).toBe(false);
   });
 
   it(`6c9fbf52 AC4: uninstall after a forced overwrite removes the path and does NOT restore the old content`, async () => {
@@ -369,7 +379,8 @@ describe.each(CASES)('6c9fbf52 — unowned existing $label destination is refuse
     expect(fs.existsSync(dest), 'the clobbered path is gone after uninstall').toBe(false);
     // Nothing restored the previous content anywhere (placement root or data root).
     for (const m of c.markers) {
-      expect(filesContaining([sandboxRoot, dataDir], m), `old content '${m}' must not reappear`).toEqual([]);
+      expect(outsideBackups([sandboxRoot, dataDir], m), `old content '${m}' must not reappear`).toEqual([]);
+      expect(filesContaining([dataDir], m).length, `old content '${m}' is kept in the backup`).toBeGreaterThan(0);
     }
   });
 
@@ -394,6 +405,7 @@ describe.each(CASES)('6c9fbf52 — unowned existing $label destination is refuse
     const warned = warn.mock.calls.map((a) => String(a[0])).join('\n');
     expect(warned).toContain(dest);
     expect(warned).toContain('adopted');
+    expect(warned).toMatch(/a copy is at \S+\./);
     expect(warned).not.toContain('overwrote');
     expect(fd?.hints?.some((h) => h.includes('adopted'))).toBe(true);
     expect(ownedEntryFor(c, dest)).toBe(true);
@@ -525,6 +537,7 @@ describe('6c9fbf52 — unowned existing hook-script destination is refused befor
   it('AC4: --force replaces the unowned hook dir, merges the settings entry, owns both, warns after the write; uninstall restores nothing', async () => {
     const srcPath = writeHookExt();
     const dest = plantHook(srcPath);
+    const planted = snapshot(dest);
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
 
     const results = await declarativeInstall(descriptor(srcPath), 'user', workspace, dataDir, { force: true });
@@ -540,6 +553,9 @@ describe('6c9fbf52 — unowned existing hook-script destination is refused befor
     expect(warned).toContain('--force');
     expect(warned).toContain(dest);
     expect(warned).toMatch(/will NOT restore the previous content/);
+    const backup = /backed up to (\S+)\./.exec(warned)?.[1];
+    expect(backup, 'the hook warning names the backup path').toBeDefined();
+    expect(snapshot(backup as string), 'the hook backup holds the exact previous content').toEqual(planted);
     // Like the file-drop branch, the warning also rides the result hints.
     expect(fd?.hints?.some((h) => h.includes(dest) && h.includes('WARNING'))).toBe(true);
 
@@ -563,7 +579,8 @@ describe('6c9fbf52 — unowned existing hook-script destination is refused befor
     });
     expect(un.full).toBe(true);
     expect(fs.existsSync(dest)).toBe(false);
-    expect(filesContaining([sandboxRoot, dataDir], 'hand-rolled hook script')).toEqual([]);
+    expect(outsideBackups([sandboxRoot, dataDir], 'hand-rolled hook script')).toEqual([]);
+    expect(filesContaining([dataDir], 'hand-rolled hook script').length).toBeGreaterThan(0);
     // The settings entry was reversed and the user's own keys survive.
     const after = JSON.parse(fs.readFileSync(settingsPath(), 'utf8')) as Record<string, unknown>;
     expect((after['hooks'] as { PostToolUse: unknown[] }).PostToolUse).toEqual([]);
