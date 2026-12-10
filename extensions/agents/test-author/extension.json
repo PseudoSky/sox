@@ -30,7 +30,7 @@
     "model": "sonnet",
     "mode": "all",
     "temperature": 0.2,
-    "tools": ["read", "glob", "grep", "edit", "write", "bash"],
+    "tools": ["read", "glob", "grep", "edit", "write", "bash", "question"],
     "permission": {
       "read": "allow",
       "glob": "allow",
@@ -53,13 +53,13 @@
       "websearch": "deny",
       "task": "deny",
       "skill": "deny",
-      "question": "deny",
+      "question": "allow",
       "todowrite": "deny"
     }
   },
   "render": {
     "codex": {},
-    "claude": { "model": "sonnet", "version": "v0.1.0", "tools": ["Read", "Grep", "Glob", "Edit", "Write", "Bash"] },
+    "claude": { "model": "sonnet", "version": "v0.1.0", "tools": ["Read", "Grep", "Glob", "Edit", "Write", "Bash", "AskUserQuestion", "SendMessage"] },
     "opencode": { "model": "deepseek/deepseek-flash", "mode": "all", "temperature": 0.2 },
     "agent-mcp": {
       "model": "deepseek/deepseek-flash",

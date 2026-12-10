@@ -1,0 +1,52 @@
+{
+  "$schema": "https://your-registry/schemas/extension/v2.json",
+  "id": "blank",
+  "version": "0.1.0",
+  "type": "agent",
+  "title": "blank",
+  "description": "Use this when you need a bare model call with no system prompt and no tool restrictions, on the cheapest model tier per host.",
+  "compatibility": {
+    "host": ">=1.0.0 <2.0.0"
+  },
+  "license": "MIT",
+  "author": "sox-ecosystem",
+  "keywords": [
+    "blank",
+    "minimal"
+  ],
+  "runtime": "declarative",
+  "entrypoint": "blank.md",
+  "invocation": {
+    "protocol": "function-export",
+    "handler": "run",
+    "description": "Declarative agent — host reads the prose body and renders the host header from agent/render at install time."
+  },
+  "requires": {
+    "tool_calling": true
+  },
+  "agent": {
+    "name": "blank",
+    "description": "Use this when you need a bare model call with no system prompt and no tool restrictions, on the cheapest model tier per host.",
+    "model": "haiku"
+  },
+  "render": {
+    "codex": {
+      "model": "gpt-5.6-luna"
+    },
+    "claude": {
+      "model": "haiku"
+    },
+    "opencode": {},
+    "agent-mcp": {
+      "provider": null
+    }
+  },
+  "install": {
+    "type": "agent",
+    "hosts": [
+      "claude",
+      "opencode",
+      "codex"
+    ]
+  }
+}

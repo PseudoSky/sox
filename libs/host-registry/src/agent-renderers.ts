@@ -16,7 +16,7 @@
  * from `override.toolMap` (data), never from a host module constant.
  */
 
-import type { AgentIr, AgentOverride, HostRenderer } from './internal.js';
+import type { AgentIr, AgentOverride, AgentRenderLoss, AgentRenderReport, HostRenderer } from './internal.js';
 import { stripFrontmatter, yamlScalar, yamlStringify } from './serialize.js';
 
 // ─── Shared helpers ──────────────────────────────────────────────────────────
@@ -40,7 +40,46 @@ const CLAUDE_BUILTINS: Record<string, string> = {
   todowrite: 'TodoWrite',
   question: 'AskUserQuestion',
   skill: 'Skill',
+  send_message: 'SendMessage',
+  list_agents: 'ListAgents',
+  task_stop: 'TaskStop',
 };
+
+/**
+ * Dispatch companion verbs: the message, list and stop operations on a dispatched agent. They are not
+ * dispatch itself (`task`), so each host either covers them or reports them.
+ */
+const DISPATCH_VERBS = ['send_message', 'list_agents', 'task_stop'] as const;
+
+/** IR tool names as written in `agent.tools`, string builtins only. */
+function builtinNames(ir: AgentIr): string[] {
+  return (ir.tools ?? []).filter((t): t is string => typeof t === 'string');
+}
+
+/**
+ * Opencode covers `send_message` through the `subagent` tool: passing a child's `sessionID` back continues that
+ * conversation, and the tool is gated by the same `task` permission that allows dispatch. Opencode documents no
+ * list or stop operation for running subagents, so those two are reported as dropped.
+ */
+function opencodeDispatchLoss(ir: AgentIr): AgentRenderLoss[] {
+  const names = new Set(builtinNames(ir));
+  const lost: AgentRenderLoss[] = [];
+  for (const verb of DISPATCH_VERBS) {
+    if (!names.has(verb)) continue;
+    if (verb === 'send_message' && names.has('task')) continue;
+    lost.push({
+      source: 'tools',
+      pattern: verb,
+      action: 'allow',
+      reason:
+        verb === 'send_message'
+          ? 'opencode continues a child only through the subagent tool, which needs the task permission'
+          : `opencode documents no ${verb === 'list_agents' ? 'list' : 'stop'} operation for running subagents`,
+      disposition: 'dropped',
+    });
+  }
+  return lost;
+}
 
 /** Split IR tools into builtin strings and MCP server refs. */
 function splitTools(ir: AgentIr): { builtins: string[]; mcp: Array<{ logical: string; server: string }> } {
@@ -177,11 +216,56 @@ const opencodeRenderer: HostRenderer = {
     const body = stripFrontmatter(prose);
     const names = opencodeRenderer.renderToolNames(ir, override);
     const content = `---\n${header}\n---\n${body}` + (names ? `\n${names}\n` : '\n');
-    return { kind: 'file-body', content };
+    const lost = opencodeDispatchLoss(ir);
+    const report: AgentRenderReport = { lost, warnings: [], unbound: false, shellDisabledByLoss: false };
+    return { kind: 'file-body', content, report };
   },
 };
 
 // ─── codex ───────────────────────────────────────────────────────────────────
+
+/** Codex built-ins the agent's tools map to. They are enabled by host feature config, not by the agent entry. */
+const CODEX_BUILTIN_NOTES: Readonly<Record<string, string>> = {
+  question: 'request_user_input',
+  task: 'spawn_agent (multi_agent_v2 feature)',
+  websearch: 'web_search (host web search config)',
+  send_message: 'send_message and send_input (multi_agent_v2 feature)',
+  list_agents: 'list_agents (multi_agent_v2 feature)',
+  task_stop: 'close_agent (multi_agent_v2 feature)',
+};
+
+/**
+ * The `[agents.<name>]` entry has no per-agent tool or permission surface, so those IR fields are not rendered.
+ * Each non-allow permission rule is reported as a dropped loss (a `deny` must never vanish silently), and the tool
+ * list is reported as a warning naming the codex built-ins the host has to enable for it.
+ */
+function codexRenderReport(ir: AgentIr, override: AgentOverride | undefined): AgentRenderReport {
+  const lost: AgentRenderLoss[] = [];
+  const permission = override?.permission ?? ir.permission ?? {};
+  for (const [key, val] of Object.entries(permission)) {
+    const rules: Array<[string, string]> = typeof val === 'string' ? [['', val]] : Object.entries(val);
+    for (const [pattern, action] of rules) {
+      if (action === 'allow') continue;
+      lost.push({
+        source: key,
+        pattern,
+        action,
+        reason: 'codex [agents.<name>] has no per-agent permission surface; host config governs this rule',
+        disposition: 'dropped',
+      });
+    }
+  }
+  const warnings: string[] = [];
+  const toolRefs = (ir.tools ?? []).filter((t): t is string => typeof t === 'string');
+  if (toolRefs.length > 0) {
+    const notes = toolRefs.map((t) => CODEX_BUILTIN_NOTES[t]).filter((n): n is string => n !== undefined);
+    warnings.push(
+      `codex [agents.<name>] carries no per-agent tool list (IR tools not rendered: ${toolRefs.join(', ')})` +
+        (notes.length > 0 ? `; the host must enable ${notes.join(', ')}` : ''),
+    );
+  }
+  return { lost, warnings, unbound: false, shellDisabledByLoss: false };
+}
 
 const codexRenderer: HostRenderer = {
   renderHeader(ir, override) {
@@ -214,7 +298,7 @@ const codexRenderer: HostRenderer = {
       ...codexRenderer.renderHeader(ir, override),
       prompt: stripFrontmatter(prose),
     };
-    return { kind: 'config-value', value };
+    return { kind: 'config-value', value, report: codexRenderReport(ir, override) };
   },
 };
 

@@ -41,7 +41,11 @@
       {
         "logical": "memory",
         "server": "memory-server"
-      }
+      },
+      "question",
+      "send_message",
+      "list_agents",
+      "task_stop"
     ],
     "permission": {
       "read": "allow",
@@ -52,7 +56,7 @@
       "websearch": "allow",
       "task": "allow",
       "todowrite": "allow",
-      "question": "deny",
+      "question": "allow",
       "skill": "deny",
       "memory_*": "allow",
       "bash": {
@@ -86,7 +90,11 @@
         "WebSearch",
         "Bash",
         "Skill",
-        "mcp__memory-server__*"
+        "AskUserQuestion",
+        "mcp__memory-server__*",
+        "SendMessage",
+        "ListAgents",
+        "TaskStop"
       ]
     },
     "opencode": {
@@ -105,14 +113,14 @@
       "mcpServers": {
         "search": {
           "transport": "stdio",
-          "command": "node",
+          "command": "npx",
           "args": [
-            "${HOME}/dev/ai/scratch/agent-browser/server.mjs",
+            "-y",
+            "-p",
+            "@adhd/stealth-search",
+            "stealth-search-mcp",
             "--transport",
-            "stdio",
-            "--ns",
-            "agent",
-            "--drop-file-segment"
+            "stdio"
           ]
         },
         "memory-server": {

@@ -38,7 +38,8 @@
       {
         "logical": "memory",
         "server": "memory-server"
-      }
+      },
+      "question"
     ],
     "permission": {
       "read": "allow",
@@ -49,7 +50,7 @@
       "websearch": "deny",
       "task": "deny",
       "todowrite": "allow",
-      "question": "deny",
+      "question": "allow",
       "skill": "deny",
       "memory_*": "allow",
       "bash": {
@@ -80,7 +81,9 @@
         "Glob",
         "Grep",
         "Bash",
-        "mcp__memory-server__*"
+        "mcp__memory-server__*",
+        "AskUserQuestion",
+        "SendMessage"
       ]
     },
     "opencode": {
@@ -99,14 +102,14 @@
       "mcpServers": {
         "search": {
           "transport": "stdio",
-          "command": "node",
+          "command": "npx",
           "args": [
-            "${HOME}/dev/ai/scratch/agent-browser/server.mjs",
+            "-y",
+            "-p",
+            "@adhd/stealth-search",
+            "stealth-search-mcp",
             "--transport",
-            "stdio",
-            "--ns",
-            "agent",
-            "--drop-file-segment"
+            "stdio"
           ]
         },
         "memory-server": {

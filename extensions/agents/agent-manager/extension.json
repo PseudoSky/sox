@@ -36,7 +36,10 @@
       "skill",
       "task",
       "todowrite",
-      "question"
+      "question",
+      "send_message",
+      "list_agents",
+      "task_stop"
     ],
     "permission": {
       "edit": "allow",
@@ -184,7 +187,20 @@
     "codex": {},
     "claude": {
       "model": "haiku",
-      "version": "v0.2.5"
+      "version": "v0.2.5",
+      "tools": [
+        "Edit",
+        "Bash",
+        "WebFetch",
+        "WebSearch",
+        "Skill",
+        "Task",
+        "TodoWrite",
+        "AskUserQuestion",
+        "SendMessage",
+        "ListAgents",
+        "TaskStop"
+      ]
     },
     "opencode": {
       "model": "deepseek/deepseek-flash",
@@ -202,14 +218,14 @@
       "mcpServers": {
         "search": {
           "transport": "stdio",
-          "command": "node",
+          "command": "npx",
           "args": [
-            "${HOME}/dev/ai/scratch/agent-browser/server.mjs",
+            "-y",
+            "-p",
+            "@adhd/stealth-search",
+            "stealth-search-mcp",
             "--transport",
-            "stdio",
-            "--ns",
-            "agent",
-            "--drop-file-segment"
+            "stdio"
           ]
         },
         "memory-server": {

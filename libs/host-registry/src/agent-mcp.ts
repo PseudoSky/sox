@@ -798,6 +798,27 @@ function deriveTooling(ir: AgentIr, override: AgentOverride | undefined, report:
     }
   }
 
+  // ── dispatch companion verbs ────────────────────────────────────────────
+  // agent-mcp's task family is task (spawn), task_list, task_cancel and task_events. A running task is
+  // listed and stopped through that family, so list_agents and task_stop ride on dispatch. Nothing in the
+  // family sends a message to a running task: task_resume only answers a task suspended for human input.
+  for (const verb of ['send_message', 'list_agents', 'task_stop'] as const) {
+    // Only an explicit tools entry requests a verb; an unspecified tools list requests nothing.
+    if (names === null || !names.has(verb) || scalar(verb) === 'deny') continue;
+    const covered = verb !== 'send_message' && dispatch !== false;
+    if (covered) continue;
+    report.lost.push({
+      source: 'tools',
+      pattern: verb,
+      action: 'allow',
+      reason:
+        verb === 'send_message'
+          ? 'agent-mcp has no verb that sends a message to a running task (task_resume answers only a human suspension)'
+          : 'dispatch is disabled, so the task_list and task_cancel verbs are not exposed',
+      disposition: 'dropped',
+    });
+  }
+
   // ── hitl: always explicit ───────────────────────────────────────────────
   const hitl = typeof explicitNative['hitl'] === 'boolean' ? (explicitNative['hitl'] as boolean) : available('question');
 

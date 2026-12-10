@@ -69,7 +69,15 @@
     "codex": {},
     "claude": {
       "model": "haiku",
-      "version": "v0.6.5"
+      "version": "v0.6.5",
+      "tools": [
+        "Read",
+        "Bash",
+        "AskUserQuestion",
+        "Skill",
+        "mcp__backlog__*",
+        "SendMessage"
+      ]
     },
     "opencode": {
       "model": "deepseek/deepseek-flash",
@@ -87,14 +95,14 @@
       "mcpServers": {
         "search": {
           "transport": "stdio",
-          "command": "node",
+          "command": "npx",
           "args": [
-            "${HOME}/dev/ai/scratch/agent-browser/server.mjs",
+            "-y",
+            "-p",
+            "@adhd/stealth-search",
+            "stealth-search-mcp",
             "--transport",
-            "stdio",
-            "--ns",
-            "agent",
-            "--drop-file-segment"
+            "stdio"
           ]
         },
         "memory-server": {

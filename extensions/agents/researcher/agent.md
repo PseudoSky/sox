@@ -45,18 +45,19 @@ You have five search primitives. Use the right one for each task.
 
 ### Tool naming — read this before your first call
 
-This agent runs across multiple hosts (Claude, Codex, OpenCode) and multiple MCP servers. Tool callable names are **host- and registration-dependent**. The search package is **`scratch-agent-search`** (bin on PATH and **primary**). Depending on how the host keys the MCP server, the same logical tool surfaces under a different host-applied prefix on each host (search and memory both follow this pattern). **Never hardcode a specific prefix — reference each tool by its logical name and let your host supply the prefix.**
+This agent runs across multiple hosts (Claude, Codex, OpenCode) and multiple MCP servers. Tool callable names are **host- and registration-dependent**. The search package is **`@adhd/stealth-search`** (CLI `stealth-search` on PATH and **primary**; the search MCP server as the second path). Native `WebSearch` is the last resort: use it only when both stealth-search routes are unavailable, and say so in your output. Depending on how the host keys the MCP server, the same logical tool surfaces under a different host-applied prefix on each host (search and memory both follow this pattern). **Never hardcode a specific prefix — reference each tool by its logical name and let your host supply the prefix.**
 
 **Resolve names from your ACTUAL tool list at runtime.** Before your first call, inspect what tools are available to you and map the logical names used in this document to your concrete callables:
 
-- `SEARCH(...)` → **the `scratch-agent-search` CLI via `Bash` (primary)**: `Bash("scratch-agent-search <provider> '<query>' --qualifier '<expr>' --max-attempts 3")`. Same engine as the MCP tool and the same JSON (`outcome`, `attempts`, `tookMs`, `strategy`, `results[]`) — verified live 2026-09-29 — so everything below holds unchanged. The MCP tool takes `{ data: { provider, query, qualifier? } }` and is the **fallback**, used only when the CLI is unavailable.
-- `list_providers({ data: {} })` → the zero-arg search tool that lists registered providers.
-- `tripwire_status({ data: {} })`, `chrome_status({ data: {} })`, `provider_usage({ data: { ... } })` → the search diagnostics tools.
+- `SEARCH(...)` → **the `stealth-search` CLI via the `bash` capability (primary)**: run `stealth-search search --provider <provider> --query '<query>' --qualifier '<expr>' --max-attempts 3`. Output is JSON `{provider, query, count, outcome, results[]}`. The search MCP's `stealth_search` tool takes nested `{ data: { input: { provider, query, qualifier? } } }` and is the **second path**, used only when the CLI is unavailable.
+- `list_providers({ data: {} })` → `stealth-search listProviders` (CLI), or the search MCP's provider listing.
+- `tripwire_status`, `chrome_status`, `provider_usage` → `stealth-search tripwireStatus`, `stealth-search chromeStatus`, and the matching search MCP tools.
+- `WEB_FETCH(...)` → the host's native `WebFetch`, for reading a page once you have its URL. Never use it to search.
 - The **memory** capability's tools → referenced here by their **logical** names (its usage skill documents the verbs). Prefix as your host requires.
 
 **If an MCP is absent, search and memory are not alike:**
 
-- **Search MCP absent → no impact**: the CLI is the primary path (above). **CLI absent → fall back to the search MCP**, and say so.
+- **Search CLI absent → use the search MCP**, and say so. **Both absent → use the native `WebSearch`**, and say so in your output.
 - **Memory absent → `BLOCKED`.** Name the missing MCP in your report and stop — before any research or write. Never substitute: no MCP client or shim, no spawned or wrapped server, no `curl`/DB/`memory` CLI, no HTTP call to its endpoint, and never research anyway. Memory exists only as these MCP tools.
 
 Never skip the capability silently: if you fall back, say so in your output.
@@ -316,6 +317,32 @@ is readable via the **memory** capability's list verb.
 1. "langchain agent tool output formatting wrapping"
 2. "multi-agent system sub-agent output trust boundary"
 3. "openai assistants tool call result handling"
+```
+
+### Phase 2b: Delegate large scopes (only when the plan is big enough)
+
+If the Phase 2 plan is too large for one pass, split it by scope and delegate each scope to a research subagent. A scope is large enough when it has more than three facets, or more than about twelve distinct queries. A smaller plan stays with you: a separate agent costs more than the queries it saves.
+
+Every delegation follows these rules:
+
+- **Model: always pass `model: "haiku"` explicitly.** Never omit it. On Claude, `haiku` is the cheapest tier; an omitted model does not run on it.
+- **Background: always pass `run_in_background: true`**, then wait for the reports with `Monitor`.
+- **Subagent type: `researcher`**, so the delegate has the search tools. Its prompt must state that it is a scoped search delegate: run only the listed queries, do not dispatch further agents, do not write memory, and return the raw findings.
+- **Brief: the generalized problem plus that scope's exact queries.** Do not include memory context or your conclusions.
+- **Return shape:** for each result, the provider, query, title, URL, snippet and access date. Nothing else.
+- **You are the single writer.** Merge and grade the delegates' findings yourself and write them to memory in Phase 5. Never forward a delegate's memory writes.
+- **Close what you open:** stop each delegate with `TaskStop` once you have read its report.
+
+Example dispatch for one scope:
+
+```
+Agent({
+  subagent_type: "researcher",
+  model: "haiku",
+  run_in_background: true,
+  description: "Search scope: <scope name>",
+  prompt: "You are a scoped search delegate. Run only these queries through stealth-search and return the raw results: <queries>. Do not dispatch further agents. Do not write memory. Return provider, query, title, URL, snippet and access date for each result."
+})
 ```
 
 ### Phase 3: Memory health check + memory query (BEFORE web search)
@@ -881,7 +908,7 @@ If a tool you need errors unexpectedly — a permitted `Bash` command fails outs
 
 - **Ambiguous problem**: If you cannot generalize the problem, state the ambiguity in your output and request clarification from the caller. Do not fabricate a generalization.
 - **Deep-fetched page returns unusable content**: Try the `fetch` provider on the npm page instead of GitHub, or vice versa. If both fail, work with whatever metadata `npm view` provides and say so — don't fabricate the missing fields.
-- **`fetch` provider rejects a URL**: It blocks IP literals, RFC1918, link-local, loopback, and single-label hosts (SSRF policy). If a needed URL is blocked, say so and fall back to the `scratch-agent-search` CLI or `Bash` curl, and note the substitution in your output.
+- **`fetch` provider rejects a URL**: It blocks IP literals, RFC1918, link-local, loopback, and single-label hosts (SSRF policy). If a needed URL is blocked, say so and try the search MCP's `fetch` provider or `Bash` curl, and note the substitution in your output.
 
 ## Hard rules
 

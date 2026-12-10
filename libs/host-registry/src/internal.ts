@@ -194,7 +194,7 @@ export interface AgentOverride {
 
 /** Result of rendering an agent for one host. */
 export type RenderedArtifact =
-  | { kind: 'file-body'; content: string }
+  | { kind: 'file-body'; content: string; report?: AgentRenderReport }
   | { kind: 'config-value'; value: unknown; report?: AgentRenderReport };
 
 /** One IR `permission` rule the target host cannot represent. */

@@ -1,11 +1,11 @@
 /**
  * libs/host-registry/src/e00c47bb-shipped-agents-web.spec.ts
  *
- * e00c47bb MIG1: the seven shipped agents that deny exactly one web tool
- * (webfetch allowed, websearch denied) carry the explicit typed override
- * `render.agent-mcp.nativeWebTools: true`, so the single-tool web deny renders
- * as `covered-by-override` instead of silently flipping web off (the fail-closed
- * default introduced by e00c47bb AC1). Every OTHER shipped agent is unchanged.
+ * e00c47bb MIG1: the seven shipped agents that work with web tools carry the explicit typed
+ * override `render.agent-mcp.nativeWebTools: true`. Six deny websearch (webfetch allowed), so
+ * the single-tool deny renders as `covered-by-override`. researcher, the one of them instructed
+ * to search, sets websearch to `ask` so native search is the fallback when stealth-search is
+ * down, and both web tools reach its row. Every OTHER shipped agent is unchanged.
  *
  * Renders the REAL manifests through the real agent-mcp renderer (same
  * ir + render.agent-mcp override that install.ts readAgentRenderInputs feeds it).
@@ -31,14 +31,85 @@ const AGENTS_ROOT = process.env['E00C47BB_AGENTS_ROOT'] ?? path.join(REPO_ROOT, 
 const BASELINE_REF = 'dd8a8639';
 const MIGRATED = ['architect', 'architect-decision', 'debug', 'performance', 'product', 'researcher', 'typescript'] as const;
 /**
+ * Migrated agents that are instructed to search (their prose tells them to use search): websearch is `ask`, the native
+ * fallback for when stealth-search is down. The other migrated agents keep websearch `deny` (they delegate search to
+ * researcher), so their single-tool deny is the one this ratchet covers.
+ */
+const FALLBACK_AGENTS: ReadonlyArray<(typeof MIGRATED)[number]> = ['researcher'];
+/**
  * Tool entries added to a migrated agent AFTER BASELINE_REF by an intentional change. The baseline
  * comparison allows exactly these and nothing else. architect: aa68c1e9 (595965cc T47) gave it the
  * gitnexus code-intel tool instead of grep/glob. product: 0d5f7a0c (595965cc T47) granted the backlog tool.
  */
+/** The dispatch companion verbs every dispatch-capable agent lists alongside `task`. */
+const DISPATCH_COMPANIONS = ['send_message', 'list_agents', 'task_stop'];
 const INTENTIONAL_LATER_TOOLS: Partial<Record<(typeof MIGRATED)[number], unknown[]>> = {
-  architect: [{ logical: 'code-intel', server: 'gitnexus' }],
-  product: [{ logical: 'backlog', server: 'backlog' }],
+  architect: [{ logical: 'code-intel', server: 'gitnexus' }, ...DISPATCH_COMPANIONS],
+  product: [{ logical: 'backlog', server: 'backlog' }, ...DISPATCH_COMPANIONS],
+  // researcher may dispatch scoped search delegates (Phase 2b), so it lists the `task` tool.
+  researcher: ['task', ...DISPATCH_COMPANIONS],
+  debug: DISPATCH_COMPANIONS,
+  performance: DISPATCH_COMPANIONS,
+  typescript: DISPATCH_COMPANIONS,
 };
+
+/**
+ * The stealth-search cutover is the one intentional change to a migrated agent's agent-mcp block after
+ * BASELINE_REF: the retired agent-browser search server becomes @adhd/stealth-search, and the retired
+ * scratch-agent-search CLI allowlist entry becomes stealth-search. Applied to the BASELINE side only, so
+ * any other drift from the baseline still fails the comparison.
+ */
+function applyStealthCutover(block: Record<string, unknown> | undefined): Record<string, unknown> | undefined {
+  if (block === undefined) return undefined;
+  const out = structuredClone(block) as Record<string, any>;
+  const search = out['mcpServers']?.['search'];
+  if (search && Array.isArray(search.args) && search.args.some((a: unknown) => typeof a === 'string' && a.includes('agent-browser/server.mjs'))) {
+    out['mcpServers']['search'] = {
+      transport: 'stdio',
+      command: 'npx',
+      args: ['-y', '-p', '@adhd/stealth-search', 'stealth-search-mcp', '--transport', 'stdio'],
+    };
+  }
+  const allow = out['nativeTooling']?.['shell']?.['allowCommands'];
+  if (Array.isArray(allow) && allow.includes('scratch-agent-search')) {
+    out['nativeTooling']['shell']['allowCommands'] = allow.map((c: string) => (c === 'scratch-agent-search' ? 'stealth-search' : c)).sort();
+  }
+  return out;
+}
+
+/**
+ * The agent-block changes made after the baseline, applied to the baseline side only: the retired CLI's bash allow
+ * pattern becomes the stealth-search one; for FALLBACK_AGENTS the websearch deny becomes `ask` with `websearch` listed
+ * after `webfetch`; and every migrated agent gains the interactive prompt (question allow, `question` listed).
+ */
+function renameStealthCli<T>(agent: T, id: (typeof MIGRATED)[number]): T {
+  if (agent === undefined || agent === null) return agent;
+  const out = structuredClone(agent) as Record<string, any>;
+  const bash = out['permission']?.['bash'];
+  if (bash && typeof bash === 'object' && 'scratch-agent-search *' in bash) {
+    out['permission']['bash'] = Object.fromEntries(
+      Object.entries(bash).map(([k, v]) => [k === 'scratch-agent-search *' ? 'stealth-search *' : k, v]),
+    );
+  }
+  // Interactive prompt: every shipped agent may ask the user (permission question allow, `question` tool listed).
+  if (out['permission']?.['question'] === 'deny') out['permission']['question'] = 'allow';
+  if (Array.isArray(out['tools']) && !out['tools'].includes('question')) {
+    const at = out['tools'].indexOf('skill');
+    if (at >= 0) out['tools'].splice(at + 1, 0, 'question');
+    else out['tools'].push('question');
+  }
+  if (FALLBACK_AGENTS.includes(id) && out['permission']?.['websearch'] === 'deny') {
+    out['permission']['websearch'] = 'ask';
+    const tools: unknown[] = out['tools'] ?? [];
+    if (!tools.includes('websearch')) {
+      const at = tools.indexOf('webfetch');
+      if (at >= 0) tools.splice(at + 1, 0, 'websearch');
+      else tools.push('websearch');
+    }
+    out['tools'] = tools;
+  }
+  return out as T;
+}
 
 interface Manifest {
   entrypoint?: string;
@@ -96,25 +167,43 @@ describe('e00c47bb MIG1 — migrated agents carry the explicit nativeWebTools ov
         expect(override?.acceptLoss).toBeUndefined();
       });
 
-      it('e00c47bb MIG1 renders nativeWebTools === true and a websearch loss with disposition covered-by-override', () => {
-        const { payload, report } = renderAgent(id);
-        expect(payload.nativeWebTools).toBe(true);
-        const web = webLosses(report);
-        expect(web).toHaveLength(1);
-        expect(web[0]).toMatchObject({ source: 'websearch', action: 'deny', disposition: 'covered-by-override' });
-        expect(web[0]?.reason).toMatch(/nativeWebTools:true enables web, so the websearch deny is not enforced/);
-      });
+      if (FALLBACK_AGENTS.includes(id)) {
+        it('e00c47bb MIG1 renders nativeWebTools === true with both web tools available (no web loss)', () => {
+          // websearch is `ask` (native fallback when stealth-search is down, gated by the agent's prose), not `deny`,
+          // so there is no single-tool deny to cover and both web tools reach the row.
+          const { payload, report } = renderAgent(id);
+          expect(payload.nativeWebTools).toBe(true);
+          expect(webLosses(report)).toEqual([]);
+        });
 
-      it('e00c47bb MIG1 the only payload change vs the pre-override render is nativeWebTools (false -> true)', () => {
-        const before = renderWithout(id);
-        const after = renderAgent(id);
-        // Pre-override state is the fail-closed default: the exact behaviour this migration replaces.
-        expect(before.payload.nativeWebTools).toBe(false);
-        expect(webLosses(before.report)[0]?.disposition).toBe('dropped');
-        const { nativeWebTools: _b, ...beforeRest } = before.payload;
-        const { nativeWebTools: _a, ...afterRest } = after.payload;
-        expect(afterRest).toEqual(beforeRest);
-      });
+        it('e00c47bb MIG1 the only payload change vs the pre-override render is nativeWebTools', () => {
+          const before = renderWithout(id);
+          const after = renderAgent(id);
+          const { nativeWebTools: _b, ...beforeRest } = before.payload;
+          const { nativeWebTools: _a, ...afterRest } = after.payload;
+          expect(afterRest).toEqual(beforeRest);
+        });
+      } else {
+        it('e00c47bb MIG1 renders nativeWebTools === true and a websearch loss with disposition covered-by-override', () => {
+          const { payload, report } = renderAgent(id);
+          expect(payload.nativeWebTools).toBe(true);
+          const web = webLosses(report);
+          expect(web).toHaveLength(1);
+          expect(web[0]).toMatchObject({ source: 'websearch', action: 'deny', disposition: 'covered-by-override' });
+          expect(web[0]?.reason).toMatch(/nativeWebTools:true enables web, so the websearch deny is not enforced/);
+        });
+
+        it('e00c47bb MIG1 the only payload change vs the pre-override render is nativeWebTools (false -> true)', () => {
+          const before = renderWithout(id);
+          const after = renderAgent(id);
+          // Pre-override state is the fail-closed default: the exact behaviour this migration replaces.
+          expect(before.payload.nativeWebTools).toBe(false);
+          expect(webLosses(before.report)[0]?.disposition).toBe('dropped');
+          const { nativeWebTools: _b, ...beforeRest } = before.payload;
+          const { nativeWebTools: _a, ...afterRest } = after.payload;
+          expect(afterRest).toEqual(beforeRest);
+        });
+      }
 
       // faa8064b gave every one of these manifests an explicit `nativeTooling.shell` allowlist, so the
       // bash command-pattern losses are `covered-by-override` (the explicit member replaces the derived
@@ -156,9 +245,12 @@ describe('e00c47bb MIG1 — migrated agents carry the explicit nativeWebTools ov
       const now = withoutOverride(id);
       const extra = INTENTIONAL_LATER_TOOLS[id] ?? [];
       // `description` is prose that legitimately evolves; this guard pins tools/permissions, not wording.
-      const expected = extra.length ? { ...old.agent, tools: [...(old.agent?.tools ?? []), ...extra] } : old.agent;
+      const cutoverAgent = renameStealthCli(old.agent, id);
+      const expected = extra.length ? { ...cutoverAgent, tools: [...(cutoverAgent?.tools ?? []), ...extra] } : cutoverAgent;
       expect({ ...now.agent, description: undefined }).toEqual({ ...expected, description: undefined });
-      expect(now.render?.['agent-mcp']).toEqual(old.render?.['agent-mcp']);
+      expect(now.render?.['agent-mcp']).toEqual(
+        applyStealthCutover(old.render?.['agent-mcp'] as Record<string, unknown> | undefined),
+      );
     }
   });
 });

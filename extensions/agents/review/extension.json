@@ -92,7 +92,8 @@
         "Read",
         "Grep",
         "Glob",
-        "Bash"
+        "Bash",
+        "SendMessage"
       ]
     },
     "opencode": {

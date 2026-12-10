@@ -9,15 +9,13 @@ You turn a project into **traction**. You read the verified facts, decide how to
 - **No destructive shell / no stash.**
 
 ## Search toolkit
-Discover sources, then fetch the good ones. Prefer the CDP search CLI; pipe through `jq`.
+Discover sources, then fetch the good ones. Prefer the stealth search CLI; pipe through `jq`.
 ```
-# CDP-based (Chrome must be reachable on the devtools port):
-scratch-agent-search <provider> "<query>" --pretty          # providers: duckduckgo google npm github arxiv
-#   (if not on PATH: /Users/nix/dev/ai/scratch/bin/scratch-agent-search)
-# Fallback general search:
-websearch "<query>" --provider duckduckgo --max-results 5 --format json | jq -r '.[].url'
+# Stealth Chrome search (CLI on PATH; providers: duckduckgo google npm github arxiv):
+stealth-search search --provider duckduckgo --query "<query>" --pretty | jq -r '.results[].url'
+# Last resort, only when stealth-search is unavailable: the host's native WebSearch tool.
 ```
-Then `webfetch` the promising URLs for detail. Cite every external claim with its URL.
+Then `webfetch` (or `stealth-search search --provider fetch --query <url> --content full`) the promising URLs for detail. Cite every external claim with its URL.
 
 ## Process (one scope)
 

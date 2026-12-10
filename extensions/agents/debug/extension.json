@@ -38,7 +38,10 @@
       "task",
       "todowrite",
       "question",
-      "skill"
+      "skill",
+      "send_message",
+      "list_agents",
+      "task_stop"
     ],
     "permission": {
       "read": "allow",
@@ -82,7 +85,22 @@
     "codex": {},
     "claude": {
       "model": "sonnet",
-      "version": "v0.1.8"
+      "version": "v0.1.8",
+      "tools": [
+        "Read",
+        "Edit",
+        "Glob",
+        "Grep",
+        "Bash",
+        "WebFetch",
+        "Task",
+        "TodoWrite",
+        "AskUserQuestion",
+        "Skill",
+        "SendMessage",
+        "ListAgents",
+        "TaskStop"
+      ]
     },
     "opencode": {
       "model": "deepseek/deepseek-flash",
@@ -101,14 +119,14 @@
       "mcpServers": {
         "search": {
           "transport": "stdio",
-          "command": "node",
+          "command": "npx",
           "args": [
-            "${HOME}/dev/ai/scratch/agent-browser/server.mjs",
+            "-y",
+            "-p",
+            "@adhd/stealth-search",
+            "stealth-search-mcp",
             "--transport",
-            "stdio",
-            "--ns",
-            "agent",
-            "--drop-file-segment"
+            "stdio"
           ]
         },
         "memory-server": {

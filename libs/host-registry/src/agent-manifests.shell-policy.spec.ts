@@ -46,6 +46,7 @@ const SHELL_AGENTS: Record<string, Tier> = {
  * The 5 agents whose IR has no shell; they must stay free of a shell block.
  * `review` is read-only by contract (tools read/glob/grep, bash: deny).
  */
+const UNRESTRICTED_AGENTS = ['blank']; // no tools declared = every tool available, so shell is on
 const NO_SHELL_AGENTS = ['doc-cartographer', 'doc-consumer', 'doc-evangelist', 'doc-reviewer', 'review'];
 
 const WRAPPERS = ['sox-git-ro', 'sox-git-impl', 'sox-git-merge', 'sox-rm'] as const;
@@ -69,7 +70,7 @@ const BLOCKED = [
 const WRITE_CMDS = ['mkdir', 'touch', 'cp', 'mv', 'tee'] as const;
 const READ_ONLY_SAFE = new Set([
   'rg', 'gx', 'ls', 'cat', 'head', 'tail', 'wc', 'sort', 'uniq', 'diff', 'stat', 'basename', 'dirname', 'which',
-  'nx', 'npx', 'pnpm', 'scratch-agent-search', 'adhd-backlog', 'sox-git-ro',
+  'nx', 'npx', 'pnpm', 'stealth-search', 'adhd-backlog', 'sox-git-ro',
 ]);
 
 interface IManifest {
@@ -94,9 +95,9 @@ function render(name: string): { payload: AgentCatalogPayload; report: AgentRend
 }
 
 describe('faa8064b AC1: tiered shell allowlist in the 18 agent manifests', () => {
-  it('faa8064b AC1 / 595965cc T22: every manifest in extensions/agents is covered (18 shell + 5 no-shell = 23)', () => {
+  it('faa8064b AC1 / 595965cc T22: every manifest in extensions/agents is covered (18 shell + 5 no-shell + 1 unrestricted = 24)', () => {
     const dirs = readdirSync(AGENTS_DIR).filter((d) => existsSync(join(AGENTS_DIR, d, 'extension.json'))).sort();
-    expect(dirs).toEqual([...Object.keys(SHELL_AGENTS), ...NO_SHELL_AGENTS].sort());
+    expect(dirs).toEqual([...Object.keys(SHELL_AGENTS), ...NO_SHELL_AGENTS, ...UNRESTRICTED_AGENTS].sort());
     expect(Object.keys(SHELL_AGENTS)).toHaveLength(18);
   });
 
@@ -135,10 +136,10 @@ describe('faa8064b AC1: tiered shell allowlist in the 18 agent manifests', () =>
     },
   );
 
-  it('faa8064b AC1: only backlog-operator and agent-manager get adhd-backlog; only researcher gets scratch-agent-search', () => {
+  it('faa8064b AC1: only backlog-operator and agent-manager get adhd-backlog; only researcher gets stealth-search', () => {
     const holders = (cmd: string) => Object.keys(SHELL_AGENTS).filter((n) => shellOf(n).allowCommands.includes(cmd)).sort();
     expect(holders('adhd-backlog')).toEqual(['agent-manager', 'backlog-operator']);
-    expect(holders('scratch-agent-search')).toEqual(['researcher']);
+    expect(holders('stealth-search')).toEqual(['researcher']);
   });
 
   it('faa8064b AC1: timeoutMs per tier (read-only/backlog/git-merge 300000, implementers and dispatcher 900000, architect-decision 60000)', () => {
@@ -148,6 +149,10 @@ describe('faa8064b AC1: tiered shell allowlist in the 18 agent manifests', () =>
       else if (name === 'doc-steward' || tier === 'read-only' || tier === 'backlog-ops' || tier === 'git-merge') expect(t).toBe(300000);
       else expect(t).toBe(900000);
     }
+  });
+
+  it('blank: unrestricted, so shell is enabled', () => {
+    for (const name of UNRESTRICTED_AGENTS) expect(render(name).payload.nativeTooling.shell).toBe(true);
   });
 
   it('faa8064b AC1: the five no-shell agents have no shell block and render shell:false', () => {

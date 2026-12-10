@@ -35,7 +35,8 @@
       "grep",
       "bash",
       "webfetch",
-      "skill"
+      "skill",
+      "question"
     ],
     "permission": {
       "read": "allow",
@@ -52,7 +53,7 @@
       "websearch": "deny",
       "edit": "deny",
       "task": "deny",
-      "question": "deny",
+      "question": "allow",
       "todowrite": "deny",
       "skill": "allow",
       "memory_*": "allow",
@@ -68,7 +69,17 @@
     },
     "claude": {
       "model": "sonnet",
-      "version": "v0.1.2"
+      "version": "v0.1.2",
+      "tools": [
+        "Read",
+        "Glob",
+        "Grep",
+        "Bash",
+        "WebFetch",
+        "Skill",
+        "AskUserQuestion",
+        "SendMessage"
+      ]
     },
     "agent-mcp": {
       "model": "deepseek/deepseek-flash",
@@ -82,14 +93,14 @@
       "mcpServers": {
         "search": {
           "transport": "stdio",
-          "command": "node",
+          "command": "npx",
           "args": [
-            "${HOME}/dev/ai/scratch/agent-browser/server.mjs",
+            "-y",
+            "-p",
+            "@adhd/stealth-search",
+            "stealth-search-mcp",
             "--transport",
-            "stdio",
-            "--ns",
-            "agent",
-            "--drop-file-segment"
+            "stdio"
           ]
         },
         "memory-server": {

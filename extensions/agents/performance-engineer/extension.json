@@ -87,7 +87,8 @@
         "AskUserQuestion",
         "WebSearch",
         "mcp__memory-server__*",
-        "mcp__backlog__*"
+        "mcp__backlog__*",
+        "SendMessage"
       ],
       "toolMap": {
         "memory-server": "memory-server",
@@ -109,14 +110,14 @@
       "mcpServers": {
         "search": {
           "transport": "stdio",
-          "command": "node",
+          "command": "npx",
           "args": [
-            "${HOME}/dev/ai/scratch/agent-browser/server.mjs",
+            "-y",
+            "-p",
+            "@adhd/stealth-search",
+            "stealth-search-mcp",
             "--transport",
-            "stdio",
-            "--ns",
-            "agent",
-            "--drop-file-segment"
+            "stdio"
           ]
         },
         "memory-server": {
