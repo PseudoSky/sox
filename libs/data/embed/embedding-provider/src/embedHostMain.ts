@@ -84,6 +84,14 @@ export function reapDueInMs(args: {
   return Math.max(0, args.lastWorkAt + args.idleWindowMs - args.now);
 }
 
+/**
+ * Upper bound on any request the host forwards to its private pool. A child
+ * that is alive but never answers would otherwise count as work in flight
+ * forever, and the host would never retire. Generous on purpose: it covers
+ * time queued behind other requests and a cold model download.
+ */
+export const HOST_FORWARD_TIMEOUT_MS = 5 * 60_000;
+
 /** The `embedding.*` methods the host serves. */
 const HOST_METHODS = new Set([
   'embedding.init',
@@ -129,7 +137,10 @@ export function checkRequestIdentity(
  * model, and arm the work-driven reap. Resolves once the listener is up; the
  * process stays alive until it retires or a signal arrives.
  */
-export async function runEmbedHost(argv: readonly string[] = process.argv.slice(2)): Promise<void> {
+export async function runEmbedHost(
+  argv: readonly string[] = process.argv.slice(2),
+  { forwardTimeoutMs = HOST_FORWARD_TIMEOUT_MS }: { forwardTimeoutMs?: number } = {},
+): Promise<void> {
   // Composition root for this process (mirrors memory-server's index.ts BL-404
   // call): the detached host starts with fresh @adhd/sox-telemetry module state
   // — service:'unlabeled', logSink:'none' — so without this every record would
@@ -222,7 +233,10 @@ export async function runEmbedHost(argv: readonly string[] = process.argv.slice(
     if (modelPromise) return modelPromise;
     const started = performance.now();
     const p = getPrivateFastembedProcess()
-      .request<Record<string, unknown>>({ type: 'init', model: served.model, cacheDir: served.cacheDir })
+      .request<Record<string, unknown>>(
+        { type: 'init', model: served.model, cacheDir: served.cacheDir },
+        forwardTimeoutMs,
+      )
       .then(
         (res) => {
           modelLoaded = true;
@@ -397,7 +411,7 @@ export async function runEmbedHost(argv: readonly string[] = process.argv.slice(
         requestsServed++;
         if (method === 'embedding.init') return ok(id, initResult);
         // Forward to the PRIVATE pool, resolved per use (never captured).
-        return ok(id, await getPrivateFastembedProcess().request(params));
+        return ok(id, await getPrivateFastembedProcess().request(params, forwardTimeoutMs));
       });
     } catch (e) {
       return fail(id, -32603, e instanceof Error ? e.message : String(e));

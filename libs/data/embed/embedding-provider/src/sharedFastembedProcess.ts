@@ -497,12 +497,29 @@ export class SharedFastembedProcessClient implements SharedFastembedClient {
         this.childInitialized = false;
       });
 
-      c.on('exit', (code: number | null) => {
-        if (code !== 0 && code !== null) {
-          const err = new Error(`shared fastembed process exited with code ${code}`);
-          for (const { reject } of this.pending.values()) reject(err);
-          this.pending.clear();
-        }
+      c.on('exit', (code: number | null, signal: NodeJS.Signals | null) => {
+        // Every exit orphans whatever is still pending — including a signal
+        // death (`code === null`: OOM killer, `kill -9`, native abort). An
+        // entry left behind pins `pendingCount` above zero forever, so the pool
+        // never shrinks and the embed host never retires.
+        const orphaned = [...this.pending];
+        const rejectOrphaned = (): void => {
+          const err = new Error(
+            code === null
+              ? `shared fastembed process was killed by signal ${signal}`
+              : `shared fastembed process exited with code ${code}`,
+          );
+          for (const [id, entry] of orphaned) {
+            // Skip entries a reply (or timeout/abort) settled in the meantime.
+            if (this.pending.get(id) !== entry) continue;
+            this.pending.delete(id);
+            entry.reject(err);
+          }
+        };
+        // A clean exit can be reported before the child's last replies are read
+        // off the IPC channel; `disconnect` fires once it is drained.
+        if (code === 0 && c.connected) c.once('disconnect', rejectOrphaned);
+        else rejectOrphaned();
         this.child = null;
         this.startingPromise = null;
         this.childInitialized = false;
