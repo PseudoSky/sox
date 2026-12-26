@@ -166,6 +166,12 @@ class Deque<T> {
     return this.front.pop();
   }
 
+  /** Remove `item` if it is queued. O(n). */
+  remove(item: T): void {
+    this.front = this.front.filter((x) => x !== item);
+    this.back = this.back.filter((x) => x !== item);
+  }
+
   /** Remove and return every item, in dequeue order. */
   drainAll(): T[] {
     const result: T[] = [];
@@ -197,6 +203,15 @@ export interface RequestScope {
   scope?: string;
 }
 
+/** Per-request options for {@link BackendConnection.send}. */
+export interface SendOptions extends RequestScope {
+  /** Abort when the caller stops waiting (its own timeout or cancellation). The
+   * request is dropped, its promise resolves with a -32001 error response, and it
+   * no longer holds the event loop. A later reply from the backend is ignored,
+   * so a caller that aborts must not reuse the request id. */
+  signal?: AbortSignal;
+}
+
 /** A live (re-dialing) backend connection. */
 export interface BackendConnection {
   /**
@@ -207,7 +222,7 @@ export interface BackendConnection {
    * The backend sees a proxy-unique id; the response carries `request.id` again,
    * so callers may reuse ids freely.
    */
-  send(request: JsonRpcRequest, from?: RequestScope): Promise<JsonRpcResponse>;
+  send(request: JsonRpcRequest, opts?: SendOptions): Promise<JsonRpcResponse>;
   /**
    * Send a notification (no response awaited). Dropped if backend is unavailable.
    * `notifications/cancelled` has its `requestId` translated to the wire id of the
@@ -534,13 +549,30 @@ export function dialBackend(opts: DialOptions): BackendConnection {
     updateSocketRef();
   }
 
-  function send(request: JsonRpcRequest, from?: RequestScope): Promise<JsonRpcResponse> {
-    return new Promise<JsonRpcResponse>((resolve) => {
-      if (closed) {
-        resolve(errorResponse(request.id ?? null, ERR_BACKEND_UNAVAILABLE, 'proxy closed'));
+  /** The caller stopped waiting for `p`: forget it so it no longer holds the loop. */
+  function abandon(p: Pending): void {
+    if (p.wireId !== undefined && pending.get(p.wireId) === p) pending.delete(p.wireId);
+    queue.remove(p);
+    p.resolve(errorResponse(p.request.id ?? null, ERR_BACKEND_UNAVAILABLE, 'request abandoned by caller'));
+    updateSocketRef();
+    if (!hasOutstandingWork()) redialTimer?.unref?.();
+  }
+
+  function send(request: JsonRpcRequest, opts: SendOptions = {}): Promise<JsonRpcResponse> {
+    return new Promise<JsonRpcResponse>((resolveResponse) => {
+      const { signal } = opts;
+      if (closed || signal?.aborted) {
+        const reason = closed ? 'proxy closed' : 'request abandoned by caller';
+        resolveResponse(errorResponse(request.id ?? null, ERR_BACKEND_UNAVAILABLE, reason));
         return;
       }
-      const p: Pending = { request, scope: from?.scope ?? '', resolve, sent: false };
+      const onAbort = (): void => abandon(p);
+      const resolve = (response: JsonRpcResponse): void => {
+        signal?.removeEventListener('abort', onAbort);
+        resolveResponse(response);
+      };
+      const p: Pending = { request, scope: opts.scope ?? '', resolve, sent: false };
+      signal?.addEventListener('abort', onAbort, { once: true });
       const clientId = request.id;
       if (clientId !== undefined) {
         const wireId = allocateWireId(clientId);

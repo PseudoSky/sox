@@ -259,9 +259,18 @@ export class FunneledFastembedClient implements SharedFastembedClient {
     const id = `embed-funnel-${this.nextId++}`;
     this._sent++;
     let resp: Record<string, unknown>;
+    // Aborted once this caller stops waiting, so a timed-out or cancelled request
+    // leaves the dial layer instead of keeping the host socket ref'd for ever.
+    const abandon = new AbortController();
     try {
-      resp = await this.awaitResponse(conn.send({ jsonrpc: '2.0', id, method, params }), id, timeoutMs, signal);
+      resp = await this.awaitResponse(
+        conn.send({ jsonrpc: '2.0', id, method, params }, { signal: abandon.signal }),
+        id,
+        timeoutMs,
+        signal,
+      );
     } finally {
+      abandon.abort();
       this._sent--;
     }
     const error = (resp as { error?: RpcError }).error;
