@@ -24,46 +24,46 @@
         "id": "memory-usage"
       }
     ],
-    "builtFromCommit": "d9398200145f666033b6fbba50efc7b4af27294b"
+    "builtFromCommit": "11296cc873c70751b0f21b9fb572164201e44c04"
   },
   {
     "id": "memory-cli",
     "type": "command",
-    "version": "0.4.1",
+    "version": "0.4.2",
     "title": "Memory CLI",
     "description": "Use this when you need to manage the sox-memory store from the shell — provides memory init|status|list|registry subcommands for store lifecycle, scope selection, and registry inspection. Fully deterministic; zero LLM calls.",
-    "source": "npm-package:@adhd/sox-extension-memory-cli@0.4.1",
-    "checksum": "sha256:33719526bf2fd314164c675d698a1a6f0825cec34a13ab92a37fa6bd7f7f3bc6",
+    "source": "npm-package:@adhd/sox-extension-memory-cli@0.4.2",
+    "checksum": "sha256:f365635bc95ca4e137f27298647a536952feeb438b1ad7f2f4d06d33812d4967",
     "compatibility": {
       "host": ">=1.0.0 <2.0.0"
     },
     "visibility": "internal",
     "bundleId": "sox-memory-bundle",
-    "builtFromCommit": "d9398200145f666033b6fbba50efc7b4af27294b"
+    "builtFromCommit": "11296cc873c70751b0f21b9fb572164201e44c04"
   },
   {
     "id": "memory-flush",
     "type": "hook",
-    "version": "0.2.10",
+    "version": "0.2.11",
     "title": "Memory Session Flush",
     "description": "Use this when you need session memory durably persisted at conversation end and scope promotions reviewed — binds SessionEnd (persists working memory, enqueues episodes, nudges memoryd) and ScopePromotionProposed (runs promotion approval policy). Deterministic; zero LLM calls.",
-    "source": "npm-package:@adhd/sox-extension-memory-flush@0.2.10",
-    "checksum": "sha256:bcb8184f37552846e21b0bebac5a2e13bc67b34bc375f90a82d61de859a5637f",
+    "source": "npm-package:@adhd/sox-extension-memory-flush@0.2.11",
+    "checksum": "sha256:e72b66939b508798171cff18064ca06f3611aae34fa9b1d15f07acbdc197a31c",
     "compatibility": {
       "host": ">=1.0.0 <2.0.0"
     },
     "visibility": "internal",
     "bundleId": "sox-memory-bundle",
-    "builtFromCommit": "d9398200145f666033b6fbba50efc7b4af27294b"
+    "builtFromCommit": "11296cc873c70751b0f21b9fb572164201e44c04"
   },
   {
     "id": "memory-server",
     "type": "mcp-server",
-    "version": "1.6.1",
+    "version": "1.6.2",
     "title": "Agent Memory Server",
     "description": "Use this when an agent needs durable, searchable memory across sessions — exposes 29 memory_* tools over a single-file SQLite graph store with hybrid recall (vec+BM25+temporal, <50ms, zero LLM), write-enqueue, session state, community lookup, bi-temporal invalidation, atomic claims, and an observable global re-cluster.",
-    "source": "npm-package:@adhd/sox-extension-memory-server@1.6.1",
-    "checksum": "sha256:78d749217f3b500bb82d5ba0dad02fe9aaf134c49dd9bd00639af21150ea64e0",
+    "source": "npm-package:@adhd/sox-extension-memory-server@1.6.2",
+    "checksum": "sha256:a48467d1b1e39ee32258d2f87ecb30a5baafa9c95e9cfbb7294a1db6fb26e796",
     "compatibility": {
       "host": ">=1.0.0 <2.0.0"
     },
@@ -73,7 +73,7 @@
     },
     "visibility": "internal",
     "bundleId": "sox-memory-bundle",
-    "builtFromCommit": "d9398200145f666033b6fbba50efc7b4af27294b"
+    "builtFromCommit": "11296cc873c70751b0f21b9fb572164201e44c04"
   },
   {
     "id": "memory-usage",
@@ -88,19 +88,19 @@
     },
     "visibility": "internal",
     "bundleId": "sox-memory-bundle",
-    "builtFromCommit": "d9398200145f666033b6fbba50efc7b4af27294b"
+    "builtFromCommit": "11296cc873c70751b0f21b9fb572164201e44c04"
   },
   {
     "id": "sox",
     "type": "command",
-    "version": "1.4.1",
+    "version": "1.4.2",
     "title": "soxe CLI",
     "description": "LLM extension ecosystem CLI — extension #0 (D1/D2 self-hosting)",
-    "source": "npm-package:@adhd/sox-cli@1.4.1",
-    "checksum": "sha256:9959c273885a02481c856ac27e8a51526c014fe30a05faeb4189ca4cdaa3dc58",
+    "source": "npm-package:@adhd/sox-cli@1.4.2",
+    "checksum": "sha256:d5e438d918455cbe46896360fce05e909081c6a47058cb65d55645269c8cc501",
     "compatibility": {
       "host": ">=1.0.0 <2.0.0"
     },
-    "builtFromCommit": "d9398200145f666033b6fbba50efc7b4af27294b"
+    "builtFromCommit": "11296cc873c70751b0f21b9fb572164201e44c04"
   }
 ]
