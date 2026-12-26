@@ -109,7 +109,13 @@ const DEFAULTS: Required<BackoffOptions> = {
 
 /** A pending request awaiting a backend response. */
 interface Pending {
+  /** As the caller sent it: `request.id` is the CLIENT's id. */
   request: JsonRpcRequest;
+  /** Id written to the backend, unique among unresolved requests; absent for an
+   * id-less request. */
+  wireId?: JsonRpcId;
+  /** Which client sent it (see {@link RequestScope}). */
+  scope: string;
   resolve: (resp: JsonRpcResponse) => void;
   /** Has this request been written to the current backend socket yet? */
   sent: boolean;
@@ -183,16 +189,32 @@ export interface DialOptions {
   onDisconnect?: () => void;
 }
 
+/**
+ * Identifies the client behind a request. Clients number requests independently,
+ * so a client's request id only means something together with its scope.
+ */
+export interface RequestScope {
+  scope?: string;
+}
+
 /** A live (re-dialing) backend connection. */
 export interface BackendConnection {
   /**
    * Send a JSON-RPC request and await its response. If the backend is down it is
    * buffered and forwarded on reconnect; if it stays down past the give-up bound,
    * the promise resolves with a -32001 error response (never rejects, never hangs).
+   *
+   * The backend sees a proxy-unique id; the response carries `request.id` again,
+   * so callers may reuse ids freely.
    */
-  send(request: JsonRpcRequest): Promise<JsonRpcResponse>;
-  /** Send a notification (no response awaited). Dropped if backend is unavailable. */
-  notify(request: JsonRpcRequest): void;
+  send(request: JsonRpcRequest, from?: RequestScope): Promise<JsonRpcResponse>;
+  /**
+   * Send a notification (no response awaited). Dropped if backend is unavailable.
+   * `notifications/cancelled` has its `requestId` translated to the wire id of the
+   * matching in-flight request from the same scope; it is dropped unless exactly
+   * one request matches.
+   */
+  notify(request: JsonRpcRequest, from?: RequestScope): void;
   /** Is a backend socket currently connected? */
   isConnected(): boolean;
   /** Tear down the connection and re-dial loop; fast-fails any pending. */
@@ -221,8 +243,21 @@ export function dialBackend(opts: DialOptions): BackendConnection {
    * or null when no drain is in flight. Guards against overlapping drains. */
   let flushImmediate: NodeJS.Immediate | null = null;
 
-  /** Requests awaiting a response, keyed by JSON-RPC id. */
+  /** Requests written to the backend and awaiting a response, keyed by wire id. */
   const pending = new Map<JsonRpcId, Pending>();
+  /** Every unresolved request (queued or pending), keyed by wire id. */
+  const unresolved = new Map<JsonRpcId, Pending>();
+  let lastAlias = 0;
+
+  /**
+   * The client's id while no other unresolved request holds it, else a fresh
+   * alias — so clients that number requests alike never share a wire id.
+   */
+  function allocateWireId(clientId: JsonRpcId): JsonRpcId {
+    let wireId = clientId;
+    while (unresolved.has(wireId)) wireId = `sox-proxy-${++lastAlias}`;
+    return wireId;
+  }
   /** FIFO of requests queued while disconnected (preserves send order). */
   const queue = new Deque<Pending>();
 
@@ -474,8 +509,8 @@ export function dialBackend(opts: DialOptions): BackendConnection {
       return;
     }
     p.sent = true;
-    if (p.request.id !== undefined) pending.set(p.request.id, p);
-    socket.write(encodeFrame(p.request));
+    if (p.wireId !== undefined) pending.set(p.wireId, p);
+    socket.write(encodeFrame(p.wireId === undefined ? p.request : { ...p.request, id: p.wireId }));
     updateSocketRef();
   }
 
@@ -499,13 +534,25 @@ export function dialBackend(opts: DialOptions): BackendConnection {
     updateSocketRef();
   }
 
-  function send(request: JsonRpcRequest): Promise<JsonRpcResponse> {
+  function send(request: JsonRpcRequest, from?: RequestScope): Promise<JsonRpcResponse> {
     return new Promise<JsonRpcResponse>((resolve) => {
       if (closed) {
         resolve(errorResponse(request.id ?? null, ERR_BACKEND_UNAVAILABLE, 'proxy closed'));
         return;
       }
-      const p: Pending = { request, resolve, sent: false };
+      const p: Pending = { request, scope: from?.scope ?? '', resolve, sent: false };
+      const clientId = request.id;
+      if (clientId !== undefined) {
+        const wireId = allocateWireId(clientId);
+        p.wireId = wireId;
+        unresolved.set(wireId, p);
+        // Every way a request settles (reply, fast-fail, overflow, close) goes
+        // through here, so the client's id is restored on all of them.
+        p.resolve = (resp) => {
+          unresolved.delete(wireId);
+          resolve({ ...resp, id: clientId });
+        };
+      }
 
       // Bound the buffer: drop the oldest queued request if we're over capacity.
       if (queue.length >= cfg.maxQueue) {
@@ -532,10 +579,30 @@ export function dialBackend(opts: DialOptions): BackendConnection {
     });
   }
 
-  function notify(request: JsonRpcRequest): void {
+  /** Swap a cancellation's client id for the wire id, or null to drop it. */
+  function toWireCancellation(request: JsonRpcRequest, scope: string): JsonRpcRequest | null {
+    const params = (request.params ?? {}) as { requestId?: unknown };
+    const matches = [...unresolved.values()].filter(
+      (p) => p.scope === scope && p.request.id === params.requestId,
+    );
+    const [match] = matches;
+    if (matches.length !== 1 || match?.wireId === undefined) {
+      // Forwarding the client's raw id could cancel another client's request.
+      diag(
+        `[service-proxy shim] dropping cancellation for request id ${String(params.requestId)}: ` +
+          `${matches.length} in-flight requests match`,
+      );
+      return null;
+    }
+    return { ...request, params: { ...params, requestId: match.wireId } };
+  }
+
+  function notify(request: JsonRpcRequest, from?: RequestScope): void {
     if (closed) return;
-    if (socket && socket.writable) {
-      socket.write(encodeFrame(request));
+    const outbound =
+      request.method === 'notifications/cancelled' ? toWireCancellation(request, from?.scope ?? '') : request;
+    if (outbound && socket && socket.writable) {
+      socket.write(encodeFrame(outbound));
     }
     // Notifications are best-effort; not buffered (no id to correlate).
   }
