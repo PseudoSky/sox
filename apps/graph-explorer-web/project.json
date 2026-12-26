@@ -39,11 +39,11 @@
       "executor": "nx:run-commands",
       "options": {
         "commands": [
-          "vite build --config apps/graph-explorer-web/vite.config.ts",
-          "tsx apps/graph-explorer-web/scripts/scan-dist.ts"
+          "vite build --config vite.config.ts",
+          "tsx scripts/scan-dist.ts"
         ],
         "parallel": false,
-        "cwd": "."
+        "cwd": "apps/graph-explorer-web"
       },
       "cache": true,
       "dependsOn": ["^build", "generate-check"],

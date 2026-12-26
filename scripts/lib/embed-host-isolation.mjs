@@ -49,7 +49,9 @@ export const FASTEMBED_CHILD = 'fastembedProcessHost.js';
 const PROC_RE = /(?:^|[\s/])(embedHostMain|fastembedProcessHost)\.js(?=\s|$)/;
 
 /** The `ps` invocation whose output {@link parsePsLines} understands. */
-export const PS_ARGS = ['-axEww', '-o', 'pid=,ppid=,pgid=,etime=,command='];
+// The environment block is how a host is attributed to its run. BSD/macOS ps prints it for `-E`; Linux
+// procps rejects `-E` and takes the BSD-style `e` instead.
+export const PS_ARGS = [process.platform === 'linux' ? 'axeww' : '-axEww', '-o', 'pid=,ppid=,pgid=,etime=,command='];
 
 /** `[[dd-]hh:]mm:ss` → seconds (NaN when unparseable). */
 export function parseEtime(s) {
