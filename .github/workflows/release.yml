@@ -56,6 +56,10 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      # check-skill-headers (a lint dependency) validates rendered headers with `uvx skillcheck`.
+      - name: Setup uv
+        run: pipx install uv
+
       # @changesets/action handles two modes:
       #   - Changeset files present: creates/updates a "Version Packages" PR.
       #   - No changeset files (i.e. PR was already merged): publishes to npm.
