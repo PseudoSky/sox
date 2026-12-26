@@ -58,6 +58,7 @@
  */
 
 import * as fs from 'node:fs';
+import { createRequire } from 'node:module';
 import type { EmbeddingModel, ExecutionProvider } from 'fastembed';
 import { bootstrapChildTelemetry, childTelemetrySnapshot, log } from '@adhd/sox-telemetry';
 import {
@@ -289,6 +290,37 @@ function resolveExecutionProviders(): ExecutionProvider[] {
   return ['cpu' as ExecutionProvider];
 }
 
+interface OrtSessionApi {
+  InferenceSession: { create: (model: unknown, options?: Record<string, unknown>) => Promise<unknown> };
+}
+
+/**
+ * Run `init` with ONNX Runtime's CPU memory arena off. The arena grows to the
+ * largest request seen and is never returned: with bge-base this host held
+ * ~900 MB after one long input and ~3 GB after a 64-text batch, against the
+ * few hundred MB the model needs. fastembed forwards no session options, so
+ * `InferenceSession.create` is wrapped — on the copy of onnxruntime-node that
+ * fastembed itself loads — for the duration of `init` only.
+ */
+async function withCpuMemArenaOff<T>(init: () => Promise<T>): Promise<T> {
+  const fastembedEntry = createRequire(import.meta.url).resolve('fastembed');
+  const { InferenceSession } = createRequire(fastembedEntry)('onnxruntime-node') as OrtSessionApi;
+  const create = InferenceSession.create;
+  let applied = false;
+  InferenceSession.create = (model, options) => {
+    applied = true;
+    return create.call(InferenceSession, model, { ...options, enableCpuMemArena: false });
+  };
+  try {
+    return await init();
+  } finally {
+    InferenceSession.create = create;
+    // A fastembed upgrade that stops going through this entry point would
+    // silently bring the arena back.
+    if (!applied) log.warn('embedding_provider.fastembed.cpu_mem_arena_not_disabled', {});
+  }
+}
+
 async function loadModel(model: string, cacheDir: string): Promise<{ dim: number; execution_provider: string }> {
   if (!(_embedder && _currentModel === model && _currentCacheDir === cacheDir)) {
     // BL-331: advisory contention check, once, right before the real (expensive,
@@ -305,12 +337,14 @@ async function loadModel(model: string, cacheDir: string): Promise<{ dim: number
     fs.mkdirSync(cacheDir, { recursive: true });
 
     const executionProviders = resolveExecutionProviders();
-    _embedder = (await FlagEmbedding.init({
-      model: modelEnum as Exclude<EmbeddingModel, EmbeddingModel.CUSTOM>,
-      cacheDir,
-      executionProviders,
-      showDownloadProgress: false,
-    })) as unknown as EmbedderInstance;
+    _embedder = (await withCpuMemArenaOff(() =>
+      FlagEmbedding.init({
+        model: modelEnum as Exclude<EmbeddingModel, EmbeddingModel.CUSTOM>,
+        cacheDir,
+        executionProviders,
+        showDownloadProgress: false,
+      }),
+    )) as unknown as EmbedderInstance;
 
     _currentModel = model;
     _currentCacheDir = cacheDir;
