@@ -270,6 +270,16 @@ export class FastembedBusyError extends Error {
   }
 }
 
+/**
+ * Bound on a request whose caller named none: a child that is alive but never
+ * answers must not leave it pending forever. Generous on purpose — it covers
+ * time queued behind other requests and a cold model download.
+ */
+export const DEFAULT_REQUEST_TIMEOUT_MS = 5 * 60_000;
+
+/** How long a child whose IPC channel closed may take to exit before it is killed. */
+const DISCONNECT_EXIT_GRACE_MS = 1000;
+
 export class SharedFastembedProcessClient implements SharedFastembedClient {
   private child: ChildProcess | null = null;
   private startingPromise: Promise<ChildProcess> | null = null;
@@ -311,6 +321,7 @@ export class SharedFastembedProcessClient implements SharedFastembedClient {
   private nextId = 1;
   private pending = new Map<number, PendingEntry>();
   private readonly hostPath: string | undefined;
+  private readonly defaultTimeoutMs: number;
   private readonly poolGroup: string | undefined;
   private poolSize: number | undefined;
   private memberIndex: number | undefined;
@@ -368,7 +379,14 @@ export class SharedFastembedProcessClient implements SharedFastembedClient {
    * 4-member pool". `undefined` for a lone (non-pooled) client, which omits
    * both fields from telemetry exactly as before this addendum.
    */
-  constructor(hostPathOverride?: string, poolGroup?: string, poolSize?: number, memberIndex?: number) {
+  constructor(
+    hostPathOverride?: string,
+    poolGroup?: string,
+    poolSize?: number,
+    memberIndex?: number,
+    defaultTimeoutMs = DEFAULT_REQUEST_TIMEOUT_MS,
+  ) {
+    this.defaultTimeoutMs = defaultTimeoutMs;
     this.hostPath = hostPathOverride;
     this.poolGroup = poolGroup;
     this.poolSize = poolSize;
@@ -495,6 +513,17 @@ export class SharedFastembedProcessClient implements SharedFastembedClient {
         // where a caller reads `childInitialized` between the crash and the
         // next fork.
         this.childInitialized = false;
+        // Not every 'error' means the child is gone; do not orphan a live one.
+        if (c.exitCode === null && c.signalCode === null) c.kill('SIGKILL');
+      });
+
+      // A child that closed its channel can never reply. A normal exit follows
+      // on its own; one that stays alive is killed so 'exit' settles its requests.
+      c.on('disconnect', () => {
+        const t = setTimeout(() => {
+          if (c.exitCode === null && c.signalCode === null) c.kill('SIGKILL');
+        }, DISCONNECT_EXIT_GRACE_MS);
+        t.unref();
       });
 
       c.on('exit', (code: number | null, signal: NodeJS.Signals | null) => {
@@ -708,19 +737,18 @@ export class SharedFastembedProcessClient implements SharedFastembedClient {
       // `this.pending.values()`) — closes over the correct value.
       let sentAt = performance.now();
 
-      if (timeoutMs && timeoutMs > 0) {
-        to = setTimeout(() => {
-          this.pending.delete(id);
-          this.unrefIfIdle();
-          log.warn('fastembed_process.request.error', {
-            ...baseFields,
-            response_ms: Math.round(performance.now() - sentAt),
-            error: `timed out after ${timeoutMs}ms`,
-          });
-          reject(new Error(`shared fastembed process request timed out after ${timeoutMs}ms`));
-        }, timeoutMs);
-        if (typeof to.unref === 'function') to.unref();
-      }
+      const boundMs = timeoutMs && timeoutMs > 0 ? timeoutMs : this.defaultTimeoutMs;
+      to = setTimeout(() => {
+        this.pending.delete(id);
+        this.unrefIfIdle();
+        log.warn('fastembed_process.request.error', {
+          ...baseFields,
+          response_ms: Math.round(performance.now() - sentAt),
+          error: `timed out after ${boundMs}ms`,
+        });
+        reject(new Error(`shared fastembed process request timed out after ${boundMs}ms`));
+      }, boundMs);
+      if (typeof to.unref === 'function') to.unref();
 
       let onAbort: (() => void) | undefined;
       const detachAbort = (): void => {
@@ -822,7 +850,22 @@ export class SharedFastembedProcessClient implements SharedFastembedClient {
 
       log.info('fastembed_process.request.admitted', baseFields);
       sentAt = performance.now();
-      child.send({ ...payload, id });
+      // Settle this entry if it never reaches the child: `send` can throw (an
+      // unserialisable payload) or fail asynchronously (a closed channel).
+      const failSend = (e: Error): void => {
+        const entry = this.pending.get(id);
+        if (!entry) return;
+        this.pending.delete(id);
+        this.unrefIfIdle();
+        entry.reject(e);
+      };
+      try {
+        child.send({ ...payload, id }, (err) => {
+          if (err) failSend(err);
+        });
+      } catch (e) {
+        failSend(e instanceof Error ? e : new Error(String(e)));
+      }
     });
   }
 
