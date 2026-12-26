@@ -58,10 +58,9 @@
       ]
     },
     "lint": {
-      "executor": "nx:run-commands",
+      "executor": "@nx/eslint:lint",
       "options": {
-        "command": "eslint libs/data/search/semantic/src",
-        "cwd": "."
+        "lintFilePatterns": ["libs/data/search/semantic/src/**/*.ts"]
       },
       "cache": true,
       "inputs": [

@@ -197,6 +197,10 @@ function runGuardProcess(guard, { cwd, extraArgs = [] } = {}) {
   });
   const ms = Date.now() - t0;
   const status = res.status === 0 ? 'PASS' : 'FAIL';
+  if (status === 'FAIL') {
+    // Without this a CI failure names the guard and nothing else.
+    console.error(`--- ${guard.id} output (tail) ---\n${`${res.stdout || ''}\n${res.stderr || ''}`.slice(-6000)}`);
+  }
   return { status, ms, stdout: res.stdout || '', stderr: res.stderr || '', exit: res.status };
 }
 
