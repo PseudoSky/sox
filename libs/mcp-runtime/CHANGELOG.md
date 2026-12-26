@@ -1,5 +1,16 @@
 # @adhd/sox-mcp-runtime
 
+## 0.3.7
+
+### Patch Changes
+
+- 2dc0e08: Clients sharing one backend connection no longer collide on JSON-RPC request ids: a request whose id is already in flight goes to the backend under a unique alias, and the client's id is restored on the reply and in `notifications/cancelled`. Idle SSE streams now receive a comment heartbeat every 30s, so clients no longer drop them.
+- Updated dependencies [2bb4c30]
+- Updated dependencies [1b0cece]
+- Updated dependencies [2dc0e08]
+  - @adhd/sox-service-proxy@0.6.2
+  - @adhd/sox-host-runtime@0.6.4
+
 ## 0.3.6
 
 ### Patch Changes

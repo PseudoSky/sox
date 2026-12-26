@@ -1,5 +1,17 @@
 # @adhd/sox-embedding-provider
 
+## 0.6.5
+
+### Patch Changes
+
+- 6c33159: A fastembed child that is killed by a signal (or exits with code 0) now rejects its pending requests instead of leaving them unsettled, so the adaptive pool can shrink and the embed host can retire. The embed host also bounds every request it forwards to its pool (5 minutes).
+- 0879957: The fastembed host now creates its ONNX session with the CPU memory arena off. The arena kept the memory of the largest request for the life of the process (bge-base: about 900 MB after one long input, 3 GB after a 64-text batch).
+- 2bb4c30: An embedding request that times out is now dropped by the dial layer, so it no longer keeps the process alive: memory-server exits when its client closes stdin even if the model warm-up never answered.
+- 2dc0e08: Clients sharing one backend connection no longer collide on JSON-RPC request ids: a request whose id is already in flight goes to the backend under a unique alias, and the client's id is restored on the reply and in `notifications/cancelled`. Idle SSE streams now receive a comment heartbeat every 30s, so clients no longer drop them.
+- Updated dependencies [2bb4c30]
+- Updated dependencies [2dc0e08]
+  - @adhd/sox-service-proxy@0.6.2
+
 ## 0.6.4
 
 ### Patch Changes

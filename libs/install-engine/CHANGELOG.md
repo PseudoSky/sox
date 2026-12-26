@@ -1,5 +1,12 @@
 # @adhd/sox-install-engine
 
+## 0.6.3
+
+### Patch Changes
+
+- bbf40e4: `--force` now copies an unowned destination into `<data root>/backups/<UTC stamp>/` before it replaces or adopts it, and the warning names that copy. Uninstall and update edit a shared config in its own format: a TOML target is no longer read as JSON and rewritten as `{}` when it is reversed, and an unparseable target aborts the reversal instead of being overwritten. The ledger keeps one record per file-drop or config-merge target, so reinstalls no longer leave stale hashes behind, and `compactActions()` clears records written before that.
+- 1b0cece: A sandboxed run (`SOX_SANDBOX_ROOT`) now keeps its ledger and ownership index under the sandbox when `SOX_ECOSYSTEM_HOME` is unset, so sandbox placements are never recorded in the real user ledger. `array-merge` on a TOML target uses the same format-aware reader and writer as `config-merge`, which keeps comments and foreign keys; the hand-rolled TOML serializer is removed. The host-runtime data-root resolver matches the install-engine copy, as ADR-0004 requires.
+
 ## 0.6.2
 
 ### Patch Changes

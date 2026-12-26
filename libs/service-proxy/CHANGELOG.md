@@ -1,5 +1,12 @@
 # @adhd/sox-service-proxy
 
+## 0.6.2
+
+### Patch Changes
+
+- 2bb4c30: An embedding request that times out is now dropped by the dial layer, so it no longer keeps the process alive: memory-server exits when its client closes stdin even if the model warm-up never answered.
+- 2dc0e08: Clients sharing one backend connection no longer collide on JSON-RPC request ids: a request whose id is already in flight goes to the backend under a unique alias, and the client's id is restored on the reply and in `notifications/cancelled`. Idle SSE streams now receive a comment heartbeat every 30s, so clients no longer drop them.
+
 ## 0.6.1
 
 ### Patch Changes
