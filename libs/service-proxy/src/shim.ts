@@ -28,7 +28,7 @@
 import * as fs from 'node:fs';
 import * as http from 'node:http';
 import { randomUUID } from 'node:crypto';
-import { dialBackend, type BackendConnection } from './dial.js';
+import { dialBackend, type BackendConnection, type RequestScope } from './dial.js';
 import { listenGuarded, type ListenOutcome } from '@adhd/sox-listen-guard';
 import {
   type JsonRpcRequest,
@@ -97,6 +97,11 @@ export interface FrontShimOptions {
    */
   httpPort?: number;
   /**
+   * Interval between SSE comment heartbeats on an open `/sse` stream (default
+   * 30s). Without traffic, clients drop an idle stream after a few minutes.
+   */
+  sseHeartbeatMs?: number;
+  /**
    * BL-619: callback invoked with the guarded-listen outcome when the HTTP bind
    * fails (e.g. EADDRINUSE — a launchd-held port colliding with a client-spawned
    * duplicate shim). On a non-ok outcome the shim serves nothing on HTTP (the
@@ -154,6 +159,12 @@ function injectClientContext(req: JsonRpcRequest, clientProjectPath: string | un
     },
   };
 }
+
+/** Request-id scope of the single stdio client (see {@link RequestScope}). */
+const STDIO_SCOPE: RequestScope = { scope: 'stdio' };
+
+/** Default for {@link FrontShimOptions.sseHeartbeatMs}. */
+const SSE_HEARTBEAT_MS = 30_000;
 
 /**
  * Run the front-shim. Returns once wired; the returned `done` promise resolves when
@@ -290,7 +301,7 @@ export function runFrontShim(opts: FrontShimOptions): FrontShimHandle {
       const toolsCap = (caps as { tools?: { listChanged?: boolean } }).tools;
       clientSupportsListChanged = toolsCap?.listChanged === true;
 
-      const resp = await backend.send(req);
+      const resp = await backend.send(req, STDIO_SCOPE);
       // Forward the backend's initialize result verbatim (it carries the real
       // serverInfo + capabilities). If the backend is unavailable, the dial layer
       // returns a -32001 error response — the client sees a clean error, pipe open.
@@ -305,7 +316,7 @@ export function runFrontShim(opts: FrontShimOptions): FrontShimHandle {
         writeToClient({ jsonrpc: '2.0', id: req.id ?? null, result: cachedToolsList });
         return;
       }
-      const resp = await backend.send(req);
+      const resp = await backend.send(req, STDIO_SCOPE);
       if (!resp.error && resp.result !== undefined) {
         cachedToolsList = resp.result;
         servedSchemaHash = computeSchemaHash(resp.result);
@@ -316,7 +327,7 @@ export function runFrontShim(opts: FrontShimOptions): FrontShimHandle {
 
     // ── notifications (no id): forward best-effort, no response. ──
     if (req.id === undefined) {
-      backend.notify(req);
+      backend.notify(req, STDIO_SCOPE);
       return;
     }
 
@@ -324,7 +335,7 @@ export function runFrontShim(opts: FrontShimOptions): FrontShimHandle {
     // BL-62: inject client_context into tools/call internal frames so the backend
     // can attribute the request to this shim's client workspace rather than the
     // backend process's env.
-    const resp = await backend.send(injectClientContext(req, opts.clientProjectPath));
+    const resp = await backend.send(injectClientContext(req, opts.clientProjectPath), STDIO_SCOPE);
     writeToClient({ ...resp, id: req.id ?? null });
   }
 
@@ -420,6 +431,8 @@ export function runFrontShim(opts: FrontShimOptions): FrontShimHandle {
 
   // ── Optional HTTP listener (dual transport: stdio + HTTP/SSE) ─────────────
   let httpServer: http.Server | undefined;
+  /** Live SSE heartbeat timers, cleared on close(). */
+  const heartbeats = new Set<NodeJS.Timeout>();
   if (opts.httpPort !== undefined) {
     // SSE sessions: active SSE response per session ID.
     const sseSessions = new Map<string, http.ServerResponse>();
@@ -533,9 +546,12 @@ export function runFrontShim(opts: FrontShimOptions): FrontShimHandle {
      * forever. Every method branch below MUST go through this notification
      * check first; none may call `backend.send()` directly on `reqRpc`.
      */
-    async function handleHttpRpc(reqRpc: JsonRpcRequest): Promise<JsonRpcResponse | null> {
+    async function handleHttpRpc(
+      reqRpc: JsonRpcRequest,
+      from: RequestScope,
+    ): Promise<JsonRpcResponse | null> {
       if (isNotification(reqRpc)) {
-        backend.notify(reqRpc);
+        backend.notify(reqRpc, from);
         return null;
       }
       try {
@@ -544,11 +560,11 @@ export function runFrontShim(opts: FrontShimOptions): FrontShimHandle {
           const toolsCap = (caps as { tools?: { listChanged?: boolean } }).tools;
           if (toolsCap?.listChanged === true) clientSupportsListChanged = true;
           initialized = true;
-          return await backend.send(reqRpc);
+          return await backend.send(reqRpc, from);
         }
         if (reqRpc.method === 'tools/list') {
           if (cachedToolsList !== null) return { jsonrpc: '2.0', id: reqRpc.id ?? null, result: cachedToolsList };
-          const resp = await backend.send(reqRpc);
+          const resp = await backend.send(reqRpc, from);
           if (!resp.error && resp.result !== undefined) {
             cachedToolsList = resp.result;
             servedSchemaHash = computeSchemaHash(resp.result);
@@ -556,7 +572,7 @@ export function runFrontShim(opts: FrontShimOptions): FrontShimHandle {
           return resp;
         }
         // BL-62: inject client_context for tools/call over HTTP transport.
-        return await backend.send(injectClientContext(reqRpc, opts.clientProjectPath));
+        return await backend.send(injectClientContext(reqRpc, opts.clientProjectPath), from);
       } catch (e) {
         return errorResponse(reqRpc.id ?? null, -32603, `proxy error: ${(e as Error).message}`);
       }
@@ -589,7 +605,13 @@ export function runFrontShim(opts: FrontShimOptions): FrontShimHandle {
       readBoundedBody(req, res, (body) => {
         const reqRpc = parseJsonRpcBody(body, res, 400);
         if (!reqRpc) return;
-        void handleHttpRpc(reqRpc).then((resp) => {
+        // StreamableHTTP session: issued on initialize and echoed by the client on
+        // later requests. It tells apart clients whose request ids collide, so a
+        // cancellation reaches the right one. Never required or validated.
+        const header = req.headers['mcp-session-id'];
+        const sid = typeof header === 'string' ? header : '';
+        if (reqRpc.method === 'initialize') res.setHeader('Mcp-Session-Id', randomUUID());
+        void handleHttpRpc(reqRpc, { scope: `http:${sid}` }).then((resp) => {
           if (resp === null) {
             // Notification: no JSON-RPC response is ever sent for one.
             res.writeHead(202);
@@ -614,10 +636,18 @@ export function runFrontShim(opts: FrontShimOptions): FrontShimHandle {
         });
         res.write(`event: endpoint\ndata: /messages?sessionId=${sessionId}\n\n`);
         sseSessions.set(sessionId, res);
+        // An SSE comment line: ignored by parsers, but keeps the stream non-idle.
+        const heartbeat = setInterval(() => {
+          if (res.writable) res.write(': heartbeat\n\n');
+        }, opts.sseHeartbeatMs ?? SSE_HEARTBEAT_MS);
+        heartbeat.unref?.();
+        heartbeats.add(heartbeat);
         diag(`[service-proxy shim:${opts.id}] SSE session ${sessionId.slice(0, 8)} opened`);
         req.on('close', () => {
           diag(`[service-proxy shim:${opts.id}] SSE session ${sessionId.slice(0, 8)} closed`);
           sseSessions.delete(sessionId);
+          clearInterval(heartbeat);
+          heartbeats.delete(heartbeat);
         });
         return;
       }
@@ -635,7 +665,7 @@ export function runFrontShim(opts: FrontShimOptions): FrontShimHandle {
         readBoundedBody(req, res, (body) => {
           const reqRpc = parseJsonRpcBody(body, res, 200);
           if (!reqRpc) return;
-          void handleHttpRpc(reqRpc).then((resp) => {
+          void handleHttpRpc(reqRpc, { scope: `sse:${sessionId}` }).then((resp) => {
             if (resp === null) {
               // Notification: no JSON-RPC response is ever sent for one.
               res.writeHead(202);
@@ -710,6 +740,7 @@ export function runFrontShim(opts: FrontShimOptions): FrontShimHandle {
     done,
     close: () => {
       if (watchdogTimer !== undefined) clearTimeout(watchdogTimer);
+      for (const heartbeat of heartbeats) clearInterval(heartbeat);
       if (httpServer) httpServer.close();
       backend.close();
       resolveDone();
