@@ -95,6 +95,9 @@ function run(injectValue) {
   delete env.SOX_MEMSRV_TEST_MODEL_SEEDED;
   if (injectValue !== undefined) env.SOX_BL_BD91334D_TEST_INJECT = injectValue;
   else delete env.SOX_BL_BD91334D_TEST_INJECT;
+  // The assertions below match plain text; CI turns colour on, which splits "1 passed (1)".
+  delete env.FORCE_COLOR;
+  env.NO_COLOR = '1';
   const bin = path.join(REPO_ROOT, 'node_modules/.bin/vitest');
   const r = spawnSync(bin, ['run', '--config', cfgPath], { cwd: REPO_ROOT, env, encoding: 'utf8', timeout: 60_000 });
   const m = KEPT_ROOT_RE.exec(r.stderr ?? '');
