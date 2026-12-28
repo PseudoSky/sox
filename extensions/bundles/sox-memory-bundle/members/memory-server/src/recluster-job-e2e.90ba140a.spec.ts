@@ -51,7 +51,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import * as crypto from 'node:crypto';
-import { closeCachedAdapter, getDb, vecToBuffer, vecToJson } from '@adhd/sox-memory-core';
+import { closeCachedAdapter, getDb, vecToBuffer, vecToJson, WriteQueue } from '@adhd/sox-memory-core';
 import type { StoreAdapter } from '@adhd/sox-store-adapter';
 import { handleToolCall, runEnrichPassOnDb, runReclusterSubsetJobOnDb } from './index.js';
 
@@ -257,6 +257,10 @@ describe('90ba140a/2f998081 AC-B7 a recluster begins and completes on a syntheti
     // Close the seeded store cleanly (checkpoints/releases the lease), snapshot it, then copy
     // store.db and every sidecar (-wal, -shm, ...) to a second temp dir.
     const before = await snapshot(adapter);
+    // Both in-process holders, as the server itself releases a store: the tool calls above
+    // also opened the WriteQueue's own connection. Closing only the cached adapter leaves that
+    // one open, and on Linux the close replaces the -wal beneath it (BUG-026 fail-loud).
+    await WriteQueue.closeForPath(dbPath);
     await closeCachedAdapter(dbPath);
     copyDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bl90ba140a-e2e-copy-'));
     for (const f of fs.readdirSync(dir)) {
