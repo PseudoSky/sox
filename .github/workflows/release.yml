@@ -86,7 +86,9 @@ jobs:
         run: npx nx run-many -t typecheck
 
       - name: Test all packages
-        run: npx nx run-many -t test
+        # One project at a time: several specs hold wall-clock budgets (apigen's fixed
+        # 15 s host readiness, latency ceilings) that fail when projects share the runner.
+        run: npx nx run-many -t test --parallel=1
 
       - name: Born-publishable shape gate
         run: pnpm run check-publishable

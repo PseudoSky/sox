@@ -93,7 +93,8 @@ jobs:
 
       # Step 4: nx affected test — changed packages + their dependents
       - name: Test (nx affected)
-        run: pnpm exec nx affected -t test --base=origin/main --head=HEAD
+        # One project at a time; see the same step in release.yml.
+        run: pnpm exec nx affected -t test --base=origin/main --head=HEAD --parallel=1
 
       # BL-466 — Tier 1 regression guards, full and unfiltered (the drift safety net for guards
       # whose watched files didn't change locally but a dependency drifted under them anyway —
