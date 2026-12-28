@@ -10,6 +10,7 @@
  *      backend cannot leave an orphan holding the store.
  */
 import { describe, it, expect, afterEach } from 'vitest';
+import { spawn } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -31,6 +32,8 @@ function makeStubborn(dir: string): { modulePath: string; pidFile: string } {
       "const fs = require('node:fs');",
       "process.on('SIGTERM', () => {});",
       "process.on('message', () => {});",
+      // Ignores SIGTERM, but must not outlive the test run that forked it.
+      "process.on('disconnect', () => process.exit(1));",
       "setInterval(() => {}, 1000);",
       `fs.writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));`,
     ].join('\n'),
@@ -109,6 +112,24 @@ describe('BL-465121ca: one enrich child per store', () => {
     const second = await runEnrichIsolated(dbPath, OPTS, 500);
     expect(second.ok).toBe(false);
     expect(second.ok === false && second.error).toMatch(/previous enrich child still running/);
+  }, 15_000);
+});
+
+describe('BL-465121ca: the stubborn fixture does not outlive the test run', () => {
+  it('exits when its parent is SIGKILLed', async () => {
+    const dir = tmpDir();
+    const { modulePath, pidFile } = makeStubborn(dir);
+    const parent = spawn(
+      process.execPath,
+      ['-e', `require('node:child_process').fork(${JSON.stringify(modulePath)})`],
+      { stdio: 'ignore' },
+    );
+    const pid = await waitForFile(pidFile);
+    parent.kill('SIGKILL');
+
+    const died = await waitForDead(pid, 5000);
+    if (!died) process.kill(pid, 'SIGKILL');
+    expect(died).toBe(true);
   }, 15_000);
 });
 

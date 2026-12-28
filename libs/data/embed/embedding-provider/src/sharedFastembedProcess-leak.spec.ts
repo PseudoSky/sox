@@ -45,11 +45,12 @@ afterEach(() => {
  *
  * Returns `'exited'` or `'hung'`.
  */
-function forkAndReportExit(applyChannelUnref: boolean, waitMs = 3_000): 'exited' | 'hung' {
+function forkAndReportExit(applyChannelUnref: boolean, waitMs = 3_000): { outcome: 'exited' | 'hung'; childPid: number } {
   tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bl370-'));
   const childPath = path.join(tmpDir, 'child.mjs');
   const parentPath = path.join(tmpDir, 'parent.mjs');
-  fs.writeFileSync(childPath, 'setInterval(() => {}, 1e9);\n');
+  const pidPath = path.join(tmpDir, 'child.pid');
+  fs.writeFileSync(childPath, stubChildSource(pidPath));
   fs.writeFileSync(
     parentPath,
     [
@@ -62,6 +63,8 @@ function forkAndReportExit(applyChannelUnref: boolean, waitMs = 3_000): 'exited'
       `c.on('error', () => {});`,
       `c.on('exit', () => {});`,
       `c.unref();`,
+      // Stay up until the stub has written its pid, without holding the loop open afterwards.
+      `const fs = await import('node:fs'); while (!fs.existsSync(${JSON.stringify(pidPath)})) await new Promise((r) => setTimeout(r, 10));`,
       applyChannelUnref ? `c.channel?.unref();` : `// BL-370 fix withheld`,
       '',
     ].join('\n'),
@@ -83,19 +86,51 @@ function forkAndReportExit(applyChannelUnref: boolean, waitMs = 3_000): 'exited'
     (r.error as NodeJS.ErrnoException | undefined)?.code === 'ETIMEDOUT' ||
     r.signal !== null ||
     r.status === null;
-  return timedOut ? 'hung' : 'exited';
+  const childPid = Number(fs.readFileSync(pidPath, 'utf8'));
+  return { outcome: timedOut ? 'hung' : 'exited', childPid };
+}
+
+/** The stub records its pid and otherwise just idles. */
+function stubChildSource(pidPath: string): string {
+  return [
+    `import { writeFileSync } from 'node:fs';`,
+    // The parent is killed (hung arm) or exits (clean arm): either closes the channel.
+    `process.on('disconnect', () => process.exit(0));`,
+    `setInterval(() => {}, 1e9);`,
+    `writeFileSync(${JSON.stringify(pidPath)}, String(process.pid));`,
+    '',
+  ].join('\n');
+}
+
+/** True once `pid` is gone; a survivor is SIGKILLed so a failing run leaks nothing. */
+async function exitsOnItsOwn(pid: number, timeoutMs = 5_000): Promise<boolean> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    try {
+      process.kill(pid, 0);
+    } catch {
+      return true;
+    }
+    await new Promise((r) => setTimeout(r, 50));
+  }
+  process.kill(pid, 'SIGKILL');
+  return false;
 }
 
 describe('BL-370 — a process that forks the shared embed host must be able to exit', () => {
-  it('RED: ChildProcess.unref() alone leaves the parent hung forever', () => {
+  it('RED: ChildProcess.unref() alone leaves the parent hung forever', async () => {
     // This is the shipped behaviour before the fix. If this ever starts
     // reporting 'exited', Node changed its fork/IPC semantics and the fix below
     // may no longer be load-bearing — investigate rather than deleting it.
-    expect(forkAndReportExit(false)).toBe('hung');
+    const { outcome, childPid } = forkAndReportExit(false);
+    expect(await exitsOnItsOwn(childPid), 'stub child outlived its parent').toBe(true);
+    expect(outcome).toBe('hung');
   }, 20_000);
 
-  it('GREEN: adding channel.unref() lets the parent exit on its own', () => {
-    expect(forkAndReportExit(true)).toBe('exited');
+  it('GREEN: adding channel.unref() lets the parent exit on its own', async () => {
+    const { outcome, childPid } = forkAndReportExit(true);
+    expect(await exitsOnItsOwn(childPid), 'stub child outlived its parent').toBe(true);
+    expect(outcome).toBe('exited');
   }, 20_000);
 });
 
