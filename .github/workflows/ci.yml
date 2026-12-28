@@ -109,6 +109,11 @@ jobs:
       - name: Guards — tier 2 (dist-dependent)
         run: node tools/run-guards.mjs --tier2
 
+      # The strict scan requires every extension's entrypoint, and `affected` builds none of them
+      # when the revision changes no project (every push to main).
+      - name: Build all (manifest entrypoints)
+        run: pnpm exec nx run-many -t build
+
       # Step 5: validate-manifests — full scan (read-only, fast; no filter needed)
       # --strict: DX-conformance advisory rules are errors; every extension must conform.
       - name: Validate extension manifests (strict)
