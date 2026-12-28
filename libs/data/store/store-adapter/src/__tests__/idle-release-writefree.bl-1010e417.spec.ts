@@ -179,7 +179,7 @@ tursoDescribe('BL-1010e417 — idle release/reopen is write-free when nothing wa
       await a.executeGet(`SELECT COUNT(*) AS c FROM node WHERE kind = 'episode' AND t_invalid IS NULL`);
     };
 
-    const perCycle: Array<{ frames: number; begin: number; truncate: number; tshmReset: number; openMs: number; reason: string; stale: number; staleTotal: number; leases: number }> = [];
+    const perCycle: Array<{ frames: number; begin: number; truncate: number; tshmReset: number; openMs: number; integritySkipped: boolean; reason: string; stale: number; staleTotal: number; leases: number }> = [];
     try {
     for (let cycle = 1; cycle <= CYCLES; cycle++) {
       const before = { ...calls };
@@ -194,6 +194,7 @@ tursoDescribe('BL-1010e417 — idle release/reopen is write-free when nothing wa
         truncate: calls.truncate - before.truncate,
         tshmReset: calls.tshmReset - before.tshmReset,
         openMs: timing?.totalMs ?? -1,
+        integritySkipped: timing?.skipped['integrity'] !== undefined,
         reason: timing?.reason ?? 'none',
         stale: staleFiles(dbPath).length - staleBefore,
         staleTotal: staleFiles(dbPath).length,
@@ -218,11 +219,14 @@ tursoDescribe('BL-1010e417 — idle release/reopen is write-free when nothing wa
       expect(c.begin, `cycle ${cycle}: BEGIN IMMEDIATE on the reconnect path`).toBe(0);
       expect(c.truncate, `cycle ${cycle}: TRUNCATE on a zero-frame release`).toBe(0);
       expect(c.tshmReset, `cycle ${cycle}: close-time -tshm rename on a zero-frame release`).toBe(0);
-      // Generous bound (suite runs under load): a release reopen measured
-      // 2.6–10.4 ms on a 115 MB store; a full open's integrity pass alone
-      // measured ~505 ms there.
+      // The structural claim: a release reopen does not run the open-time
+      // integrity pass. Wall time cannot show that on a store this small, so
+      // the bound below only catches a stall. A release reopen measured
+      // 2.6–10.4 ms on a 115 MB store, but 378 ms once on a loaded Linux CI
+      // runner.
+      expect(c.integritySkipped, `cycle ${cycle}: release reopen skips the integrity pass`).toBe(true);
       expect(c.openMs, `cycle ${cycle}: release reopen wall time`).toBeGreaterThanOrEqual(0);
-      expect(c.openMs, `cycle ${cycle}: release reopen wall time`).toBeLessThan(250);
+      expect(c.openMs, `cycle ${cycle}: release reopen wall time`).toBeLessThan(2_000);
       expect(c.leases, `cycle ${cycle}: lease dir must be empty between polls`).toBe(0);
       // Renames per cycle are UNCHANGED at one: the tshm the zero-frame close
       // now keeps is renamed by the next quiescent open's BL-373 preflight (a
