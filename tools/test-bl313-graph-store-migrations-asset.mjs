@@ -36,9 +36,9 @@
  *      and handleToolCall('memory_list_entities', ...) against a scratch DB — both
  *      construct a StoreGraphBackend internally; proves neither throws
  *      "Can't find meta/_journal.json file".
- *   3. Regression check on the fix's own failure mode: temporarily renaming the
- *      committed asset dir away reproduces the original throw (proves the test
- *      actually exercises the code path it claims to, not a vacuous pass).
+ *   3. BL-468: graph-store no longer runs a Drizzle migrator, so with the asset
+ *      dir renamed away both tools still succeed. A failure here means a runtime
+ *      reader is back and the original negative control must be restored.
  *
  * Run: node tools/test-bl313-graph-store-migrations-asset.mjs
  */
@@ -171,9 +171,12 @@ try {
   ok(!/"isError":true/.test(runRes.stdout.split('BL313_ENTITIES_RESULT:')[1]?.split('\n')[0] ?? ''), 'memory_list_entities did not return isError:true');
   ok(!runRes.stdout.includes("Can't find meta/_journal.json") && !runRes.stderr.includes("Can't find meta/_journal.json"), 'no "Can\'t find meta/_journal.json file" error anywhere in output');
 
-  // ── 3. Prove the test is not vacuous: removing the committed asset dir
-  // reproduces the exact original failure. ───────────────────────────────
-  console.log('\n[3] negative control: removing the asset dir reproduces the original bug');
+  // ── 3. The asset is no longer read at runtime (BL-468). ──────────────────
+  // This arm used to remove the asset dir and expect the original failure. 83cd0b0e
+  // (store-adapter migration) removed graph-store's Drizzle migrator, so nothing
+  // reads the folder and that failure cannot recur. Pin that: if a runtime read of
+  // the folder comes back, this arm fails and the negative control must be restored.
+  console.log('\n[3] the bundle no longer depends on the asset dir at runtime');
   const assetBackup = `${assetDir}.bl313-negctl-backup`;
   fs.renameSync(assetDir, assetBackup);
   try {
@@ -184,8 +187,11 @@ try {
     });
     const negOut = negRes.stdout + negRes.stderr;
     ok(
-      negOut.includes("Can't find meta/_journal.json") || /"isError":true/.test(negOut),
-      'without the asset dir, the original failure reproduces (proves this test is not vacuous)',
+      negRes.status === 0 &&
+        negOut.includes('BL313_ENTITIES_RESULT') &&
+        !negOut.includes("Can't find meta/_journal.json") &&
+        !/"isError":true/.test(negOut),
+      'without the asset dir both tools still succeed (no runtime reader of drizzle/migrations)',
     );
   } finally {
     fs.renameSync(assetBackup, assetDir);

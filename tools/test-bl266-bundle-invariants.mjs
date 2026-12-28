@@ -7,16 +7,18 @@
  * whatever replaces it). Run against a built dist/ dir to check the
  * dist-content invariants (a, b); run with --build-cmd to additionally
  * exercise the build-PROCESS invariants (c, d) by mutating source and
- * re-invoking the build. (e) is checked by rebuilding twice and diffing.
+ * re-invoking the build. (d) also needs --typecheck-cmd: the bundler strips types
+ * (BL-248), so the gate is that the separate typecheck target rejects a type error
+ * (BL-480). (e) is checked by rebuilding twice and diffing.
  *
  * Usage:
  *   node tools/test-bl266-bundle-invariants.mjs --outdir <dir> --externals <pkg,pkg,...> [--sidecars <name.js,...>]
- *   node tools/test-bl266-bundle-invariants.mjs --outdir <dir> --externals <...> --build-cmd "<shell command>" --source <file-to-mutate> --rebuild-cmd "<shell command>"
+ *   node tools/test-bl266-bundle-invariants.mjs --outdir <dir> --externals <...> --build-cmd "<shell command>" --source <file-to-mutate> --typecheck-cmd "<shell command>" --rebuild-cmd "<shell command>"
  *
  * Each invariant prints PASS/FAIL/SKIP with the concrete evidence.
  *
  * SKIP is a distinct, non-passing outcome (BL-469): invariants (c), (d) and (e) require
- * --build-cmd/--source/--rebuild-cmd to actually execute a build. Without those flags they
+ * --build-cmd/--typecheck-cmd/--source/--rebuild-cmd to actually execute. Without those flags they
  * are NOT verified — they are reported as [SKIP], never as [PASS], and the summary line
  * states exactly how many invariants were verified vs. skipped. "ALL 5 INVARIANTS PASS" is
  * printed iff all 5 were both requested and observed to pass.
@@ -45,6 +47,7 @@ const sidecars = (arg('sidecars', '') || '').split(',').filter(Boolean);
 const buildCmd = arg('build-cmd');
 const rebuildCmd = arg('rebuild-cmd', buildCmd);
 const sourceToMutate = arg('source');
+const typecheckCmd = arg('typecheck-cmd');
 const allowSkip = process.argv.includes('--allow-skip');
 
 if (!outdir) {
@@ -165,21 +168,35 @@ function checkAtomicity() {
 // (d) Typecheck as a first-class gate (BL-248)
 // ---------------------------------------------------------------------------
 function checkTypecheckGate() {
-  if (!buildCmd || !sourceToMutate) { report('(d) typecheck gate', 'skip', 'no --build-cmd/--source given — NOT verified'); return; }
+  if (!buildCmd || !typecheckCmd || !sourceToMutate) { report('(d) typecheck gate', 'skip', 'no --build-cmd/--typecheck-cmd/--source given — NOT verified'); return; }
   const backup = fs.readFileSync(sourceToMutate, 'utf8');
   // A real TYPE error (not a syntax error) — valid JS/TS syntax, wrong type.
   fs.writeFileSync(sourceToMutate, backup + '\nconst __bl266TypeErrorProbe: number = "this is a string, not a number";\n');
-  let buildFailedOnTypeError = false;
+  let buildSucceeded = true;
+  let typecheckOutput = null;
   try {
-    execSync(buildCmd, { stdio: 'pipe' });
-  } catch {
-    buildFailedOnTypeError = true;
+    try {
+      execSync(buildCmd, { stdio: 'pipe' });
+    } catch {
+      buildSucceeded = false;
+    }
+    try {
+      execSync(typecheckCmd, { stdio: 'pipe' });
+    } catch (err) {
+      typecheckOutput = `${err.stdout ?? ''}${err.stderr ?? ''}`;
+    }
   } finally {
     fs.writeFileSync(sourceToMutate, backup);
   }
-  report('(d) typecheck gate', buildFailedOnTypeError, buildFailedOnTypeError
-    ? 'build command failed on a pure type error (assigning string to number)'
-    : 'build command SUCCEEDED despite a real type error — typecheck is not gating this build target');
+  // BL-480 (a): the bundler strips types by design, so the gate is the separate typecheck
+  // target. It must fail for THIS error, not for some unrelated breakage.
+  const caught = typecheckOutput !== null && typecheckOutput.includes('TS2322') &&
+    typecheckOutput.includes(path.basename(sourceToMutate));
+  report('(d) typecheck gate', caught, caught
+    ? `typecheck command rejected a pure type error (build ${buildSucceeded ? 'strips types and succeeds, as designed' : 'also failed'})`
+    : typecheckOutput === null
+      ? 'typecheck command SUCCEEDED despite a real type error — nothing gates types for this project'
+      : `typecheck command failed, but not on the injected error: ${typecheckOutput.slice(-600)}`);
 }
 
 // ---------------------------------------------------------------------------

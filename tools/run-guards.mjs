@@ -310,6 +310,7 @@ function buildBl266Args(cwd) {
     '--outdir', outdir,
     '--externals', externalsMatch.join(','),
     '--build-cmd', buildCmd,
+    '--typecheck-cmd', 'npx nx run memory-server:typecheck',
     '--source', path.join(memberRoot, 'src/index.ts'),
     '--rebuild-cmd', buildCmd,
   ];

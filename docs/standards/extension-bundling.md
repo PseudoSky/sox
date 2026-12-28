@@ -367,4 +367,4 @@ above (self-contained/lazy-external check, sidecar-completeness scan, break-sour
 probe, inject-a-type-error typecheck probe, no-op-rebuild checksum-stability diff). Run it against any
 candidate replacement bundler's output before trusting a future attempt — e.g.
 `node tools/test-bl266-bundle-invariants.mjs --outdir <dir> --externals <a,b> --sidecars <x.js,y.js>
---build-cmd "npx nx run <proj>:<target>" --source <file-to-mutate>`.
+--build-cmd "npx nx run <proj>:<target>" --typecheck-cmd "npx nx run <proj>:typecheck" --source <file-to-mutate>`.
