@@ -16,7 +16,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
  * the manifest declares them `optionalDependencies`.
  *
  * It does a REAL install, no mocks:
- *   1. `pnpm pack` hybrid-search into a temp dir.
+ *   1. `pnpm pack` hybrid-search and its workspace dependencies into temp dirs.
  *   2. Build a temp consumer depending on the packed tarball (`file:`), then run
  *      `pnpm install --omit=optional --ignore-scripts`.
  *   3. Import the INSTALLED `node_modules/@adhd/sox-hybrid-search/dist/index.js`,
@@ -26,8 +26,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
  * assertion is not vacuous. A third child run calls `createCrossEncoder()` in
  * the omitted tree and asserts the rejection names the specifier.
  *
- * Requires registry access to fetch the packed tarball's mandatory deps
- * (`graph-store`, `store-adapter`, …). If the registry is unreachable the spec
+ * Requires registry access to fetch the third-party dependencies. If the registry is unreachable the spec
  * FAILS LOUDLY — no skip: per the repo's rule, a test that never ran is a
  * comment. `--ignore-scripts` avoids native builds and is sufficient because the
  * child only imports hybrid-search's pure surface (graph-store is type-only at
@@ -107,7 +106,39 @@ function findHeavyDirs(root: string): string[] {
   return found;
 }
 
-function writeConsumer(root: string, tarball: string): void {
+/** Directory of every `@adhd/sox-*` package hybrid-search reaches through `workspace:` edges. */
+function workspaceClosure(): Map<string, string> {
+  const listed = run('pnpm', ['-r', 'list', '--depth', '-1', '--json'], packageRoot, 120_000);
+  if (listed.status !== 0) throw new Error(`pnpm -r list failed (exit ${String(listed.status)}):\n${listed.stderr}`);
+  const dirs = new Map((JSON.parse(listed.stdout) as Array<{ name: string; path: string }>).map((p) => [p.name, p.path]));
+  const closure = new Map<string, string>();
+  const queue = [packageRoot];
+  while (queue.length > 0) {
+    const manifest = JSON.parse(fs.readFileSync(path.join(queue.pop()!, 'package.json'), 'utf8')) as {
+      dependencies?: Record<string, string>;
+      optionalDependencies?: Record<string, string>;
+    };
+    for (const [name, spec] of Object.entries({ ...manifest.dependencies, ...manifest.optionalDependencies })) {
+      if (!spec.startsWith('workspace:') || closure.has(name)) continue;
+      const dir = dirs.get(name);
+      if (!dir) throw new Error(`workspace dependency ${name} is not in the workspace`);
+      closure.set(name, dir);
+      queue.push(dir);
+    }
+  }
+  return closure;
+}
+
+function pack(dir: string): string {
+  const dest = mkTemp('sox-hybrid-pack-');
+  const packed = run('pnpm', ['pack', '--pack-destination', dest], dir, 120_000);
+  if (packed.status !== 0) throw new Error(`pnpm pack failed in ${dir} (exit ${String(packed.status)}):\n${packed.stderr}`);
+  const tgz = fs.readdirSync(dest).find((f) => f.endsWith('.tgz'));
+  if (!tgz) throw new Error(`pnpm pack produced no tarball in ${dest}`);
+  return path.join(dest, tgz);
+}
+
+function writeConsumer(root: string, tarball: string, overrides: Record<string, string>): void {
   fs.writeFileSync(
     path.join(root, 'package.json'),
     JSON.stringify(
@@ -117,6 +148,7 @@ function writeConsumer(root: string, tarball: string): void {
         private: true,
         type: 'module',
         dependencies: { '@adhd/sox-hybrid-search': `file:${tarball}` },
+        pnpm: { overrides },
       },
       null,
       2,
@@ -141,17 +173,13 @@ describe('install-level optional loadability — a --omit=optional install must 
         );
       }
 
-      const packDir = mkTemp('sox-hybrid-pack-');
-      const pack = run('pnpm', ['pack', '--pack-destination', packDir], packageRoot, 120_000);
-      if (pack.status !== 0) {
-        throw new Error(`pnpm pack failed (exit ${String(pack.status)}):\n${pack.stderr}`);
-      }
-      const tgz = fs.readdirSync(packDir).find((f) => f.endsWith('.tgz'));
-      if (!tgz) throw new Error(`pnpm pack produced no tarball in ${packDir}`);
-      tarball = path.join(packDir, tgz);
+      // Sibling packages come from this tree too: between a version bump and its publish the registry
+      // does not have them, and an optional dependency that cannot be resolved is silently left out.
+      tarball = pack(packageRoot);
+      const overrides = Object.fromEntries([...workspaceClosure()].map(([name, dir]) => [name, `file:${pack(dir)}`]));
 
       omittedRoot = mkTemp('sox-hybrid-omit-');
-      writeConsumer(omittedRoot, tarball);
+      writeConsumer(omittedRoot, tarball, overrides);
       omittedInstall = run(
         'pnpm',
         ['install', '--omit=optional', '--ignore-scripts'],
@@ -169,7 +197,7 @@ describe('install-level optional loadability — a --omit=optional install must 
       }
 
       defaultRoot = mkTemp('sox-hybrid-default-');
-      writeConsumer(defaultRoot, tarball);
+      writeConsumer(defaultRoot, tarball, overrides);
       defaultInstall = run('pnpm', ['install', '--ignore-scripts'], defaultRoot, INSTALL_TIMEOUT_MS);
     } catch (err) {
       cleanup();
