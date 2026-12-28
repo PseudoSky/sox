@@ -1,5 +1,8 @@
 import { resolve } from 'node:path';
-import { defineConfig } from 'vitest/config';
+import { configDefaults, defineConfig } from 'vitest/config';
+
+/** 1536 processes for some 20 minutes. It runs after everything else so that latency checks are not timed against it. */
+const STRESS = 'src/**/turso-cold-open-serialize.*.spec.ts';
 
 export default defineConfig({
   resolve: {
@@ -16,7 +19,6 @@ export default defineConfig({
   },
   test: {
     root: 'libs/data/store/store-adapter',
-    include: ['src/**/*.spec.ts', 'src/**/__tests__/*.test.ts', 'test/**/*.test.ts'],
     // BL-404 universal-coverage: per-worker telemetry composition root (see
     // scripts/telemetry-test-setup.ts). store-adapter's src emitters
     // (retry.ts withRetry, engine-guard, fts-ops, sqlite/turso adapters) run
@@ -24,5 +26,20 @@ export default defineConfig({
     // behind the logSink:'none' fallback.
     setupFiles: [resolve(__dirname, '../../../../scripts/telemetry-test-setup.ts')],
     testTimeout: 30000,
+    projects: [
+      {
+        extends: true,
+        test: {
+          name: 'store-adapter',
+          include: ['src/**/*.spec.ts', 'src/**/__tests__/*.test.ts', 'test/**/*.test.ts'],
+          exclude: [...configDefaults.exclude, STRESS],
+          sequence: { groupOrder: 0 },
+        },
+      },
+      {
+        extends: true,
+        test: { name: 'store-adapter-stress', include: [STRESS], sequence: { groupOrder: 1 } },
+      },
+    ],
   },
 });
