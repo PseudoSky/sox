@@ -9,6 +9,7 @@
  * identity/config/permission keys, reporting each denied key by name.
  */
 import { execFileSync } from 'node:child_process';
+import * as fs from 'node:fs';
 import { afterEach, describe, expect, it } from 'vitest';
 import { buildEmbedHostEnv } from './embedHostConfig.js';
 import { FunneledFastembedClient } from './funnelClient.js';
@@ -116,10 +117,12 @@ describe('6660076e — a live host spawned by a service carries none of its iden
     const [pid] = hostPids(f.shimPath);
     expect(pid).toBeDefined();
 
-    // BSD/macOS `ps -E` appends the process environment to its command line.
-    const withEnv = execFileSync('ps', ['-E', '-ww', '-o', 'command=', '-p', String(pid)], { encoding: 'utf8' });
-    expect(withEnv).toContain(f.shimPath);
-    const tokens = withEnv.split(/\s+/);
+    // Argv followed by environment: /proc on Linux, `ps -E` on macOS/BSD.
+    const tokens =
+      process.platform === 'linux'
+        ? ['cmdline', 'environ'].flatMap((n) => fs.readFileSync(`/proc/${pid}/${n}`, 'utf8').split('\0'))
+        : execFileSync('ps', ['-E', '-ww', '-o', 'command=', '-p', String(pid)], { encoding: 'utf8' }).split(/\s+/);
+    expect(tokens).toContain(f.shimPath);
     expect(tokens.filter((t) => t.startsWith('SOX_SERVICE_ID='))).toEqual([]);
     expect(tokens.filter((t) => t.startsWith('SOX_CONFIG_'))).toEqual([]);
     expect(tokens.filter((t) => t.startsWith('SOX_PERM_'))).toEqual([]);

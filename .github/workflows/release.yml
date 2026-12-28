@@ -60,6 +60,14 @@ jobs:
       - name: Setup uv
         run: pipx install uv
 
+      # The finance skill's tests run `python3 -m pytest`.
+      - name: Setup pytest
+        run: sudo apt-get update && sudo apt-get install -y python3-pytest
+
+      # The upstream fastembed model bucket refuses anonymous reads; see the script.
+      - name: Seed embedding models
+        run: node tools/ci-seed-embed-models.mjs
+
       # @changesets/action handles two modes:
       #   - Changeset files present: creates/updates a "Version Packages" PR.
       #   - No changeset files (i.e. PR was already merged): publishes to npm.

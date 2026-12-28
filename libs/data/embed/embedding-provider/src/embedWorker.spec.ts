@@ -1,4 +1,4 @@
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterAll } from 'vitest';
 import { Worker } from 'node:worker_threads';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
@@ -60,24 +60,24 @@ class TestWorkerClient {
   }
 }
 
+// One worker for the whole file, as in production. onnxruntime-node cannot be loaded
+// into a second worker thread of the same process on Linux ("did not self-register").
+let shared: TestWorkerClient | null = null;
+const client = (): TestWorkerClient => (shared ??= new TestWorkerClient());
+
+afterAll(async () => {
+  await shared?.terminate();
+  shared = null;
+});
+
 describe('embedWorker — cross-encoder rerank (real ONNX)', () => {
-  let client: TestWorkerClient | null = null;
-
-  afterEach(async () => {
-    if (client) {
-      await client.terminate();
-      client = null;
-    }
-  });
-
   it(
     'inits the rerank model and scores a relevant candidate above an irrelevant one',
     async () => {
-      client = new TestWorkerClient();
-      const initRes = await client.send({ type: 'init', initType: 'rerank', modelId: 'MiniCheck' });
+      const initRes = await client().send({ type: 'init', initType: 'rerank', modelId: 'MiniCheck' });
       expect(initRes.initOk).toBe(true);
 
-      const res = await client.send({
+      const res = await client().send({
         type: 'rerank',
         query: 'What is the capital of France?',
         candidates: [
@@ -94,20 +94,10 @@ describe('embedWorker — cross-encoder rerank (real ONNX)', () => {
 });
 
 describe('embedWorker — NLI verify (real ONNX)', () => {
-  let client: TestWorkerClient | null = null;
-
-  afterEach(async () => {
-    if (client) {
-      await client.terminate();
-      client = null;
-    }
-  });
-
   it(
     'inits the verify model and entails a claim clearly supported by the source',
     async () => {
-      client = new TestWorkerClient();
-      const initRes = await client.send({
+      const initRes = await client().send({
         type: 'init',
         initType: 'verify',
         modelId: 'MiniCheck',
@@ -115,7 +105,7 @@ describe('embedWorker — NLI verify (real ONNX)', () => {
       });
       expect(initRes.initOk).toBe(true);
 
-      const res = await client.send({
+      const res = await client().send({
         type: 'verify',
         jobId: 'job-1',
         sourceText: 'Paris is the capital of France and its most populous city.',
@@ -132,15 +122,14 @@ describe('embedWorker — NLI verify (real ONNX)', () => {
   it(
     'flags a claim that contradicts the source',
     async () => {
-      client = new TestWorkerClient();
-      await client.send({
+      await client().send({
         type: 'init',
         initType: 'verify',
         modelId: 'MiniCheck',
         modelVersion: '1',
       });
 
-      const res = await client.send({
+      const res = await client().send({
         type: 'verify',
         jobId: 'job-2',
         sourceText: 'Paris is the capital of France.',

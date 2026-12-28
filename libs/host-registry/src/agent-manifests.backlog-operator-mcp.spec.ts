@@ -53,11 +53,13 @@ describe('515a2b50: backlog-operator mounts the backlog MCP server', () => {
     expect(tools).toContainEqual({ logical: 'backlog', server: 'backlog' });
   });
 
-  it('515a2b50 AC2: backlog-operator version is 0.6.5 in extension.json, package.json and CHANGELOG', () => {
+  it('515a2b50 AC2: backlog-operator manifest is 0.6.5 and the package is at least that, both in the CHANGELOG', () => {
     const dir = join(AGENTS_DIR, 'backlog-operator');
     expect(readManifest('backlog-operator').version).toBe('0.6.5');
     expect(readManifest('backlog-operator').render['claude']?.['version']).toBe('v0.6.5');
-    expect(JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')).version).toBe('0.6.5');
+    // `changeset version` (11296cc8) bumps package.json past the manifest version.
+    const pkgVersion = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')).version as string;
+    expect(pkgVersion.localeCompare('0.6.5', undefined, { numeric: true })).toBeGreaterThanOrEqual(0);
     const changelog = readFileSync(join(dir, 'CHANGELOG.md'), 'utf8');
     expect(changelog).toMatch(/^## 0\.6\.5$/m);
     expect(changelog.indexOf('## 0.6.5')).toBeLessThan(changelog.indexOf('## 0.6.4'));
