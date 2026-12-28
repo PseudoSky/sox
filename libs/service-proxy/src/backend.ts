@@ -310,10 +310,11 @@ function doListen(
           }
           sockets.clear();
           opts.onClientCountChange?.(0);
-          server.close(() => {
-            unlinkIfStillOurs(opts.socketPath, bound, diag);
-            res();
-          });
+          server.close(() => res());
+          // libuv removes the path synchronously inside close(); this is the fallback for when
+          // it did not. It must run now, not in the callback: by then a successor may hold the
+          // path, and Linux reuses the freed inode, so identity cannot tell the two apart.
+          unlinkIfStillOurs(opts.socketPath, bound, diag);
         }),
     });
   });

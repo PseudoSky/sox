@@ -19,6 +19,7 @@ import {
   type ConnectionContext,
 } from './backend.js';
 import { dialBackend } from './dial.js';
+import { preBoundSocket } from './test-support/preBoundSocket.js';
 
 const cleanups: Array<() => void | Promise<void>> = [];
 afterEach(async () => {
@@ -29,23 +30,6 @@ function tmpDir(): string {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sox-conn-id-'));
   cleanups.push(() => fs.rmSync(dir, { recursive: true, force: true }));
   return dir;
-}
-
-async function preBoundSocket(dir: string): Promise<{ socketPath: string; fd: number }> {
-  const socketPath = path.join(dir, 'inherit.sock');
-  const tempPath = `${socketPath}.tmp`;
-  const server = net.createServer();
-  await new Promise<void>((resolve, reject) => {
-    server.on('error', reject);
-    server.listen(socketPath, resolve);
-  });
-  const origFd = (server as unknown as { _handle: { fd: number } })._handle.fd;
-  const devFd = process.platform === 'darwin' ? `/dev/fd/${origFd}` : `/proc/self/fd/${origFd}`;
-  const fd = fs.openSync(devFd, fs.constants.O_RDWR);
-  fs.renameSync(socketPath, tempPath);
-  await new Promise<void>((resolve) => server.close(() => resolve()));
-  fs.renameSync(tempPath, socketPath);
-  return { socketPath, fd };
 }
 
 async function until(pred: () => boolean, label: string, ms = 3000): Promise<void> {

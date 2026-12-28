@@ -15,20 +15,16 @@
  *   5. serveBackend refuses to bind on a socket already held by a LIVE backend
  *      (structured E_LIVE_SOCKET error, not silent unlink).
  *
- * Socket creation technique:
- *   We create a net.Server on a UDS path, dup its fd via /dev/fd/N (macOS) /
- *   /proc/self/fd/N (Linux), then rename the socket file aside before closing
- *   the original server (which would otherwise unlink it). We restore the file
- *   after close. The dup'd fd is passed to serveBackend via inheritFd, emulating
- *   the OS supervisor passing a pre-bound fd to the daemon process.
+ * The inherited fd comes from ./test-support/preBoundSocket.ts, emulating the OS
+ * supervisor passing a pre-bound fd to the daemon process.
  */
 import { describe, it, expect, afterEach } from 'vitest';
-import * as net from 'node:net';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import * as fs from 'node:fs';
 import { serveBackend, type BackendHandle } from './backend.js';
 import { dialBackend } from './dial.js';
+import { preBoundSocket } from './test-support/preBoundSocket.js';
 
 function tmpDir(): string {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'sox-backend-'));
@@ -39,58 +35,6 @@ const cleanups: Array<() => void | Promise<void>> = [];
 afterEach(async () => {
   for (const c of cleanups.splice(0)) await c();
 });
-
-/**
- * Duplicate a file descriptor. On macOS, opening `/dev/fd/N` creates a new fd
- * referencing the same kernel file description (works for any fd type including
- * sockets). On Linux, `/proc/self/fd/N` works similarly via symlink resolution.
- */
-function dupFd(fd: number): number {
-  const devFd = process.platform === 'darwin'
-    ? `/dev/fd/${fd}`
-    : `/proc/self/fd/${fd}`;
-  return fs.openSync(devFd, fs.constants.O_RDWR);
-}
-
-/**
- * Create a pre-bound, pre-listening UDS socket and return both its path and
- * a DUP'd fd number. The original server is closed after dupping.
- *
- * Technique: rename the socket file to a temp path before closing (which would
- * otherwise unlink it), then restore it after close.
- */
-async function createPreBoundSocketAsync(
-  dir: string,
-  name: string,
-): Promise<{ socketPath: string; fd: number }> {
-  const socketPath = path.join(dir, `${name}.sock`);
-  const tempPath = path.join(dir, `${name}.sock.tmp`);
-
-  // 1. Create pre-bound, pre-listening UDS socket.
-  const server = net.createServer();
-  await new Promise<void>((resolve, reject) => {
-    server.on('error', reject);
-    server.listen(socketPath, resolve);
-  });
-
-  // 2. Get the underlying fd and dup it (independent reference to the kernel socket).
-  const origFd: number = (
-    (server as unknown as { _handle: { fd: number } })._handle
-  ).fd;
-  const dup: number = dupFd(origFd);
-
-  // 3. Rename the socket file aside so close() cannot unlink it (the close handler
-  //    calls fs.unlinkSync on the original path, which will fail silently).
-  fs.renameSync(socketPath, tempPath);
-
-  // 4. Close the original server (releases the original fd but not the dup).
-  await new Promise<void>((resolve) => server.close(() => resolve()));
-
-  // 5. Restore the socket file at its original path.
-  fs.renameSync(tempPath, socketPath);
-
-  return { socketPath, fd: dup };
-}
 
 describe('serveBackend — SA-3 inherited-fd', () => {
   // ── Test 1: Negative control (normal UDS path, no inheritFd) ────────────────
@@ -129,7 +73,7 @@ describe('serveBackend — SA-3 inherited-fd', () => {
     cleanups.push(() => fs.rmSync(dir, { recursive: true, force: true }));
 
     // Create a pre-bound UDS socket and get an independent dup'd fd reference
-    const { socketPath: sock, fd } = await createPreBoundSocketAsync(dir, 'inherit');
+    const { socketPath: sock, fd } = preBoundSocket(dir, 'inherit');
     expect(fd).toBeGreaterThan(2); // valid, non-stdin fd
 
     // serveBackend with the inherited fd
@@ -165,7 +109,7 @@ describe('serveBackend — SA-3 inherited-fd', () => {
     const dir = tmpDir();
     cleanups.push(() => fs.rmSync(dir, { recursive: true, force: true }));
 
-    const { socketPath: sock, fd } = await createPreBoundSocketAsync(dir, 'multi');
+    const { socketPath: sock, fd } = preBoundSocket(dir, 'multi');
 
     const h: BackendHandle = await serveBackend({
       socketPath: sock,
@@ -206,7 +150,7 @@ describe('serveBackend — SA-3 inherited-fd', () => {
     const dir = tmpDir();
     cleanups.push(() => fs.rmSync(dir, { recursive: true, force: true }));
 
-    const { socketPath: sock, fd } = await createPreBoundSocketAsync(dir, 'no-create');
+    const { socketPath: sock, fd } = preBoundSocket(dir, 'no-create');
 
     // Confirm the file exists (from the pre-bound socket)
     expect(fs.existsSync(sock)).toBe(true);

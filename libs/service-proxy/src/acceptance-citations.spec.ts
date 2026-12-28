@@ -25,7 +25,7 @@ const BASE_SPEC_SHA256: ReadonlyArray<readonly [string, string]> = [
   ['4041c6e0-uds-dir-ownership.spec.ts', '2e8a11e5e9e63683c4a6c66d95e3de25910d231db70a5f0945cefabb97ca88af'],
   ['4041c6e0-umask-002-tighten.spec.ts', '1d0dfcebf15e6f3078764993a539e9e2211722d42a1241ef6295f97108318e13'],
   ['448f9d93-close-does-not-unlink-successor.spec.ts', 'd07c11d06592713bcb5ac5b4774b8ebf75e66d359420445703138c69cf289413'],
-  ['backend.spec.ts', '50d321650dae261d031bd59dcdba9d17bdf5b76e4c3e622da55c0709afe9b6c6'],
+  ['backend.spec.ts', 'c513ce71ce422d16620e6964eaaed01507f9f03bed2c09c5b8e26a2f0128c680'],
   ['dial-flush-ordering.bl-6b4ff2b8.spec.ts', 'c9863b36a78a2345c7cacb3d11c7c392c7575f7e0accde609fd16cef9a3393f0'],
   ['dial-flush-writable-check.bl-6b4ff2b8.spec.ts', '322987ded0453eaad2bd6e46576ccaacc03dbfb0d420e22835ac08ced74dee83'],
   ['dial-flush-yields.bl-6b4ff2b8.spec.ts', 'a44069fd8fbc14f630964eae34fc0de1ab025697cf9b9aaa5e3321bdc6ef7789'],
