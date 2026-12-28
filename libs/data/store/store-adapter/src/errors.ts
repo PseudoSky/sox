@@ -174,6 +174,11 @@ function isBusyOrLockedMessage(message: string): boolean {
   return /database (is|table is) locked/i.test(message) || /database is busy/i.test(message);
 }
 
+/** Turso's text for SQLITE_BUSY_SNAPSHOT: roll the transaction back and run it again. */
+function isStaleSnapshotMessage(message: string): boolean {
+  return /database snapshot is stale/i.test(message);
+}
+
 /** True if the message carries Turso's UNIQUE-constraint runtime-error marker. */
 function isTursoUniqueConstraintMessage(message: string): boolean {
   return /Runtime error:\s*UNIQUE constraint failed/i.test(message);
@@ -211,7 +216,7 @@ function isTursoPhasePrefixedMessage(message: string): boolean {
 export function isConcurrentConflict(err: unknown): boolean {
   if (!isErrorWithCode(err)) return false;
   if (err.code === CODE_SQLITE_BUSY || err.code === CODE_SQLITE_BUSY_SNAPSHOT) return true;
-  return isBusyOrLockedMessage(err.message);
+  return isBusyOrLockedMessage(err.message) || isStaleSnapshotMessage(err.message);
 }
 
 /**
