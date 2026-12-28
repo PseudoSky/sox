@@ -456,8 +456,9 @@ describe('soxe doctor --reconcile — BL-621 ancestry-rooted classification (rea
 
     // The fork child (zero fds, descendant of the live backend) survived.
     expect(pidAlive(childPid)).toBe(true);
-    // The true orphan (reparented to init) was reaped.
-    expect(pidAlive(orphanPid)).toBe(false);
+    // The true orphan (reparented to init) was reaped. The signalled process stays visible until it has exited and init
+    // has collected it, which can be after the CLI returns.
+    await expect.poll(() => pidAlive(orphanPid), { timeout: 5_000 }).toBe(false);
 
     // The child is reported as a protected descendant, not a stray.
     expect(report.findings.some((f) => f.kind === 'descendant-skip-audit' && f.pid === childPid)).toBe(true);
