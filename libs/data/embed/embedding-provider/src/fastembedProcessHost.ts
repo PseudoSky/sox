@@ -74,6 +74,7 @@ import {
 // `./fastembed.js` here would drag parent-side modules into this child
 // bundle via their `import.meta.url` module-scope resolution, BL-155).
 import { MODEL_MAP, resolveModelDim } from './fastembedModels.js';
+import { initWithCpuFallback } from './executionProviderFallback.js';
 
 // ── BL-331: cross-process CoreML/ANE contention advisory lock ──────────────
 //
@@ -337,18 +338,21 @@ async function loadModel(model: string, cacheDir: string): Promise<{ dim: number
     fs.mkdirSync(cacheDir, { recursive: true });
 
     const executionProviders = resolveExecutionProviders();
-    _embedder = (await withCpuMemArenaOff(() =>
-      FlagEmbedding.init({
-        model: modelEnum as Exclude<EmbeddingModel, EmbeddingModel.CUSTOM>,
-        cacheDir,
-        executionProviders,
-        showDownloadProgress: false,
-      }),
-    )) as unknown as EmbedderInstance;
+    const loaded = await initWithCpuFallback(executionProviders, (providers) =>
+      withCpuMemArenaOff(() =>
+        FlagEmbedding.init({
+          model: modelEnum as Exclude<EmbeddingModel, EmbeddingModel.CUSTOM>,
+          cacheDir,
+          executionProviders: providers,
+          showDownloadProgress: false,
+        }),
+      ),
+    );
+    _embedder = loaded.value as unknown as EmbedderInstance;
 
     _currentModel = model;
     _currentCacheDir = cacheDir;
-    _currentExecutionProvider = executionProviders[0]!;
+    _currentExecutionProvider = loaded.provider;
   }
 
   // BUG-005: the pre-fix lookup `listSupportedModels().find((m) => m.model === model)`
