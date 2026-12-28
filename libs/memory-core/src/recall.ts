@@ -1826,17 +1826,20 @@ export interface FederatedRecallResponse {
 /**
  * Registry path and helpers.
  */
-const REGISTRY_PATH = path.join(process.env['HOME'] ?? '/tmp', '.memory', 'registry.json');
+function registryPath(): string {
+  return path.join(process.env['HOME'] ?? '/tmp', '.memory', 'registry.json');
+}
 
 export function readRegistry(): Record<string, string> {
+  const file = registryPath();
   try {
-    return JSON.parse(fs.readFileSync(REGISTRY_PATH, 'utf8')) as Record<string, string>;
+    return JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, string>;
   } catch (err) {
     // ENOENT is the expected first-run state (no registry yet) — not an error.
     // Any other failure (corrupt JSON, permissions) is a real defect: trace it.
     if ((err as NodeJS.ErrnoException)?.code !== 'ENOENT') {
       tlog.warn('registry.read.error', {
-        path: REGISTRY_PATH,
+        path: file,
         error: err instanceof Error ? err.message : String(err),
       });
     }
@@ -1845,19 +1848,20 @@ export function readRegistry(): Record<string, string> {
 }
 
 export function writeRegistry(scope: string, dbPath: string): void {
+  const file = registryPath();
   let registry: Record<string, string> = {};
-  try { registry = JSON.parse(fs.readFileSync(REGISTRY_PATH, 'utf8')) as Record<string, string>; } catch (err) {
+  try { registry = JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, string>; } catch (err) {
     // ENOENT = first write (no registry yet); anything else is corruption worth tracing.
     if ((err as NodeJS.ErrnoException)?.code !== 'ENOENT') {
       tlog.warn('registry.read.error', {
-        path: REGISTRY_PATH,
+        path: file,
         error: err instanceof Error ? err.message : String(err),
       });
     }
   }
   registry[scope] = dbPath;
-  fs.mkdirSync(path.dirname(REGISTRY_PATH), { recursive: true });
-  fs.writeFileSync(REGISTRY_PATH, JSON.stringify(registry, null, 2));
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, JSON.stringify(registry, null, 2));
 }
 
 /**
