@@ -14,6 +14,9 @@
     "blank",
     "minimal"
   ],
+  "capabilities": [
+    "roles-covered:none"
+  ],
   "runtime": "declarative",
   "entrypoint": "blank.md",
   "invocation": {
