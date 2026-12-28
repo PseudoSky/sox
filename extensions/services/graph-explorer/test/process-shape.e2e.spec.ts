@@ -17,8 +17,8 @@
  * lands, point LAUNCHER at it (the scenarios, and the supervisor-side detached spawn, stay as they are).
  *
  * Shared scaffold: every scenario starts its own instance through `startInstance` (own port, own throwaway one-function
- * client.ts so that the `--source` token isolates it from its siblings), so the four scenarios run concurrently and pay one
- * startup, not four. afterAll group-kills and `reapBySource`s every instance, then asserts nothing is left.
+ * client.ts so that the `--source` token isolates it from its siblings). The scenarios run one at a time: apigen gives a
+ * host a fixed 15 s to become ready, and four extractions at once on a CI runner overrun it. afterAll group-kills and `reapBySource`s every instance, then asserts nothing is left.
  *
  * Red records (seeded faults, failing assertion quoted): SPIKE-apigen.md section "Test teeth" (rows G-launch-1 .. G-launch-3).
  *
@@ -153,7 +153,7 @@ afterAll(async () => {
 });
 
 describe('000454e5 AC-G65(c): launcher process shape and teardown', () => {
-  it.concurrent('000454e5 AC-G65(c): one front + one run child per instance; SIGTERM to the launcher leaves zero processes', async () => {
+  it('000454e5 AC-G65(c): one front + one run child per instance; SIGTERM to the launcher leaves zero processes', async () => {
     const { inst, shape } = await startInstance('sigterm');
     const { launcher } = expectShape(inst, shape);
     process.kill(launcher.pid, 'SIGTERM');
@@ -161,7 +161,7 @@ describe('000454e5 AC-G65(c): launcher process shape and teardown', () => {
     expect(left).toEqual([]);
   });
 
-  it.concurrent('000454e5 AC-G65(c): kill -9 of the launcher orphans exactly the serve front and its run child (hazard documented)', async () => {
+  it('000454e5 AC-G65(c): kill -9 of the launcher orphans exactly the serve front and its run child (hazard documented)', async () => {
     const { inst, shape } = await startInstance('kill9');
     const { launcher, serve, run } = expectShape(inst, shape);
     process.kill(launcher.pid, 'SIGKILL');
@@ -175,7 +175,7 @@ describe('000454e5 AC-G65(c): launcher process shape and teardown', () => {
     expect(orphans.every((p) => p.pgid === inst.pgid)).toBe(true); // still in the dead launcher's group: that is what -pgid takes
   });
 
-  it.concurrent('000454e5 AC-G65(c): after kill -9, the supervisor group kill (-pgid) clears the orphans', async () => {
+  it('000454e5 AC-G65(c): after kill -9, the supervisor group kill (-pgid) clears the orphans', async () => {
     const { inst, shape } = await startInstance('group');
     const { launcher } = expectShape(inst, shape);
     process.kill(launcher.pid, 'SIGKILL');
@@ -185,7 +185,7 @@ describe('000454e5 AC-G65(c): launcher process shape and teardown', () => {
     expect(left).toEqual([]);
   });
 
-  it.concurrent('000454e5 AC-G65(c): after kill -9, reapBySource(<client.ts>) clears the orphans and names them', async () => {
+  it('000454e5 AC-G65(c): after kill -9, reapBySource(<client.ts>) clears the orphans and names them', async () => {
     const { inst, shape } = await startInstance('reap');
     const { launcher, serve } = expectShape(inst, shape);
     process.kill(launcher.pid, 'SIGKILL');
