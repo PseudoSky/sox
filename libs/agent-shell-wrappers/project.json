@@ -37,10 +37,12 @@
       },
       "cache": true,
       "dependsOn": [
+        "^build",
         "build"
       ],
       "inputs": [
         "default",
+        "^production",
         "{projectRoot}/bin/*"
       ]
     },
