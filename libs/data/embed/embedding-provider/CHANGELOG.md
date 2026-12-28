@@ -1,5 +1,16 @@
 # @adhd/sox-embedding-provider
 
+## 0.6.6
+
+### Patch Changes
+
+- 6e58ff7: Embedding now works on a Linux x64 host without CUDA libraries: when the
+  preferred ONNX execution provider cannot load, the model loads on cpu.
+- 18ca4f7: SIGHUP now shuts long-running processes down the way SIGTERM does, and an
+  enrich child is killed when its parent dies from an unhandled TERM, INT or HUP.
+- Updated dependencies [927d126]
+  - @adhd/sox-service-proxy@0.6.3
+
 ## 0.6.5
 
 ### Patch Changes

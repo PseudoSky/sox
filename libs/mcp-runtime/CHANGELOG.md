@@ -1,5 +1,16 @@
 # @adhd/sox-mcp-runtime
 
+## 0.3.8
+
+### Patch Changes
+
+- 18ca4f7: SIGHUP now shuts long-running processes down the way SIGTERM does, and an
+  enrich child is killed when its parent dies from an unhandled TERM, INT or HUP.
+- Updated dependencies [e5e3525]
+- Updated dependencies [927d126]
+  - @adhd/sox-host-runtime@0.6.5
+  - @adhd/sox-service-proxy@0.6.3
+
 ## 0.3.7
 
 ### Patch Changes
