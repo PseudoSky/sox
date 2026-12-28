@@ -260,6 +260,20 @@ describe('check-changeset-surface — BL-460 gate', () => {
     expect(out).toContain(PKG_NAME);
   }, 60_000);
 
+  it('--ci PASSES a declarative package whose `files` ships nothing from dist/', async () => {
+    const root = makeFixtureWorkspace(null);
+    fs.writeFileSync(
+      path.join(root, 'libs/fixture-surface/package.json'),
+      JSON.stringify({ name: PKG_NAME, version: '1.0.0', files: ['extension.json', 'README.md'] }),
+    );
+    const registry = await startFixtureRegistry({ name: PKG_NAME, notFound: true });
+
+    const { code, out } = await run(root, ['--registry', registry, '--ci']);
+
+    expect(out).toContain('ships no dist/');
+    expect(code).toBe(0);
+  }, 60_000);
+
   it('default mode SKIPS with a WARN (not a failure) when a publishable package has no local dist/', async () => {
     const root = makeFixtureWorkspace(null);
     const registry = await startFixtureRegistry({ name: PKG_NAME, notFound: true });

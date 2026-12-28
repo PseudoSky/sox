@@ -108,6 +108,7 @@ const probeTimeoutMs = Number(flagValue('probe-timeout-ms') ?? 15_000);
 interface Pkg {
   name?: string;
   private?: boolean;
+  files?: string[];
 }
 
 // ── package walk (mirrors scripts/check-publishable.ts:78-97 verbatim) ────────
@@ -325,7 +326,7 @@ async function main(): Promise<void> {
   let checked = 0;
   let skippedNoDist = 0;
 
-  const publishablePkgs: { name: string; dir: string; distDir: string }[] = [];
+  const publishablePkgs: { name: string; dir: string; distDir: string; shipsDist: boolean }[] = [];
   for (const pkgPath of allPkgPaths) {
     let pkg: Pkg;
     try {
@@ -335,12 +336,16 @@ async function main(): Promise<void> {
     }
     if (!isPublishable(pkg)) continue;
     const dir = path.dirname(pkgPath);
-    publishablePkgs.push({ name: pkg.name as string, dir, distDir: path.join(dir, 'dist') });
+    // No `files` means npm ships everything, dist/ included.
+    const shipsDist = pkg.files === undefined || pkg.files.some((f) => /^(\.\/)?dist(\/|$)/.test(f));
+    publishablePkgs.push({ name: pkg.name as string, dir, distDir: path.join(dir, 'dist'), shipsDist });
   }
 
   const withDist = publishablePkgs.filter((p) => {
     if (!fs.existsSync(p.distDir)) {
-      if (ciMode) {
+      if (!p.shipsDist) {
+        notes.push(`"${p.name}": ships no dist/ (declarative package) — nothing to diff.`);
+      } else if (ciMode) {
         errors.push(
           `"${p.name}": no local dist/ present at ${path.relative(root, p.distDir)} — release.yml ` +
             'builds every package before this gate runs (see .github/workflows/release.yml "Build ' +
