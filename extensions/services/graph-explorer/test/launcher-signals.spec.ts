@@ -5,7 +5,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 const stop = vi.fn(async () => undefined);
-vi.mock('../src/launcher/bootstrap', () => ({ buildLauncher: () => ({ start: async () => undefined, stop }) }));
+vi.mock('../src/launcher/bootstrap.js', () => ({ buildLauncher: () => ({ start: async () => undefined, stop }) }));
 vi.mock('@adhd/sox-telemetry', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   initTelemetry: () => undefined,
@@ -19,7 +19,7 @@ describe('graph-explorer entrypoint signals', () => {
       return process;
     }) as never);
     try {
-      const { main } = await import('../src/launcher/main');
+      const { main } = await import('../src/launcher/main.js');
       await main();
     } finally {
       on.mockRestore();
