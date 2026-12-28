@@ -449,6 +449,7 @@ export async function runEmbedHost(
   // A detached host can still be signalled directly (kill, OS teardown).
   process.on('SIGTERM', () => void retire('signal:SIGTERM'));
   process.on('SIGINT', () => void retire('signal:SIGINT'));
+  process.on('SIGHUP', () => void retire('signal:SIGHUP'));
 }
 
 /**

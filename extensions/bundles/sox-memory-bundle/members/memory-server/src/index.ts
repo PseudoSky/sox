@@ -5269,7 +5269,7 @@ export async function handleDirectStdioShutdown(
 }
 
 /**
- * Wires the DIRECT-STDIO-mode SIGTERM/SIGINT handlers onto `proc` (defaults
+ * Wires the DIRECT-STDIO-mode SIGTERM/SIGINT/SIGHUP handlers onto `proc` (defaults
  * to the real `process`), routing both to `handleDirectStdioShutdown`.
  * Extracted from the module-load call site so the wiring itself — which
  * signal maps to which handler, and that BACKEND mode registers neither — is
@@ -5285,7 +5285,7 @@ export function registerDirectStdioShutdownHandlers(
   dbPathForBackup: string | null = resolveDbPath(undefined),
   exitFn: (code: number) => never = process.exit,
   proc: { on: (event: string, listener: (...args: unknown[]) => void) => unknown } = process,
-): { sigterm: () => void; sigint: () => void } | null {
+): { sigterm: () => void; sigint: () => void; sighup: () => void } | null {
   if (env.SOX_PROXY_BACKEND === '1') return null;
   const sigterm = (): void => {
     void handleDirectStdioShutdown('SIGTERM', dbPathForBackup, exitFn);
@@ -5293,9 +5293,13 @@ export function registerDirectStdioShutdownHandlers(
   const sigint = (): void => {
     void handleDirectStdioShutdown('SIGINT', dbPathForBackup, exitFn);
   };
+  const sighup = (): void => {
+    void handleDirectStdioShutdown('SIGHUP', dbPathForBackup, exitFn);
+  };
   proc.on('SIGTERM', sigterm);
   proc.on('SIGINT', sigint);
-  return { sigterm, sigint };
+  proc.on('SIGHUP', sighup);
+  return { sigterm, sigint, sighup };
 }
 
 if (require.main === module) {

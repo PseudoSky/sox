@@ -119,7 +119,7 @@ describe('BL-85a62f57 — registerDirectStdioShutdownHandlers wiring', () => {
     vi.restoreAllMocks();
   });
 
-  it('[BL-85a62f57] routes SIGTERM and SIGINT to handleDirectStdioShutdown with the injected deps', async () => {
+  it('[BL-85a62f57] routes SIGTERM, SIGINT and SIGHUP to handleDirectStdioShutdown with the injected deps', async () => {
     const listeners: Record<string, Array<(...args: unknown[]) => void>> = {};
     const proc = {
       on: (event: string, listener: (...args: unknown[]) => void) => {
@@ -134,6 +134,7 @@ describe('BL-85a62f57 — registerDirectStdioShutdownHandlers wiring', () => {
     expect(handlers).not.toBeNull();
     expect(listeners['SIGTERM']).toHaveLength(1);
     expect(listeners['SIGINT']).toHaveLength(1);
+    expect(listeners['SIGHUP']).toHaveLength(1);
 
     // The listener fires handleDirectStdioShutdown fire-and-forget (`void
     // handleDirectStdioShutdown(...)`) — wait on a macrotask so the exit

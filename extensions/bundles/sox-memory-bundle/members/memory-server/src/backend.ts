@@ -533,6 +533,7 @@ export async function runBackend(opts: {
   const dbPathForBackup = resolveDbPath(undefined);
   process.on('SIGTERM', () => { void coordinatedShutdown('SIGTERM', () => handle, dbPathForBackup, exit); });
   process.on('SIGINT', () => { void coordinatedShutdown('SIGINT', () => handle, dbPathForBackup, exit); });
+  process.on('SIGHUP', () => { void coordinatedShutdown('SIGHUP', () => handle, dbPathForBackup, exit); });
 
   try {
     handle = await serveBackend({

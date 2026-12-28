@@ -316,7 +316,7 @@ export async function serve(tools: RegisteredTool[], opts: ServeOptions): Promis
 
   // Graceful shutdown: drain all transports before closing.
   //
-  // (BL-f03d2bb6) Idempotent: SIGTERM, SIGINT and stdin EOF all funnel here,
+  // (BL-f03d2bb6) Idempotent: SIGTERM, SIGINT, SIGHUP and stdin EOF all funnel here,
   // and a repeat trigger joins the first invocation rather than re-closing
   // every transport twice.
   let shutdownStarted = false;
@@ -330,6 +330,7 @@ export async function serve(tools: RegisteredTool[], opts: ServeOptions): Promis
 
   process.on('SIGTERM', shutdown);
   process.on('SIGINT', shutdown);
+  process.on('SIGHUP', shutdown);
 
   // (BL-f03d2bb6) MCP stdio lifecycle contract —
   // docs/spec/service-lifecycle.md §2 M3: "Client closes stdin/the pipe →

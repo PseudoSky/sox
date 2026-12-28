@@ -58,6 +58,7 @@ export async function main(): Promise<Launcher> {
   };
   process.on('SIGTERM', () => stop('SIGTERM'));
   process.on('SIGINT', () => stop('SIGINT'));
+  process.on('SIGHUP', () => stop('SIGHUP'));
   await launcher.start();
   return launcher;
 }

@@ -185,6 +185,19 @@ process.once('exit', () => {
   killLiveEnrichChildren();
 });
 
+// TERM/INT/HUP skip 'exit' when nothing else handles them. Kill the children, then
+// let the signal do what it would have done. Prepended, so that a host's own
+// handler (even a `once`) is still registered when counted: that host owns
+// shutdown and reaches the 'exit' hook above.
+const PARENT_SIGNALS = ['SIGTERM', 'SIGINT', 'SIGHUP'] as const;
+function onUnhandledParentSignal(signal: NodeJS.Signals): void {
+  if (process.listenerCount(signal) > 1) return;
+  killLiveEnrichChildren();
+  process.removeListener(signal, onUnhandledParentSignal);
+  process.kill(process.pid, signal);
+}
+for (const signal of PARENT_SIGNALS) process.prependListener(signal, onUnhandledParentSignal);
+
 /** Count of live enrich children, for health/telemetry callers. */
 export function liveEnrichChildCount(): number {
   let n = 0;

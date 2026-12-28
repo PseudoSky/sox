@@ -36,7 +36,6 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 
 const REPO_ROOT = path.resolve(__dirname, '../../..');
-const TSX_BIN = path.resolve(REPO_ROOT, 'node_modules/.bin/tsx');
 /** Runtime entry — tsx resolves the `.js` specifier to the sibling `index.ts`. */
 const RUNTIME_ENTRY = path.resolve(__dirname, 'index.js');
 
@@ -77,8 +76,8 @@ function writeFixture(dir: string): string {
   return entry;
 }
 
-describe('BL-f03d2bb6 — serve()d stdio server exits on stdin EOF', () => {
-  it('exits 0 when the client closes stdin (spec §2 M3)', async () => {
+describe('BL-f03d2bb6 — serve()d stdio server exits on stdin EOF, TERM, INT and HUP', () => {
+  it.each(['stdin EOF', 'SIGTERM', 'SIGINT', 'SIGHUP'] as const)('exits 0 on %s (spec §2 M3)', async (trigger) => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bl-f03d2bb6-'));
     const socketPath = path.join(dir, 'm.sock');
     const entry = writeFixture(dir);
@@ -88,7 +87,9 @@ describe('BL-f03d2bb6 — serve()d stdio server exits on stdin EOF', () => {
     let child: ChildProcessWithoutNullStreams | undefined;
 
     try {
-      child = spawn(TSX_BIN, [entry, socketPath], {
+      // Not the tsx CLI: it relays signals and would mask the child's own handling.
+      child = spawn(process.execPath, ['--import', 'tsx', entry, socketPath], {
+        cwd: REPO_ROOT,
         stdio: ['pipe', 'pipe', 'pipe'],
         env: { ...process.env },
       });
@@ -128,15 +129,15 @@ describe('BL-f03d2bb6 — serve()d stdio server exits on stdin EOF', () => {
         });
       });
 
-      // The client's graceful-shutdown signal: close stdin.
-      c.stdin.end();
+      if (trigger === 'stdin EOF') c.stdin.end();
+      else c.kill(trigger);
 
       const exitCode = await new Promise<number | null>((resolve, reject) => {
         const timer = setTimeout(() => {
           c.kill('SIGKILL');
           reject(
             new Error(
-              `server did not exit within ${EXIT_TIMEOUT_MS}ms after stdin EOF ` +
+              `server did not exit within ${EXIT_TIMEOUT_MS}ms after ${trigger} ` +
                 `(spec §2 M3 violated)\n--- stdout ---\n${stdout}\n--- stderr ---\n${stderr}`,
             ),
           );
