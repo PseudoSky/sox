@@ -76,10 +76,11 @@ jobs:
       - name: Seed embedding models
         run: node tools/ci-seed-embed-models.mjs
 
-      # Step 1: nx affected build — only changed packages rebuild (B3)
-      # --base=origin/main ensures we compare against the merge target, not HEAD~1.
-      - name: Build (nx affected)
-        run: pnpm exec nx affected -t build --base=origin/main --head=HEAD
+      # Step 1: build everything, not just what is affected. The root typecheck compiles extension
+      # sources against their dependencies' dist/, and the strict manifest scan needs every
+      # entrypoint; on a push to main nothing is affected at all.
+      - name: Build all packages
+        run: pnpm exec nx run-many -t build
 
       # Step 2: nx affected lint — only changed packages are linted
       - name: Lint (nx affected)
@@ -108,11 +109,6 @@ jobs:
       # checkout, which does not apply here).
       - name: Guards — tier 2 (dist-dependent)
         run: node tools/run-guards.mjs --tier2
-
-      # The strict scan requires every extension's entrypoint, and `affected` builds none of them
-      # when the revision changes no project (every push to main).
-      - name: Build all (manifest entrypoints)
-        run: pnpm exec nx run-many -t build
 
       # Step 5: validate-manifests — full scan (read-only, fast; no filter needed)
       # --strict: DX-conformance advisory rules are errors; every extension must conform.
