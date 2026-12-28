@@ -256,6 +256,13 @@ async function main(): Promise<void> {
   const storePath = config.captureDir;
   const auditPath = path.join(config.captureDir, 'audit.jsonl');
 
+  // Installed before the server writes port.txt: that file says the service is up, so a stop may follow at once.
+  let stop = (): void => {
+    fs.rmSync(path.join(storePath, 'port.txt'), { force: true });
+    process.exit(0);
+  };
+  for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP'] as const) process.on(signal, () => stop());
+
   // Start proxy server
   const server: http.Server = await startProxy({
     config,
@@ -298,9 +305,7 @@ async function main(): Promise<void> {
     setTimeout(() => process.exit(0), computeShutdownSafetyNetMs()).unref();
   }
 
-  process.on('SIGTERM', shutdown);
-  process.on('SIGINT', shutdown);
-  process.on('SIGHUP', shutdown);
+  stop = shutdown;
 }
 
 // ─── Entrypoint — three-way bifurcation ──────────────────────────────────────
