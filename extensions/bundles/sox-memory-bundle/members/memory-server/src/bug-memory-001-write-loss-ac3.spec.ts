@@ -505,7 +505,8 @@ describe('BUG-MEMORY-001 AC3 — memory_write under parallel load against a popu
         if (count!.cnt !== issued || rejectedCount > 0 || errorCount > 0) {
           allMatched = false;
           mismatches.push(
-            `iter ${iter}: issued=${issued} persisted=${count!.cnt} rejected=${rejectedCount} errored=${errorCount}`,
+            `iter ${iter}: issued=${issued} persisted=${count!.cnt} rejected=${rejectedCount} errored=${errorCount}` +
+            results.map((r) => (r.rejected ? ` rejection=${JSON.stringify(r.error, Object.getOwnPropertyNames(r.error ?? {}))}` : '')).join(''),
           );
         }
       }
