@@ -161,7 +161,8 @@ describe('9024e9ac T14 e2e on one scaffold', () => {
     const cases = [
       ['C5', 'cards/role/auditor.md', (t) => t + 'x'.repeat(4200)],
       ['C5', 'cards/role/triager.md', (t) => t + '\nSee D23.\n'],
-      ['C5', 'cards/role/classifier.md', (t) => t.replace('§6.1.1', '§99.9')],
+      // A section reference is only resolvable against the policy document.
+      ...(NO_POLICY ? [] : [['C5', 'cards/role/classifier.md', (t) => t.replace('§6.1.1', '§99.9')]]),
       ['C5', 'cards/test-author/maintain.md', (t) => t.replace('TA.', 'ZZ.')],
       ['C6', 'playbooks/flake-triage.md', (t) => t + '\n## Notes\nx\n'],
       ['C7', 'formats/escape-record.md', (t) => t.replaceAll('`lowest-tier`', 'lowest tier')],
