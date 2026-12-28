@@ -488,6 +488,14 @@ export function revalidateLiveUnitBackend(
 let psEnvSupported: boolean | null = null;
 
 export function readProcessEnv(pid: number): Record<string, string> | null {
+  // procps has no `env` output keyword, so on Linux the kernel is the source.
+  if (process.platform === 'linux') {
+    try {
+      return parseEnvBlock(fs.readFileSync(`/proc/${pid}/environ`, 'utf8'));
+    } catch {
+      // Exited, or another user's process: fall through to the `ps` probe.
+    }
+  }
   if (psEnvSupported === false) return null;
   try {
     const out = execFileSync('ps', ['-o', 'env=', '-p', String(pid)], {
@@ -499,16 +507,7 @@ export function readProcessEnv(pid: number): Record<string, string> | null {
       stdio: ['ignore', 'pipe', 'pipe'],
     });
     psEnvSupported = true;
-    const env: Record<string, string> = {};
-    for (const line of out.split('\0')) {
-      const eq = line.indexOf('=');
-      if (eq > 0) {
-        const k = line.slice(0, eq);
-        const v = line.slice(eq + 1);
-        if (k) env[k] = v;
-      }
-    }
-    return env;
+    return parseEnvBlock(out);
   } catch (e) {
     // Latch "unsupported" ONLY on the keyword error — a dead/foreign pid also
     // throws (ps exits 1) on platforms where the keyword IS valid, and that
@@ -517,6 +516,16 @@ export function readProcessEnv(pid: number): Record<string, string> | null {
     if (msg.includes('keyword')) psEnvSupported = false;
     return null;
   }
+}
+
+/** Parse a NUL-separated environment block. */
+function parseEnvBlock(block: string): Record<string, string> {
+  const env: Record<string, string> = {};
+  for (const line of block.split('\0')) {
+    const eq = line.indexOf('=');
+    if (eq > 0) env[line.slice(0, eq)] = line.slice(eq + 1);
+  }
+  return env;
 }
 
 /** TEST-ONLY: reset the memoized `ps -o env` capability probe. */
