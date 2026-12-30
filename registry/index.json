@@ -2,10 +2,10 @@
   {
     "id": "sox-memory-bundle",
     "type": "bundle",
-    "version": "0.2.1",
+    "version": "0.2.2",
     "title": "sox-memory (graph memory subsystem)",
     "description": "Use this when you want the full sox-memory graph-memory subsystem installed in one command — expands to memory-server (MCP tools, stdio, with in-process deterministic batch enrichment), memory-flush (SessionEnd hook), memory-cli (store lifecycle commands), and memory-usage (how-to skill). Fully deterministic; zero LLM calls; no provider required.",
-    "source": "npm-package:@adhd/sox-extension-sox-memory-bundle@0.2.1",
+    "source": "npm-package:@adhd/sox-extension-sox-memory-bundle@0.2.2",
     "checksum": "sha256:363df3357c953713ac0873ed438b4828c387f864582b8e7d9d5a441c9826b5bd",
     "compatibility": {
       "host": ">=1.0.0 <2.0.0"
@@ -24,46 +24,46 @@
         "id": "memory-usage"
       }
     ],
-    "builtFromCommit": "ca6deba32a15ef2339cade30dfcd6cc3272d8d57"
+    "builtFromCommit": "f185d00756059ebd7fa171a22c6b426985775136"
   },
   {
     "id": "memory-cli",
     "type": "command",
-    "version": "0.4.2",
+    "version": "0.4.3",
     "title": "Memory CLI",
     "description": "Use this when you need to manage the sox-memory store from the shell — provides memory init|status|list|registry subcommands for store lifecycle, scope selection, and registry inspection. Fully deterministic; zero LLM calls.",
-    "source": "npm-package:@adhd/sox-extension-memory-cli@0.4.2",
-    "checksum": "sha256:f365635bc95ca4e137f27298647a536952feeb438b1ad7f2f4d06d33812d4967",
+    "source": "npm-package:@adhd/sox-extension-memory-cli@0.4.3",
+    "checksum": "sha256:fe95a982696919c481aac653c1124191c61081a6621620385ac8137438bc3329",
     "compatibility": {
       "host": ">=1.0.0 <2.0.0"
     },
     "visibility": "internal",
     "bundleId": "sox-memory-bundle",
-    "builtFromCommit": "ca6deba32a15ef2339cade30dfcd6cc3272d8d57"
+    "builtFromCommit": "f185d00756059ebd7fa171a22c6b426985775136"
   },
   {
     "id": "memory-flush",
     "type": "hook",
-    "version": "0.2.11",
+    "version": "0.2.12",
     "title": "Memory Session Flush",
     "description": "Use this when you need session memory durably persisted at conversation end and scope promotions reviewed — binds SessionEnd (persists working memory, enqueues episodes, nudges memoryd) and ScopePromotionProposed (runs promotion approval policy). Deterministic; zero LLM calls.",
-    "source": "npm-package:@adhd/sox-extension-memory-flush@0.2.11",
-    "checksum": "sha256:e72b66939b508798171cff18064ca06f3611aae34fa9b1d15f07acbdc197a31c",
+    "source": "npm-package:@adhd/sox-extension-memory-flush@0.2.12",
+    "checksum": "sha256:eb6973da207e00215e94ad909f5f8779245e28c068854e85e6c3093791cc329a",
     "compatibility": {
       "host": ">=1.0.0 <2.0.0"
     },
     "visibility": "internal",
     "bundleId": "sox-memory-bundle",
-    "builtFromCommit": "ca6deba32a15ef2339cade30dfcd6cc3272d8d57"
+    "builtFromCommit": "f185d00756059ebd7fa171a22c6b426985775136"
   },
   {
     "id": "memory-server",
     "type": "mcp-server",
-    "version": "1.6.2",
+    "version": "1.6.3",
     "title": "Agent Memory Server",
     "description": "Use this when an agent needs durable, searchable memory across sessions — exposes 29 memory_* tools over a single-file SQLite graph store with hybrid recall (vec+BM25+temporal, <50ms, zero LLM), write-enqueue, session state, community lookup, bi-temporal invalidation, atomic claims, and an observable global re-cluster.",
-    "source": "npm-package:@adhd/sox-extension-memory-server@1.6.2",
-    "checksum": "sha256:a48467d1b1e39ee32258d2f87ecb30a5baafa9c95e9cfbb7294a1db6fb26e796",
+    "source": "npm-package:@adhd/sox-extension-memory-server@1.6.3",
+    "checksum": "sha256:7191be02a5d9b8ffc82c4a37c3178c621e3068d955aa7e781a18200949d6a79c",
     "compatibility": {
       "host": ">=1.0.0 <2.0.0"
     },
@@ -73,7 +73,7 @@
     },
     "visibility": "internal",
     "bundleId": "sox-memory-bundle",
-    "builtFromCommit": "ca6deba32a15ef2339cade30dfcd6cc3272d8d57"
+    "builtFromCommit": "f185d00756059ebd7fa171a22c6b426985775136"
   },
   {
     "id": "memory-usage",
@@ -88,19 +88,19 @@
     },
     "visibility": "internal",
     "bundleId": "sox-memory-bundle",
-    "builtFromCommit": "ca6deba32a15ef2339cade30dfcd6cc3272d8d57"
+    "builtFromCommit": "f185d00756059ebd7fa171a22c6b426985775136"
   },
   {
     "id": "sox",
     "type": "command",
-    "version": "1.4.2",
+    "version": "1.4.3",
     "title": "soxe CLI",
     "description": "LLM extension ecosystem CLI — extension #0 (D1/D2 self-hosting)",
-    "source": "npm-package:@adhd/sox-cli@1.4.2",
-    "checksum": "sha256:d5e438d918455cbe46896360fce05e909081c6a47058cb65d55645269c8cc501",
+    "source": "npm-package:@adhd/sox-cli@1.4.3",
+    "checksum": "sha256:9c0554338979314c8d689674d7844c426478a7f5d74bee5ed5f15782d289638f",
     "compatibility": {
       "host": ">=1.0.0 <2.0.0"
     },
-    "builtFromCommit": "ca6deba32a15ef2339cade30dfcd6cc3272d8d57"
+    "builtFromCommit": "f185d00756059ebd7fa171a22c6b426985775136"
   }
 ]
