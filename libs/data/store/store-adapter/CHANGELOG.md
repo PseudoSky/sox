@@ -1,5 +1,13 @@
 # @adhd/sox-store-adapter
 
+## 0.13.7
+
+### Patch Changes
+
+- 08f36cd: Turso's "Database snapshot is stale" is now classified as a concurrent conflict,
+  so retry loops absorb it. A `memory_write` under parallel load could fail with a
+  non-retryable `E_IO`.
+
 ## 0.13.6
 
 ### Patch Changes

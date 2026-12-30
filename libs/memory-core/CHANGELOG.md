@@ -1,5 +1,19 @@
 # @adhd/sox-memory-core
 
+## 0.15.2
+
+### Patch Changes
+
+- 16573f7: The store registry path follows HOME at call time instead of being fixed when
+  the module is first imported.
+- 18ca4f7: SIGHUP now shuts long-running processes down the way SIGTERM does, and an
+  enrich child is killed when its parent dies from an unhandled TERM, INT or HUP.
+- Updated dependencies [6e58ff7]
+- Updated dependencies [18ca4f7]
+- Updated dependencies [08f36cd]
+  - @adhd/sox-embedding-provider@0.6.6
+  - @adhd/sox-store-adapter@0.13.7
+
 ## 0.15.1
 
 ### Patch Changes

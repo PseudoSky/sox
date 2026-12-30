@@ -1,9 +1,12 @@
 {
   "name": "@adhd/sox-extension-blank",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "blank agent — empty system prompt, no tool restrictions, cheapest model per host",
   "private": true,
   "license": "MIT",
   "author": "sox-ecosystem",
-  "keywords": ["blank", "minimal"]
+  "keywords": [
+    "blank",
+    "minimal"
+  ]
 }

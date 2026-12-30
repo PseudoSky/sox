@@ -1,5 +1,11 @@
 # @adhd/sox-service-proxy
 
+## 0.6.3
+
+### Patch Changes
+
+- 927d126: Closing a backend no longer deletes a successor's socket on Linux, where the freed inode is reused.
+
 ## 0.6.2
 
 ### Patch Changes

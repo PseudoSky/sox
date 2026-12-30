@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.6.3
+
+### Patch Changes
+
+- 18ca4f7: SIGHUP now shuts long-running processes down the way SIGTERM does, and an
+  enrich child is killed when its parent dies from an unhandled TERM, INT or HUP.
+
 ## 1.6.2
 
 ### Patch Changes
