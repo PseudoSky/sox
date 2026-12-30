@@ -377,7 +377,8 @@ next operation re-applies §5 in full.
 - **Deploy trigger.** [`.github/workflows/release.yml`](../.github/workflows/release.yml) runs **on
   push to `main`**: with pending changesets, `@changesets/action` opens/updates a `Version Packages`
   PR; merging that PR publishes via `pnpm release:prepared` (clean-tree gate → portable registry →
-  build → `changeset publish`) and commits the regenerated `registry/index.json` back to `main`
+  build → `changeset publish`; a local run approves each publish by passkey,
+  [`PUBLISHING.md`](../PUBLISHING.md) §"Passkey approval") and commits the regenerated `registry/index.json` back to `main`
   ([`.github/workflows/release.yml`](../.github/workflows/release.yml) lines 1–16, 95–103).
 - **Rollback.** A published npm version can never be replaced and is not rolled back in place
   ([`PUBLISHING.md`](../PUBLISHING.md) §"Publish to PUBLIC npm (irreversible…)"). A bad release is

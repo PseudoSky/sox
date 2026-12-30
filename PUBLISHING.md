@@ -43,9 +43,79 @@ minor/major as usual. Precedent: the embedding funnel (`ServeBackendOptions.onCl
 ## Prerequisites
 
 - `npm login` — confirm `npm whoami` is a member of the `@adhd` scope.
-- 2FA enabled; use an **automation token** for CI (bypasses OTP). For local, have your authenticator.
+- Publishing is protected by the account's security key. Locally the release approves each publish itself
+  ([Passkey approval](#passkey-approval-local-publishes)); CI uses an npm **automation token**.
 - `pnpm install` (pnpm workspace, `pnpm@10.11.1`). **Run `pnpm install` after any package.json dep
   change** or `pnpm publish` will fail to resolve the `workspace:` protocol.
+
+---
+
+## Passkey approval (local publishes)
+
+npm asks for each publish to be approved on the web. Locally, the publish step of `pnpm release:prepared`
+(`tools/release-publish.mjs`) answers that link with a stored passkey through the published
+`@adhd/stealth-search` CLI (`stealth-search auth <link> --click <selector>`). Nothing is typed or clicked.
+
+**How it works**
+
+1. `node tools/release-publish.mjs --check` runs before anything is built. It requires the passkey store, an npm
+   session (`npm whoami`) and a CLI of at least the minimum version (`MIN_VERSION` in
+   `tools/npm-approval/cli.mjs`) whose `auth` has the flags the release uses.
+2. The CLI is installed from the npm registry into `${XDG_CACHE_HOME:-~/.cache}/sox-release/stealth-search`. It is
+   not a workspace dependency, and no local checkout is used. A cached copy that is new enough is reused.
+3. `changeset publish` runs with no terminal on stdin, so it keeps publishing in parallel. Inside each
+   `npm publish`, `tools/npm-approval/preload.cjs` receives npm's approval link and runs `auth`. The CLI answers one
+   approval at a time, so approvals queue while uploads run side by side.
+4. The CLI uses its default passkey store (`~/.adhd/stealth-browser/webauthn`), Chrome profile and CDP port. The
+   release registers nothing, never opens the store and never prints the approval link.
+
+With `CI` set all of this is off: the step is plain `changeset publish`, and npm uses its token.
+
+**One-time prerequisite: the captured passkey**
+
+The release reuses the npm passkey captured for the adhd repo's releases (adhd `PUBLISHING.md`, "Passkey approval").
+A machine that already publishes adhd has nothing to do. On a new machine, capture it once:
+
+```bash
+pnpm dlx @adhd/stealth-search auth https://www.npmjs.com/login --visibility foreground --timeout-ms 900000
+```
+
+In the window, sign in to npm, add a **security key** in the account's two-factor settings, finish every step, then
+close the window. The command reports `registered`. The browser profile must stay signed in to npm.
+
+**Commands**
+
+```bash
+node tools/release-publish.mjs --check     # can this machine approve a publish?
+node tools/release-publish.mjs --dry-run   # the same, then list what would publish; publishes nothing
+node tools/release-publish.mjs             # publish what is unpublished (the last step of release:prepared)
+```
+
+**Troubleshooting**
+
+A failed approval ends that publish with the reason and a next step, and stops the publishes still waiting for
+approval. Packages already published stay published. `release:prepared` has by then rewritten `registry/index.json`,
+so its clean-tree gate refuses a rerun: publish the rest with `node tools/release-publish.mjs`.
+
+| The release says | Do this |
+|---|---|
+| `Could not install @adhd/stealth-search@>=…` | That version is not on the registry (or the registry is unreachable). Release it from the adhd repo first. |
+| `has no usable auth command` | Publish a CLI release that has `auth`, delete the cache directory above, rerun. |
+| `No captured passkey` | Do the one-time capture above. |
+| `npm has no session` | `npm login`. |
+| `needs_action: the page needs a person` | Read the printed page title, hint and buttons. A password field means the profile is signed out: rerun the capture command and sign in. A renamed button: set `SOX_NPM_APPROVE_CLICK` to its selector. |
+| `the approval did not finish in time` | Look at the release's Chrome window; another program may be holding it. |
+| `signed, but npm did not accept the approval` | Check that npm still lists the security key. |
+| `no approval link` | `npm login`, and check the account approves publishing with a security key. |
+| `publish deadline` | Check the network and npm's status page. |
+
+| Variable | Default | Use |
+|---|---|---|
+| `SOX_NPM_APPROVE_CLICK` | npm's security-key button | CSS selector, if npm redesigns the page |
+| `SOX_NPM_APPROVE_TIMEOUT_MS` | 120000 | how long `auth` waits for the page to ask for the key |
+| `SOX_NPM_APPROVE_GRACE_MS` | 60000 | extra time before a stuck `auth` is killed (limit: twice the timeout plus this) |
+| `SOX_NPM_APPROVE_SETTLE_MS` | 180000 | how long npm has to accept a signed approval |
+| `SOX_NPM_PUBLISH_DEADLINE_MS` | 900000 | hard limit on one `npm publish` |
 
 ---
 
@@ -70,18 +140,20 @@ first makes a correct release look catastrophic.
 that matters:
 
 1. `assert-release-tree-clean` — refuses outright if the working tree has any tracked change.
-2. `release-consumers` — who breaks downstream (read-only).
-3. `build-index:publish` — portable `npm-package:` registry, for the CLI's embedded copy.
-4. `SOX_REGISTRY_PUBLISH=npm nx build sox` — rebuilds the CLI **and its `dist/index.js`**.
-5. `build-index:publish` **again** — re-hashes the CLI artifact step 4 just produced.
-6. `embed-registry` — re-embeds the final index into the CLI's sidecar (checksum-neutral).
-7. `changeset publish`.
+2. `release-publish --check` — local only: proves publishes can be approved
+   ([Passkey approval](#passkey-approval-local-publishes)).
+3. `release-consumers` — who breaks downstream (read-only).
+4. `build-index:publish` — portable `npm-package:` registry, for the CLI's embedded copy.
+5. `SOX_REGISTRY_PUBLISH=npm nx build sox` — rebuilds the CLI **and its `dist/index.js`**.
+6. `build-index:publish` **again** — re-hashes the CLI artifact step 5 just produced.
+7. `embed-registry` — re-embeds the final index into the CLI's sidecar (checksum-neutral).
+8. `release-publish` — `changeset publish`, approved by passkey locally.
 
-Steps 3–5 are not redundant. The CLI ships a bundled copy of the registry, so the index must exist
-*before* the CLI is built (step 3; skipping it is how `@adhd/sox-cli@1.2.1` shipped 31 `file://`
+Steps 4–6 are not redundant. The CLI ships a bundled copy of the registry, so the index must exist
+*before* the CLI is built (step 4; skipping it is how `@adhd/sox-cli@1.2.1` shipped 31 `file://`
 sources — PROD-BREAK-SOXCLI-121). But the `sox` row's own checksum covers the artifact that build
 then produces, so a single pre-build generation mints it from the **pre-rebuild** binary — stale
-against the very bytes being published, structurally, every release. Step 5 closes that.
+against the very bytes being published, structurally, every release. Step 6 closes that.
 
 **`pnpm release` no longer exists as a publish path.** It ran `changeset publish` with no rebuild
 and no index regeneration, so it published whatever stale `dist/` happened to be on disk. It now
@@ -150,8 +222,8 @@ pnpm changeset status                         # review pending bumps
 > expands to the full workspace task graph (486-541 tasks for a ~15-package changeset) and has
 > caused resource-contention failures. Use `nx affected` with an explicit `--base`.
 
-`changeset publish --dry-run` **DOES NOT EXIST** (`@changesets/cli@2.31.0` supports only
-`--tag`/`--otp`/`--no-git-tag`), so the publish set has to be proven two ways:
+`changeset publish --dry-run` **DOES NOT EXIST** (`@changesets/cli@2.31.0` has no such
+flag). `node tools/release-publish.mjs --dry-run` lists the publish set; prove it as well with:
 
 ```bash
 pnpm run cascade-plan                         # computes + cross-checks the exact republish set
@@ -248,7 +320,8 @@ Run from a clean checkout of `main` (a worktree bakes absolute paths); the regis
 by `release:prepared` below:
 
 ```bash
-npm whoami                                     # @adhd scope; automation/OTP ready
+npm whoami                                     # @adhd scope
+node tools/release-publish.mjs --check         # passkey approval ready
 
 # 1. VERSION — only now, with every gate above already green. This is the step
 #    the "Version Packages" PR performs in CI; locally you run it yourself.
@@ -269,7 +342,7 @@ npm rejects a republish of an existing version ("cannot publish over previously 
 versions"), leaving a partially-released cascade.
 
 If `changeset version` was already run (see the ordering warning above), the remaining half is just
-`pnpm install && pnpm exec changeset publish` — do not re-run `version`, and do not try to
+`pnpm install && node tools/release-publish.mjs` — do not re-run `version`, and do not try to
 re-satisfy the pre-flight gates.
 
 In CI this is automated by `.github/workflows/release.yml`: the "Version Packages" PR → on merge,
@@ -321,5 +394,6 @@ proof the bytes are on the registry. Verify against npm itself.
 | `check-publishable` reports an EXACT pin on an internal `@adhd/sox-*` dep | Change `workspace:*` → `workspace:^`. Exact pins freeze the dep while siblings float forward, resolving two copies of a stateful runtime (BUG-BACKLOG-TELEMETRY-001). |
 | `ERR_PNPM_CANNOT_RESOLVE_WORKSPACE_PROTOCOL` | Run `pnpm install` so the workspace dep is linked before `pnpm publish`. |
 | Registry `source` still `file://` after publish | Run `SOX_REGISTRY_PUBLISH=npm pnpm run build-index`. |
-| `EOTP` / `E401` | Provide OTP / `npm login` (confirm `@adhd` scope). |
+| `EPASSKEY` | A publish approval failed; see [Passkey approval](#passkey-approval-local-publishes). |
+| `EOTP` / `E401` | Locally: publish through `node tools/release-publish.mjs`, after `npm login` (confirm `@adhd` scope). CI: check the automation token. |
 | Some packages missing after `pnpm -r publish` to verdaccio | Parallel publish races verdaccio — publish per-package sequentially (the smoke script does this). |
