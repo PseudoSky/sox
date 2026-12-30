@@ -9,11 +9,13 @@ import { execFileSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
   chmodSync,
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { createServer, type Server } from 'node:http';
@@ -22,7 +24,6 @@ import { delimiter, dirname, join, resolve } from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 const ROOT = resolve(__dirname, '..');
-const LAUNCHER = join(ROOT, 'tools/release-publish.mjs');
 const CLI_NAME = '@adhd/stealth-search';
 const ROOT_TIMEOUT = 90_000;
 
@@ -121,7 +122,8 @@ class StubRegistry {
         ? send(200, { token: `otp-${id}` })
         : send(202, {}, { 'retry-after': '1' });
     }
-    if (path.startsWith('/tarball/')) {
+    // The registry's own layout: a frozen install derives the URL from name and version.
+    if (path.startsWith(`/${CLI_NAME}/-/`)) {
       const found = this.cliTarballs.find((t) => path.endsWith(`${t.version}.tgz`));
       if (!found) return send(404, {});
       res.writeHead(200, { 'content-type': 'application/octet-stream' });
@@ -137,7 +139,7 @@ class StubRegistry {
             version: t.version,
             bin: { 'stealth-search': 'bin/cli.js' },
             dist: {
-              tarball: `${this.url}/tarball/${t.version}.tgz`,
+              tarball: `${this.url}/${CLI_NAME}/-/stealth-search-${t.version}.tgz`,
               integrity: `sha512-${createHash('sha512').update(t.bytes).digest('base64')}`,
             },
           },
@@ -175,7 +177,7 @@ class StubRegistry {
 
 const registry = new StubRegistry();
 let scratch: string;
-let dirs: { home: string; cache: string; work: string; log: string; npmrc: string };
+let dirs: { home: string; cache: string; work: string; log: string; npmrc: string; repo: string };
 
 function write(path: string, content: string): void {
   mkdirSync(dirname(path), { recursive: true });
@@ -196,6 +198,44 @@ function tarball(version: string): Tarball {
   writeCliPackage(join(dir, 'package'), version);
   execFileSync('tar', ['-czf', 'cli.tgz', 'package'], { cwd: dir });
   return { version, bytes: readFileSync(join(dir, 'cli.tgz')) };
+}
+
+const launcher = () => join(dirs.repo, 'tools/release-publish.mjs');
+const lockDir = () => join(dirs.repo, 'tools/npm-approval/cli-lock');
+
+/** A copy of the launcher whose CLI lock names the stub registry's bytes for `locked`. */
+function checkout(locked: Tarball): void {
+  mkdirSync(join(dirs.repo, 'tools'), { recursive: true });
+  cpSync(join(ROOT, 'tools/release-publish.mjs'), launcher());
+  cpSync(join(ROOT, 'tools/npm-approval'), join(dirs.repo, 'tools/npm-approval'), { recursive: true });
+  symlinkSync(join(ROOT, 'node_modules'), join(dirs.repo, 'node_modules'));
+  const id = `${CLI_NAME}@${locked.version}`;
+  write(
+    join(lockDir(), 'package.json'),
+    JSON.stringify({ name: 'cli-lock', private: true, dependencies: { [CLI_NAME]: locked.version } }),
+  );
+  write(
+    join(lockDir(), 'pnpm-lock.yaml'),
+    [
+      "lockfileVersion: '9.0'",
+      'settings:',
+      '  autoInstallPeers: true',
+      '  excludeLinksFromLockfile: false',
+      'importers:',
+      '  .:',
+      '    dependencies:',
+      `      '${CLI_NAME}':`,
+      `        specifier: ${locked.version}`,
+      `        version: ${locked.version}`,
+      'packages:',
+      `  '${id}':`,
+      `    resolution: {integrity: sha512-${createHash('sha512').update(locked.bytes).digest('base64')}}`,
+      '    hasBin: true',
+      'snapshots:',
+      `  '${id}': {}`,
+      '',
+    ].join('\n'),
+  );
 }
 
 /** Where the launcher keeps its copy of the published CLI. */
@@ -235,7 +275,7 @@ interface Run {
 
 function release(args: string[] = [], extra: Record<string, string> = {}): Promise<Run> {
   return new Promise((done, fail) => {
-    const child = spawn(process.execPath, [LAUNCHER, ...args], {
+    const child = spawn(process.execPath, [launcher(), ...args], {
       cwd: dirs.work,
       env: environment(extra),
       stdio: ['ignore', 'pipe', 'pipe'],
@@ -303,9 +343,12 @@ beforeEach(() => {
     work: join(scratch, 'work'),
     log: join(scratch, 'cli.log'),
     npmrc: join(scratch, 'npmrc'),
+    repo: join(scratch, 'repo'),
   };
   registry.reset();
-  registry.cliTarballs = [tarball('0.1.1')];
+  const published = tarball('0.1.1');
+  registry.cliTarballs = [published];
+  checkout(published);
   write(dirs.npmrc, `//${new URL(registry.url).host}/:_authToken=fixture-token\n`);
   write(passkeys(), 'not a real store');
   mkdirSync(dirs.work, { recursive: true });
@@ -418,10 +461,18 @@ describe('failures are fast, explained and publish nothing', { timeout: ROOT_TIM
     await refused(await release(['--check']), '@adhd/stealth-search', 'Next step');
   });
 
-  it('CLI too old', async () => {
+  it('CLI whose published bytes differ from the lock', async () => {
     workspace(['a']);
-    registry.cliTarballs = [tarball('0.1.0')];
-    await refused(await release(['--check']), '0.1.1', 'Next step');
+    const swapped = tarball('0.1.1');
+    registry.cliTarballs = [{ version: '0.1.1', bytes: Buffer.concat([swapped.bytes, Buffer.from('x')]) }];
+    await refused(await release(['--check']), 'Wanted "sha512-', 'Next step');
+    expect(existsSync(installedCli())).toBe(false);
+  });
+
+  it('a lock that names a range instead of one version', async () => {
+    workspace(['a']);
+    write(join(lockDir(), 'package.json'), JSON.stringify({ dependencies: { [CLI_NAME]: '^0.1.1' } }));
+    await refused(await release(['--check']), 'not one exact version', 'Next step');
   });
 
   it('CLI without the auth command or its flags', async () => {
@@ -433,9 +484,18 @@ describe('failures are fast, explained and publish nothing', { timeout: ROOT_TIM
     );
   });
 
-  it('a stale cached CLI is replaced by a new enough one', async () => {
+  it('installs the locked version although the registry has a newer one', async () => {
     workspace(['a']);
-    writeCliPackage(installedCli(), '0.1.0');
+    registry.cliTarballs = [...registry.cliTarballs, tarball('0.9.0')];
+    const run = await release(['--check']);
+
+    expect(run.code).toBe(0);
+    expect(JSON.parse(readFileSync(join(installedCli(), 'package.json'), 'utf8')).version).toBe('0.1.1');
+  });
+
+  it.each(['0.1.0', '0.9.0'])('a cached %s is replaced by the locked version', async (cached) => {
+    workspace(['a']);
+    writeCliPackage(installedCli(), cached);
     const run = await release(['--check']);
 
     expect(run.code).toBe(0);
@@ -530,5 +590,28 @@ describe('wiring', () => {
     expect(steps.indexOf('node tools/release-publish.mjs --check')).toBe(1);
     expect(steps[steps.length - 1]).toBe('node tools/release-publish.mjs');
     expect(scripts['release:prepared']).not.toContain('changeset publish');
+  });
+});
+
+describe('the committed CLI lock', () => {
+  // The install runs outside this repository, where a different pnpm may be the default and reject the lockfile.
+  it('names the package manager that wrote the lockfile', () => {
+    const manifest = (path: string) => JSON.parse(readFileSync(join(ROOT, path), 'utf8'));
+    expect(manifest('tools/npm-approval/cli-lock/package.json').packageManager).toBe(
+      manifest('package.json').packageManager,
+    );
+  });
+
+  it('pins one exact version, with an integrity hash for every package under it', () => {
+    const dir = join(ROOT, 'tools/npm-approval/cli-lock');
+    const version = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')).dependencies[CLI_NAME];
+    const lock = readFileSync(join(dir, 'pnpm-lock.yaml'), 'utf8');
+    const packages = lock.slice(lock.indexOf('\npackages:'), lock.indexOf('\nsnapshots:'));
+    const entries = packages.match(/^  \S.*:$/gm) ?? [];
+
+    expect(version).toMatch(/^\d+\.\d+\.\d+$/);
+    expect(packages).toContain(`'${CLI_NAME}@${version}':`);
+    expect(entries.length).toBeGreaterThan(1);
+    expect(packages.match(/integrity: sha512-/g)).toHaveLength(entries.length);
   });
 });

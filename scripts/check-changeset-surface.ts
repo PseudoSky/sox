@@ -9,7 +9,9 @@
  * changeset into a version bump plus a CHANGELOG.md entry, so a diff is also
  * accepted when the local version is NOT on the registry AND the package's
  * CHANGELOG.md has a `## <version>` entry for it. Both halves are required, and
- * a registry lookup that fails never reaches this rule.
+ * a registry lookup that fails never reaches this rule. That entry explains only
+ * what existed when it was written, so shipped code must also be unchanged since
+ * the commit that added it (for a bundle, its workspace dependencies' too).
  *
  * Root cause this closes (SPEC-PKT-79 §1, BL-460): nothing in the toolchain reads
  * the shape a package is about to publish and asks "does a changeset explain this
@@ -111,6 +113,8 @@ const ciMode = hasFlag('ci');
 const probeTimeoutMs = Number(flagValue('probe-timeout-ms') ?? 15_000);
 
 interface Pkg {
+  dependencies?: Record<string, string>;
+  devDependencies?: Record<string, string>;
   name?: string;
   version?: string;
   private?: boolean;
@@ -187,6 +191,65 @@ function hasChangelogEntry(pkgRoot: string, version: string): boolean {
     return false;
   }
   return text.split(/\r?\n/).some((line) => line.trimEnd() === `## ${version}`);
+}
+
+// ── what changed after versioning ───────────────────────────────────────────
+/** Files whose edits put nothing new in a tarball's code. */
+const NOT_SHIPPED_CODE = [
+  /\.md$/,
+  /(^|\/)(package|project)\.json$/,
+  /\.(spec|test)\.[cm]?[jt]sx?$/,
+  /(^|\/)(__tests__|test-utils|test|tests|fixtures)\//,
+  /(^|\/)(vitest|eslint)[^/]*\.config\.[cm]?[jt]s$/,
+  /(^|\/)\.eslintrc[^/]*$/,
+];
+
+type Since = { ok: true; commit: string | null } | { ok: false; reason: string };
+
+function git(cwd: string, args: string[]): string | null {
+  const res = spawnSync('git', args, { cwd, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  return res.status === 0 ? res.stdout : null;
+}
+
+/**
+ * The commit that first added `## <version>` to the package's CHANGELOG.md, or
+ * `null` while that entry is still uncommitted (nothing can have landed after it).
+ */
+function versioningCommit(pkgRoot: string, version: string): Since {
+  const shallow = git(pkgRoot, ['rev-parse', '--is-shallow-repository']);
+  if (shallow === null) return { ok: false, reason: 'not a git checkout' };
+  // In a shallow clone the boundary commit appears to add every line.
+  if (shallow.trim() !== 'false') return { ok: false, reason: 'shallow clone; fetch the full history' };
+  const escaped = version.replace(/[.+]/g, '\\$&');
+  const log = git(pkgRoot, ['log', '--format=%H', `-G^## ${escaped}[[:space:]]*$`, '--', 'CHANGELOG.md']);
+  if (log === null) return { ok: false, reason: 'git log failed' };
+  return { ok: true, commit: log.trim().split('\n').filter(Boolean).pop() ?? null };
+}
+
+/** Shipped code under `dir` that differs from `commit`, committed or not. */
+function codeChangedSince(dir: string, commit: string): string[] | null {
+  const tracked = git(dir, ['diff', '--name-only', '--relative', commit, '--', '.']);
+  const untracked = git(dir, ['ls-files', '--others', '--exclude-standard', '--', '.']);
+  if (tracked === null || untracked === null) return null;
+  return [...new Set(`${tracked}\n${untracked}`.split('\n').filter(Boolean))]
+    .filter((file) => !NOT_SHIPPED_CODE.some((pattern) => pattern.test(file)))
+    .map((file) => path.relative(root, path.join(dir, file)));
+}
+
+/** Directories of the publishable packages a bundle inlines, transitively. */
+function inlinedPackages(name: string, all: Map<string, string>): Map<string, string> {
+  const found = new Map<string, string>();
+  const walk = (dir: string): void => {
+    const pkg = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')) as Pkg;
+    for (const dep of Object.keys({ ...pkg.dependencies, ...pkg.devDependencies })) {
+      const depDir = all.get(dep);
+      if (depDir === undefined || dep === name || found.has(dep)) continue;
+      found.set(dep, depDir);
+      walk(depDir);
+    }
+  };
+  walk(all.get(name) as string);
+  return found;
 }
 
 // ── local dist walk ─────────────────────────────────────────────────────────
@@ -400,6 +463,7 @@ async function main(): Promise<void> {
   }
 
   const pending = pendingChangesetPackages();
+  const packageDirs = new Map(publishablePkgs.map((p) => [p.name, p.dir]));
 
   for (const p of withDist) {
     checked++;
@@ -467,6 +531,35 @@ async function main(): Promise<void> {
       !Object.hasOwn(packument.versions ?? {}, p.version) &&
       hasChangelogEntry(p.dir, p.version)
     ) {
+      // The entry explains only what existed when it was written.
+      const since = versioningCommit(p.dir, p.version);
+      if (!since.ok) {
+        errors.push(
+          `UNVERIFIABLE: "${p.name}" — ${p.version} is versioned but not published, and what landed after ` +
+            `versioning cannot be determined: ${since.reason}.`,
+        );
+        continue;
+      }
+      if (since.commit !== null) {
+        const dirs = [p.dir];
+        // A bundle ships its workspace dependencies inside its own dist/.
+        if (surface.via === 'schema') {
+          for (const [dep, dir] of inlinedPackages(p.name, packageDirs)) if (!pending.has(dep)) dirs.push(dir);
+        }
+        const changed = dirs.map((dir) => codeChangedSince(dir, since.commit as string));
+        if (changed.some((files) => files === null)) {
+          errors.push(`UNVERIFIABLE: "${p.name}" — git could not list changes since ${since.commit}.`);
+          continue;
+        }
+        const late = changed.flatMap((files) => files ?? []);
+        if (late.length > 0) {
+          errors.push(
+            `"${p.name}": code changed after ${p.version} was versioned (${since.commit.slice(0, 8)}) and no ` +
+              `changeset records it: ${late.join(', ')}. Add a .changeset/*.md and run \`changeset version\` again.`,
+          );
+          continue;
+        }
+      }
       notes.push(
         `"${p.name}": ${surfaceLabel} differs from published ${latest} (${diffFiles.join(', ')}) — ` +
           `${p.version} is not yet published and CHANGELOG.md records it.`,

@@ -1,0 +1,10 @@
+{
+  "name": "sox-release-approval-cli",
+  "version": "0.0.0",
+  "private": true,
+  "description": "What answers npm's approval with the passkey. Every dependency is locked; the release installs it frozen.",
+  "dependencies": {
+    "@adhd/stealth-search": "0.1.1"
+  },
+  "packageManager": "pnpm@10.11.1"
+}

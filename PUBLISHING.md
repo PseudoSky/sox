@@ -59,10 +59,12 @@ npm asks for each publish to be approved on the web. Locally, the publish step o
 **How it works**
 
 1. `node tools/release-publish.mjs --check` runs before anything is built. It requires the passkey store, an npm
-   session (`npm whoami`) and a CLI of at least the minimum version (`MIN_VERSION` in
-   `tools/npm-approval/cli.mjs`) whose `auth` has the flags the release uses.
+   session (`npm whoami`) and the locked CLI, whose `auth` has the flags the release uses.
 2. The CLI is installed from the npm registry into `${XDG_CACHE_HOME:-~/.cache}/sox-release/stealth-search`. It is
-   not a workspace dependency, and no local checkout is used. A cached copy that is new enough is reused.
+   not a workspace dependency, and no local checkout is used. It signs with your passkey, so
+   `tools/npm-approval/cli-lock/` pins it and every dependency under it, with integrity hashes, and the install is
+   frozen. To move to another version, set it exactly in `cli-lock/package.json`, run
+   `pnpm install --lockfile-only --ignore-workspace` in that directory, review the lockfile diff and commit both.
 3. `changeset publish` runs with no terminal on stdin, so it keeps publishing in parallel. Inside each
    `npm publish`, `tools/npm-approval/preload.cjs` receives npm's approval link and runs `auth`. The CLI answers one
    approval at a time, so approvals queue while uploads run side by side.
@@ -99,7 +101,7 @@ so its clean-tree gate refuses a rerun: publish the rest with `node tools/releas
 
 | The release says | Do this |
 |---|---|
-| `Could not install @adhd/stealth-search@>=…` | That version is not on the registry (or the registry is unreachable). Release it from the adhd repo first. |
+| `Could not install the locked @adhd/stealth-search@…` | The registry is unreachable, or what it serves does not match the lock. |
 | `has no usable auth command` | Publish a CLI release that has `auth`, delete the cache directory above, rerun. |
 | `No captured passkey` | Do the one-time capture above. |
 | `npm has no session` | `npm login`. |
@@ -130,7 +132,7 @@ red — not because anything is wrong, but because the evidence they read no lon
 |---|---|
 | `changeset status` | exits **1** — "packages have been changed but no changesets were found" |
 | `cascade-plan` | **FAIL** — "could not cross-check against changeset status" / "static-graph closure and changesets-computed closure disagree" |
-| `check-changeset-surface` | passes a changed surface only when the local version is not on npm **and** `CHANGELOG.md` has its `## <version>` entry |
+| `check-changeset-surface` | passes a changed surface only when the local version is not on npm, `CHANGELOG.md` has its `## <version>` entry, **and** no shipped code changed since that entry was committed (for a bundle, its workspace dependencies too) |
 
 **Never run `changeset version` EARLY** — before every gate above has passed. It is the ordering
 that matters, not the invocation: `version` consumes the evidence the gates read, so running it
@@ -287,7 +289,8 @@ exactly what you intend **before** opening the one-way door.
 ### A `check-changeset-surface` FAIL is not automatically a publish hazard
 
 The gate fails for a changed surface unless a pending changeset names the package, or the local
-version is unpublished and `CHANGELOG.md` has its entry. A registry lookup error also fails it.
+version is unpublished and `CHANGELOG.md` has its entry. Code committed after `changeset version` fails it too (add a
+changeset and version again), as does a shallow clone, where that cannot be checked, or a registry lookup error.
 The two remaining cases look alike in the output and have opposite urgency:
 
 - **Version bumped, no CHANGELOG entry** → the package *will* ship. Real hazard: it is about to
