@@ -314,6 +314,11 @@ Schema version **1**. Each edit appends one dated entry; entries are never rewri
   body; no commit resulted from the rejected attempts. Not pushed. Policy revision read from `main`
   @ `b53ef491`.
 
+- **2026-12-30 — described local publish approval.** *Reason:* the publish step of
+  `pnpm release:prepared` now runs `tools/release-publish.mjs`. §8 "Deploy trigger" says that a local
+  run approves each publish by passkey ([`PUBLISHING.md`](../PUBLISHING.md) §"Passkey approval").
+  No rule changed.
+
 ## 7. Break-glass
 
 A break-glass bypass is permitted **only** for a genuine emergency, **only** with explicit
@@ -407,8 +412,3 @@ next operation re-applies §5 in full.
   under §5's three-part predicate (empty `git status --porcelain`, unlocked, tip an ancestor of
   `main`) with the safe `git branch -d`; no `--force`, `-D`, or §7 break-glass. Not pushed. Policy
   revision read from `main` @ `de4a8fe4`.
-
-- **2026-12-30 — described local publish approval.** *Reason:* the publish step of
-  `pnpm release:prepared` now runs `tools/release-publish.mjs`. §8 "Deploy trigger" says that a local
-  run approves each publish by passkey ([`PUBLISHING.md`](../PUBLISHING.md) §"Passkey approval").
-  No rule changed.
