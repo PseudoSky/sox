@@ -32,6 +32,7 @@
       "cache": true,
       "inputs": [
         "{projectRoot}/src/**/*.ts",
+        "{projectRoot}/package.json",
         "{projectRoot}/src/executors/**/*.json",
         "{projectRoot}/tsconfig.lib.json",
         "{projectRoot}/executors.json"

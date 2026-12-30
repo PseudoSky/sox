@@ -22,7 +22,8 @@
  *   6. registry unreachable                            → exit 1, UNVERIFIABLE (fail-closed)
  */
 
-import { spawn } from 'node:child_process';
+import { spawn, execFileSync } from 'node:child_process';
+import { machineLocalPaths } from './machine-local-paths.js';
 import * as fs from 'node:fs';
 import * as http from 'node:http';
 import * as os from 'node:os';
@@ -233,5 +234,110 @@ describe('check-publishable — exact-pin rule', () => {
     expect(out).not.toContain('EXACT pin');
     expect(out).toContain('check-publishable: OK');
     expect(code).toBe(0);
+  }, 60_000);
+});
+
+const consumer = (repo: string) => ({ sox: { externalConsumers: [{ name: 'x', repo }] } });
+
+describe('check-publishable — machine-local path rule', () => {
+  it('FAILS for a stale dist/package.json that would ship beside a clean source manifest', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'check-publishable-dist-'));
+    tempRoots.push(root);
+    fs.mkdirSync(path.join(root, 'libs/one/dist'), { recursive: true });
+    const base = { name: '@adhd/sox-fixture-one', version: '1.0.0', engines: { node: '>=20' } };
+    fs.writeFileSync(path.join(root, 'libs/one/package.json'), JSON.stringify(base));
+    fs.writeFileSync(path.join(root, 'libs/one/dist/package.json'), JSON.stringify({ ...base, ...consumer('/Users/s/x') }));
+
+    const { code, out } = await run(root, ['--registry', await startFixtureRegistry({})]);
+
+    expect(out).toContain('libs/one/dist/package.json: sox.externalConsumers.0.repo');
+    expect(code).toBe(1);
+  }, 60_000);
+
+  it('this repository: no published source manifest holds a machine-local path', () => {
+    const files = execFileSync('git', ['ls-files', '--', '*package.json'], { cwd: REPO_ROOT, encoding: 'utf8' });
+    const found = files
+      .split('\n')
+      .filter((f) => /^(libs|apps|extensions|packages|tools)\//.test(f))
+      .flatMap((f) => {
+        const manifest = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, f), 'utf8')) as { private?: boolean };
+        if (manifest.private === true) return [];
+        return machineLocalPaths(manifest).map((hit) => `${f}: ${hit.field} = ${hit.value}`);
+      });
+
+    expect(found).toEqual([]);
+  });
+
+  // atomic-tsc writes dist/package.json, which ships in the tarball. A cached
+  // build whose inputs omit package.json restores the previous manifest.
+  it('this repository: every build that writes dist/package.json is keyed on package.json', () => {
+    const files = execFileSync('git', ['ls-files', '--', '*project.json'], { cwd: REPO_ROOT, encoding: 'utf8' });
+    const stale = files
+      .split('\n')
+      .filter(Boolean)
+      .filter((f) => {
+        const build = (
+          JSON.parse(fs.readFileSync(path.join(REPO_ROOT, f), 'utf8')) as {
+            targets?: { build?: { executor?: string; inputs?: unknown[] } };
+          }
+        ).targets?.build;
+        if (!build?.executor?.endsWith(':atomic-tsc') || !build.inputs) return false;
+        // The named sets `default` and `production` cover the whole project root.
+        return !build.inputs.some(
+          (i) => i === 'default' || i === 'production' || i === '{projectRoot}/package.json',
+        );
+      });
+
+    expect(stale).toEqual([]);
+  });
+
+  /** One published package whose manifest is `extra` on top of a clean base. */
+  async function gate(extra: Record<string, unknown>, dir = 'libs/one'): Promise<{ code: number; out: string }> {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'check-publishable-paths-'));
+    tempRoots.push(root);
+    const full = path.join(root, dir, 'package.json');
+    fs.mkdirSync(path.dirname(full), { recursive: true });
+    const base = { name: '@adhd/sox-fixture-one', version: '1.0.0', engines: { node: '>=20' } };
+    fs.writeFileSync(full, JSON.stringify({ ...base, ...extra }));
+    return run(root, ['--registry', await startFixtureRegistry({})]);
+  }
+
+  it.each(['/Users/someone/dev/adhd', '/home/runner/work', '~/dev/adhd', 'C:\\dev\\adhd', 'file:///Users/someone/x.tgz'])(
+    'FAILS, naming the manifest and the field, for %s',
+    async (local) => {
+      const { code, out } = await gate(consumer(local));
+
+      expect(out).toContain('libs/one/package.json: sox.externalConsumers.0.repo');
+      expect(code).toBe(1);
+    },
+    60_000,
+  );
+
+  it('FAILS for a published package outside the @adhd/sox- scope too', async () => {
+    const { code, out } = await gate({ name: 'other-package', ...consumer('/Users/someone/x') });
+
+    expect(out).toContain('machine-local path');
+    expect(code).toBe(1);
+  }, 60_000);
+
+  it('FAILS for a path embedded in a script command', async () => {
+    const { code, out } = await gate({ scripts: { postinstall: 'node /Users/someone/x.js' } });
+
+    expect(out).toContain('scripts.postinstall');
+    expect(code).toBe(1);
+  }, 60_000);
+
+  it('PASSES owner/name, relative paths, URLs and a private package', async () => {
+    const ok = await gate({
+      ...consumer('PseudoSky/adhd'),
+      main: './dist/index.js',
+      homepage: 'https://github.com/PseudoSky/sox/tree/main/libs/home/x',
+      exports: { './package.json': './package.json' },
+    });
+    const priv = await gate({ private: true, ...consumer('/Users/someone/x') });
+
+    expect(ok.out).toContain('check-publishable: OK');
+    expect(ok.code).toBe(0);
+    expect(priv.code).toBe(0);
   }, 60_000);
 });

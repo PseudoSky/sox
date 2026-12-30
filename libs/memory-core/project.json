@@ -26,6 +26,7 @@
       "dependsOn": ["^build", "build-testing"],
       "inputs": [
         "{projectRoot}/src/**/*.ts",
+        "{projectRoot}/package.json",
         "{projectRoot}/tsconfig.lib.json"
       ]
     },

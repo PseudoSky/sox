@@ -142,18 +142,19 @@ that matters:
 1. `assert-release-tree-clean` — refuses outright if the working tree has any tracked change.
 2. `release-publish --check` — local only: proves publishes can be approved
    ([Passkey approval](#passkey-approval-local-publishes)).
-3. `release-consumers` — who breaks downstream (read-only).
-4. `build-index:publish` — portable `npm-package:` registry, for the CLI's embedded copy.
-5. `SOX_REGISTRY_PUBLISH=npm nx build sox` — rebuilds the CLI **and its `dist/index.js`**.
-6. `build-index:publish` **again** — re-hashes the CLI artifact step 5 just produced.
-7. `embed-registry` — re-embeds the final index into the CLI's sidecar (checksum-neutral).
-8. `release-publish` — `changeset publish`, approved by passkey locally.
+3. `check-publishable` — refuses a manifest that would 404 on install or ships a machine-local path.
+4. `release-consumers` — who breaks downstream (read-only).
+5. `build-index:publish` — portable `npm-package:` registry, for the CLI's embedded copy.
+6. `SOX_REGISTRY_PUBLISH=npm nx build sox` — rebuilds the CLI **and its `dist/index.js`**.
+7. `build-index:publish` **again** — re-hashes the CLI artifact step 6 just produced.
+8. `embed-registry` — re-embeds the final index into the CLI's sidecar (checksum-neutral).
+9. `release-publish` — `changeset publish`, approved by passkey locally.
 
-Steps 4–6 are not redundant. The CLI ships a bundled copy of the registry, so the index must exist
-*before* the CLI is built (step 4; skipping it is how `@adhd/sox-cli@1.2.1` shipped 31 `file://`
+Steps 5–7 are not redundant. The CLI ships a bundled copy of the registry, so the index must exist
+*before* the CLI is built (step 5; skipping it is how `@adhd/sox-cli@1.2.1` shipped 31 `file://`
 sources — PROD-BREAK-SOXCLI-121). But the `sox` row's own checksum covers the artifact that build
 then produces, so a single pre-build generation mints it from the **pre-rebuild** binary — stale
-against the very bytes being published, structurally, every release. Step 6 closes that.
+against the very bytes being published, structurally, every release. Step 7 closes that.
 
 **`pnpm release` no longer exists as a publish path.** It ran `changeset publish` with no rebuild
 and no index regeneration, so it published whatever stale `dist/` happened to be on disk. It now
