@@ -1930,6 +1930,9 @@ export async function clusterStore(
               }
             : null;
         if (result.clusters.length > 0) {
+          // Immediate: the transaction reads the prior communities before it
+          // writes. Deferred, another connection could commit in between and
+          // the first write would fail with "Database snapshot is stale".
           await adapter.transaction(async (tx) => {
             await materializeClusters(adapter, result.clusters, { scope: 'global', storeKey });
             const attempt = okAttempt();
@@ -1941,7 +1944,7 @@ export async function clusterStore(
               traceLedgerWriteFailure(attempt, err);
               ledgerWritten = true; // traced; do not retry outside the transaction
             }
-          });
+          }, { mode: 'immediate' });
         }
         if (!ledgerWritten) {
           const attempt = okAttempt();
@@ -2284,6 +2287,7 @@ export async function clusterSubset(
   let persisted = false;
   if (opts.persist && !result.degraded) {
     const filterRepr = opts.filter ?? opts.restrict?.sql ?? null;
+    // Immediate for the same reason as the global pass: it reads before it writes.
     await adapter.transaction(async () => {
       await materializeClusters(adapter, result.clusters, {
         scope: 'subset',
@@ -2294,7 +2298,7 @@ export async function clusterSubset(
       if (result.clusters.length === 0) {
         await materializeLensMarker(adapter, provenanceHash, filterRepr);
       }
-    });
+    }, { mode: 'immediate' });
     persisted = true;
   }
 
