@@ -64,6 +64,13 @@ function publish(extraEnv, stdio) {
   });
 }
 
+/** The release log's record of what the passkey approved. */
+function report(file) {
+  const approvals = existsSync(file) ? readFileSync(file, 'utf8').split('\n').filter(Boolean) : [];
+  console.log(`release: publishes approved by passkey: ${approvals.length}`);
+  for (const line of new Set(approvals)) console.log(`release:   ${line}`);
+}
+
 async function main(args) {
   // Arguments are not echoed: one could be a one-time code.
   if (args.length > 1 || (args[0] && !['--check', '--dry-run'].includes(args[0]))) {
@@ -100,6 +107,7 @@ async function main(args) {
       ['ignore', 'inherit', 'inherit'],
     );
   } finally {
+    report(join(runDir, 'approvals'));
     rmSync(runDir, { recursive: true, force: true });
   }
 }

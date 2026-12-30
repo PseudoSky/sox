@@ -17,7 +17,7 @@ const LOCK_DIR = fileURLToPath(new URL('./cli-lock/', import.meta.url));
 const LOCK_FILES = ['package.json', 'pnpm-lock.yaml'];
 /** The one version the release runs; cli-lock/package.json is where it is changed. */
 export const CLI_VERSION = JSON.parse(readFileSync(join(LOCK_DIR, 'package.json'), 'utf8')).dependencies[CLI_PACKAGE];
-const REQUIRED_FLAGS = ['--url', '--click', '--timeout-ms'];
+const REQUIRED_FLAGS = ['--url', '--click', '--check', '--check-label', '--timeout-ms'];
 
 export class PreflightError extends Error {
   constructor(problem, nextStep) {

@@ -32,7 +32,7 @@ const STUB_CLI = `#!/usr/bin/env node
 const fs = require('node:fs');
 const args = process.argv.slice(2);
 if (args.includes('--help')) {
-  const flags = process.env.STUB_HELP ?? '--url <string> (required)\\n  --click <string>\\n  --timeout-ms <number>';
+  const flags = process.env.STUB_HELP ?? '--url <string> (required)\\n  --click <string>\\n  --check <string>\\n  --check-label <string>\\n  --timeout-ms <number>';
   console.log('stealth-search auth\\n\\nOperation flags:\\n  ' + flags);
   process.exit(0);
 }
@@ -52,7 +52,7 @@ const done = (outcome, extra) => console.log(JSON.stringify({ outcome, finalUrl:
     process.exit(81);
   }
   await fetch(url, { method: 'POST' });
-  done('signed');
+  done('signed', process.env.STUB_CHECKBOX ? { checkbox: process.env.STUB_CHECKBOX } : {});
 })();
 `;
 
@@ -346,7 +346,7 @@ beforeEach(() => {
     repo: join(scratch, 'repo'),
   };
   registry.reset();
-  const published = tarball('0.1.1');
+  const published = tarball('0.1.2');
   registry.cliTarballs = [published];
   checkout(published);
   write(dirs.npmrc, `//${new URL(registry.url).host}/:_authToken=fixture-token\n`);
@@ -363,6 +363,7 @@ describe('local release approval', { timeout: ROOT_TIMEOUT }, () => {
     expect(run.output).toContain('packages published successfully');
     expect(run.code).toBe(0);
     expect(registry.published).toEqual(['@fixture/a']);
+    expect(run.output).toContain('release: publishes approved by passkey: 1');
     expect(existsSync(join(installedCli(), 'bin/cli.js'))).toBe(true);
     const [call] = calls();
     expect(call?.args[0]).toBe('auth');
@@ -370,6 +371,11 @@ describe('local release approval', { timeout: ROOT_TIMEOUT }, () => {
     expect(call?.args.slice(2)).toEqual([
       '--click',
       '#main > div:nth-of-type(2) > section:nth-of-type(1) > div:nth-of-type(1) > button:nth-of-type(1)',
+      // Ticks npm's "do not challenge again" box, so later publishes in the window need no approval.
+      '--check',
+      '#cooldownOptin_didOptForCooldown',
+      '--check-label',
+      'Do not challenge',
       '--timeout-ms',
       '120000',
     ]);
@@ -412,6 +418,20 @@ describe('local release approval', { timeout: ROOT_TIMEOUT }, () => {
 
     expect(run.code).toBe(0);
     expect(calls()[0]?.args).toContain('#other');
+  });
+
+  it('takes overrides for the cooldown checkbox and reports what the CLI did with it', async () => {
+    workspace(['a']);
+    const run = await release([], {
+      SOX_NPM_APPROVE_CHECK: '#other-box',
+      SOX_NPM_APPROVE_CHECK_LABEL: 'Remember me',
+      STUB_CHECKBOX: 'checked',
+    });
+
+    expect(run.code).toBe(0);
+    expect(calls()[0]?.args).toEqual(expect.arrayContaining(['#other-box', 'Remember me']));
+    expect(run.output).toContain('release: publishes approved by passkey: 1');
+    expect(run.output).toContain('release:   cooldown checkbox: checked');
   });
 
   it('refuses a one-time code', async () => {
@@ -463,15 +483,15 @@ describe('failures are fast, explained and publish nothing', { timeout: ROOT_TIM
 
   it('CLI whose published bytes differ from the lock', async () => {
     workspace(['a']);
-    const swapped = tarball('0.1.1');
-    registry.cliTarballs = [{ version: '0.1.1', bytes: Buffer.concat([swapped.bytes, Buffer.from('x')]) }];
+    const swapped = tarball('0.1.2');
+    registry.cliTarballs = [{ version: '0.1.2', bytes: Buffer.concat([swapped.bytes, Buffer.from('x')]) }];
     await refused(await release(['--check']), 'Wanted "sha512-', 'Next step');
     expect(existsSync(installedCli())).toBe(false);
   });
 
   it('a lock that names a range instead of one version', async () => {
     workspace(['a']);
-    write(join(lockDir(), 'package.json'), JSON.stringify({ dependencies: { [CLI_NAME]: '^0.1.1' } }));
+    write(join(lockDir(), 'package.json'), JSON.stringify({ dependencies: { [CLI_NAME]: '^0.1.2' } }));
     await refused(await release(['--check']), 'not one exact version', 'Next step');
   });
 
@@ -490,7 +510,7 @@ describe('failures are fast, explained and publish nothing', { timeout: ROOT_TIM
     const run = await release(['--check']);
 
     expect(run.code).toBe(0);
-    expect(JSON.parse(readFileSync(join(installedCli(), 'package.json'), 'utf8')).version).toBe('0.1.1');
+    expect(JSON.parse(readFileSync(join(installedCli(), 'package.json'), 'utf8')).version).toBe('0.1.2');
   });
 
   it.each(['0.1.0', '0.9.0'])('a cached %s is replaced by the locked version', async (cached) => {
@@ -499,7 +519,7 @@ describe('failures are fast, explained and publish nothing', { timeout: ROOT_TIM
     const run = await release(['--check']);
 
     expect(run.code).toBe(0);
-    expect(JSON.parse(readFileSync(join(installedCli(), 'package.json'), 'utf8')).version).toBe('0.1.1');
+    expect(JSON.parse(readFileSync(join(installedCli(), 'package.json'), 'utf8')).version).toBe('0.1.2');
   });
 
   it('no captured passkey', async () => {

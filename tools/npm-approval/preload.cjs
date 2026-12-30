@@ -7,13 +7,16 @@
  * buffers the link until it exits, and it never exits while the link is unanswered.
  */
 const { spawn } = require('node:child_process');
-const { existsSync, writeFileSync, writeSync } = require('node:fs');
+const { appendFileSync, existsSync, writeFileSync, writeSync } = require('node:fs');
 const { basename, join } = require('node:path');
 
 const TITLE = 'Authenticate your account at';
 // npm's security-key page needs this button pressed before it asks for the key.
 const DEFAULT_CLICK =
   '#main > div:nth-of-type(2) > section:nth-of-type(1) > div:nth-of-type(1) > button:nth-of-type(1)';
+// npm's "do not challenge again for a while" box: ticked before the key answers, so one approval covers the release.
+const DEFAULT_CHECK = '#cooldownOptin_didOptForCooldown';
+const DEFAULT_CHECK_LABEL = 'Do not challenge';
 const BUSY_EXIT = 81;
 const NEXT = 'Then publish what is left with `node tools/release-publish.mjs` (PUBLISHING.md, "Passkey approval").';
 
@@ -31,6 +34,8 @@ function install(env) {
   // Set by the first failed approval: the other publishes of this release stop instead of repeating it.
   const marker = join(env.SOX_APPROVAL_RUN_DIR, 'approval-failed');
   let child = null;
+  // Set once the key answered; recorded only if npm then finishes the publish.
+  let signed = null;
   let asked = false;
   let link = '';
 
@@ -56,7 +61,11 @@ function install(env) {
     () => fail(`npm did not finish within the ${deadline} ms publish deadline.`, `Next step: check the network and npm status. ${NEXT}`),
     deadline,
   ).unref();
-  process.on('exit', () => child && child.kill('SIGKILL'));
+  process.on('exit', (code) => {
+    if (child) child.kill('SIGKILL');
+    // changesets swallows npm's output, so the launcher reports approvals from this file.
+    if (code === 0 && signed) appendFileSync(join(env.SOX_APPROVAL_RUN_DIR, 'approvals'), `${signed}\n`);
+  });
 
   process.on('input', (level) => {
     if (level !== 'read') return;
@@ -92,7 +101,13 @@ function install(env) {
     const childEnv = { ...env, NODE_OPTIONS: env.SOX_APPROVAL_NODE_OPTIONS || '' };
     child = spawn(
       process.execPath,
-      [env.SOX_APPROVAL_CLI, 'auth', url, '--click', env.SOX_NPM_APPROVE_CLICK || DEFAULT_CLICK, '--timeout-ms', String(timeout)],
+      [
+        env.SOX_APPROVAL_CLI, 'auth', url,
+        '--click', env.SOX_NPM_APPROVE_CLICK || DEFAULT_CLICK,
+        '--check', env.SOX_NPM_APPROVE_CHECK || DEFAULT_CHECK,
+        '--check-label', env.SOX_NPM_APPROVE_CHECK_LABEL || DEFAULT_CHECK_LABEL,
+        '--timeout-ms', String(timeout),
+      ],
       { stdio: ['ignore', 'pipe', 'pipe'], env: childEnv },
     );
     let out = '';
@@ -123,6 +138,8 @@ function install(env) {
         );
       }
       if (result.outcome === 'signed') {
+        // The CLI's own word for what it did with the box; a missing box does not fail the approval.
+        signed = `cooldown checkbox: ${redact(String(result.checkbox || 'not reported'))}`;
         // `signed` means the browser answered the page, not that npm took the answer.
         setTimeout(
           () =>

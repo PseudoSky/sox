@@ -9,8 +9,8 @@ importers:
   .:
     dependencies:
       '@adhd/stealth-search':
-        specifier: 0.1.1
-        version: 0.1.1(zod@4.6.7)
+        specifier: 0.1.2
+        version: 0.1.2(zod@4.6.7)
 
 packages:
 
@@ -62,8 +62,8 @@ packages:
     resolution: {integrity: sha512-vm2T7cYg+hsPmY9ITR9vDYpUVZmwq1Vv2UwUKv/GAaQBoQguDxn6e4DhoESCSpOmYrButO+OpzCRuzssphRMKA==}
     engines: {node: '>=22.5'}
 
-  '@adhd/stealth-search@0.1.1':
-    resolution: {integrity: sha512-oTy7q6/0f3ARE391k16LoSWjIievu5zBftofdbhvKrj/1cJ2qchnhtG+FQ5ZUh56gQozk3BSb/1oLmmoWqVG2g==}
+  '@adhd/stealth-search@0.1.2':
+    resolution: {integrity: sha512-Z7IkyKA1Lup732AlLL+dlGHW6Qw+kqRX0sp9VxQbm2b97dHEMBQt+hsX0y8Qt+vZe5MuzannYClO2N2SUjMCSA==}
     engines: {node: '>=22.5'}
     hasBin: true
 
@@ -1186,7 +1186,7 @@ snapshots:
       wreq-js: 3.3.0
       xpath: 0.0.34
 
-  '@adhd/stealth-search@0.1.1(zod@4.6.7)':
+  '@adhd/stealth-search@0.1.2(zod@4.6.7)':
     dependencies:
       '@adhd/apigen-core-client': 0.3.7
       '@adhd/apigen-engine-naming': 0.2.8

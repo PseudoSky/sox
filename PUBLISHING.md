@@ -54,7 +54,9 @@ minor/major as usual. Precedent: the embedding funnel (`ServeBackendOptions.onCl
 
 npm asks for each publish to be approved on the web. Locally, the publish step of `pnpm release:prepared`
 (`tools/release-publish.mjs`) answers that link with a stored passkey through the published
-`@adhd/stealth-search` CLI (`stealth-search auth <link> --click <selector>`). Nothing is typed or clicked.
+`@adhd/stealth-search` CLI (`stealth-search auth <link> --click <selector> --check <selector>`), which also ticks npm's "do not challenge
+again" box. Nothing is typed or clicked by hand. The run ends with `release: publishes approved by passkey: <n>` and what
+happened to the box; `0` means npm asked for no approval.
 
 **How it works**
 
@@ -114,6 +116,8 @@ so its clean-tree gate refuses a rerun: publish the rest with `node tools/releas
 | Variable | Default | Use |
 |---|---|---|
 | `SOX_NPM_APPROVE_CLICK` | npm's security-key button | CSS selector, if npm redesigns the page |
+| `SOX_NPM_APPROVE_CHECK` | npm's cooldown checkbox | CSS selector of the box ticked before the key answers |
+| `SOX_NPM_APPROVE_CHECK_LABEL` | `Do not challenge` | label text the CLI uses to find the box |
 | `SOX_NPM_APPROVE_TIMEOUT_MS` | 120000 | how long `auth` waits for the page to ask for the key |
 | `SOX_NPM_APPROVE_GRACE_MS` | 60000 | extra time before a stuck `auth` is killed (limit: twice the timeout plus this) |
 | `SOX_NPM_APPROVE_SETTLE_MS` | 180000 | how long npm has to accept a signed approval |
