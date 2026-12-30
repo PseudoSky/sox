@@ -29,14 +29,15 @@
  *
  * Exit code: 0 if every non-allowlisted id resolves in the graph, 1 otherwise.
  *
- * Dependencies: node builtins + the `backlog` CLI already
+ * Dependencies: node builtins + the `adhd-backlog` CLI
  * installed on this machine (`~/Library/pnpm/backlog`). No npm packages.
  */
 
 import { execFileSync } from 'node:child_process';
-import { readFileSync, existsSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
+import { readFileSync, existsSync, realpathSync } from 'node:fs';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import path from 'node:path';
+import { projectItems } from './lib/backlog-cli.mjs';
 import { scanTracked } from './lib/scan-tracked.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -94,6 +95,8 @@ function findCitations(trackedSet) {
     // always failing is a check everyone learns to ignore, which is the exact
     // failure mode this gate exists to prevent.
     if (relFile === 'tools/backlog-citation-allowlist.json') continue;
+    if (relFile === 'tools/backlog-legacy-ids.json') continue; // the register itself
+    if (relFile === 'scripts/backlog-tools.test.ts' || relFile === 'scripts/scan-tracked.test.ts') continue; // made-up ids
     // DEBT-008's own regression suite fabricates ids (BUG-777, BUG-19, ...) as
     // test fixtures and cites real ids (BUG-019, DEBT-008, ...) while
     // EXPLAINING them in doc comments — same self-inflicted-red trap as the
@@ -108,17 +111,16 @@ function findCitations(trackedSet) {
   return citations;
 }
 
-// --- 3. graph ids, straight from the backlog CLI (the graph is the source of truth) ---
+// --- 3. known ids ---
+// The store identifies items by uid. A legacy id is known if it was an entry in
+// a BACKLOG.md (the committed snapshot) or opens the title of a live item.
 function graphIds(repo) {
-  const raw = sh('backlog', ['export-json', '--filter', JSON.stringify({ repo })], {
-    stdio: ['pipe', 'pipe', 'pipe'],
-  });
-  // The CLI logs a trailing pino line to stderr in some invocations; stdout
-  // should be clean JSON, but guard against a stray trailing line anyway by
-  // parsing only the leading JSON array.
-  const trimmed = raw.trim();
-  const items = JSON.parse(trimmed);
-  return new Set(items.map((it) => it.humanId));
+  const ids = new Set(JSON.parse(readFileSync(path.join(__dirname, 'backlog-legacy-ids.json'), 'utf8')));
+  for (const item of projectItems(repo, ['title'])) {
+    const lead = /^\W*((?:BL|BUG|DEBT)-\d{1,4})\b/.exec(item.title);
+    if (lead) ids.add(lead[1]);
+  }
+  return ids;
 }
 
 // --- 4. allowlist ---
@@ -364,6 +366,7 @@ export { ID_PATTERN, computeCollisions };
 // Only run as a CLI when executed directly — importing this module (e.g.
 // from tools/check-backlog-citations.debt008.test.mjs) must not shell out to
 // git/rg/backlog or call process.exit().
-if (import.meta.url === `file://${process.argv[1]}`) {
+// argv[1] may be a symlinked path; import.meta.url never is.
+if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   main();
 }

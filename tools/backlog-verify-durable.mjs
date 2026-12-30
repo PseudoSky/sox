@@ -35,8 +35,8 @@
  * This tool does all three and refuses to answer "durable" unless both hold.
  *
  * USAGE
- *   node tools/backlog-verify-durable.mjs --repo <repo> --human-id <ID> [--json]
- *   node tools/backlog-verify-durable.mjs --repo <repo> --human-id <ID> --wait-ms 2000
+ *   node tools/backlog-verify-durable.mjs --uid <uid> [--json]
+ *   node tools/backlog-verify-durable.mjs --uid <uid> --wait-ms 2000
  *
  * EXIT CODES  (three-valued)
  *   0  DURABLE      — found from a separate process, WAL empty: the row is in
@@ -70,18 +70,13 @@
  * never-corrupted memory store, so a verifier that opened the store to check on
  * it would be adding the very risk it exists to detect.
  */
-import { execFileSync } from 'node:child_process';
 import { statSync, existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { backlog } from './lib/backlog-cli.mjs';
 
-const DEFAULT_STORE = join(homedir(), '.adhd', 'backlog', 'production', 'data', 'backlog.db');
-
-/** execFileSync defaults to a 1MB maxBuffer; the sox-ecosystem item list is
- *  already ~1.9MB and silently threw ENOBUFS, which a bare catch rendered as
- *  "repo has no items" (see tools/scorecard.mjs's own maxBuffer incident).
- *  Never let this number be the reason a verification lies. */
-const MAX_BUFFER = 64 * 1024 * 1024;
+const DEFAULT_STORE =
+  process.env.ADHD_BACKLOG_DATABASE_PATH || join(homedir(), '.adhd', 'backlog', 'production', 'data', 'backlog-v2.db');
 
 function arg(name, fallback = undefined) {
   const i = process.argv.indexOf(`--${name}`);
@@ -90,34 +85,19 @@ function arg(name, fallback = undefined) {
 const hasFlag = (name) => process.argv.includes(`--${name}`);
 
 /**
- * Read the item by spawning a FRESH `backlog` process.
+ * Read the item by spawning a FRESH `adhd-backlog` process.
  *
  * The separateness is the entire point: this process has never opened the store,
  * so it cannot be served from an in-process uncheckpointed WAL. If the row comes
  * back here, some other process's write reached shared storage.
  */
-function readFromSeparateProcess(repo, humanId) {
+function readFromSeparateProcess(uid) {
   try {
-    const out = execFileSync('backlog', ['get-item', '--repo', repo, '--human-id', humanId], {
-      encoding: 'utf8',
-      timeout: 60_000,
-      maxBuffer: MAX_BUFFER,
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
-    for (const line of out.split('\n')) {
-      try {
-        const j = JSON.parse(line);
-        if (j && j.humanId === humanId) return { found: true, nodeId: j.nodeId ?? null };
-      } catch {
-        /* non-JSON log lines are expected on this CLI's stdout; keep scanning */
-      }
-    }
-    return { found: false };
+    return { found: backlog('get', { uid, fields: ['uid'] }).uid === uid };
   } catch (err) {
-    // exit 134 is the SIGABRT/btree-panic signature seen during the 2026-08-17
-    // corruption. That is emphatically not "item absent" — it is "cannot answer".
-    const code = err?.status ?? null;
-    return { found: false, unreachable: true, detail: `exit ${code}: ${String(err?.message ?? err).slice(0, 160)}` };
+    if (err.code === 'item_not_found') return { found: false };
+    // Anything else is not "item absent" — it is "cannot answer".
+    return { found: false, unreachable: true, detail: String(err.message).slice(0, 160) };
   }
 }
 
@@ -219,14 +199,13 @@ function walState(storePath) {
 }
 
 function main() {
-  const repo = arg('repo');
-  const humanId = arg('human-id') ?? arg('humanId');
+  const uid = arg('uid');
   const storePath = arg('store', DEFAULT_STORE);
   const waitMs = Number(arg('wait-ms', '0')) || 0;
   const asJson = hasFlag('json');
 
-  if (!repo || !humanId) {
-    console.error('usage: backlog-verify-durable.mjs --repo <repo> --human-id <ID> [--store <path>] [--wait-ms N] [--json]');
+  if (!uid) {
+    console.error('usage: backlog-verify-durable.mjs --uid <uid> [--store <path>] [--wait-ms N] [--json]');
     process.exit(2);
   }
 
@@ -237,7 +216,7 @@ function main() {
   }
 
   const before = walState(storePath);
-  const read = readFromSeparateProcess(repo, humanId);
+  const read = readFromSeparateProcess(uid);
   const after = walState(storePath);
 
   let verdict, exit, reason;
@@ -274,9 +253,7 @@ function main() {
 
   const result = {
     verdict,
-    repo,
-    humanId,
-    nodeId: read.nodeId ?? null,
+    uid,
     wal_bytes_before: before.bytes ?? null,
     wal_bytes_after: after.bytes ?? null,
     reason,
@@ -291,7 +268,7 @@ function main() {
     // (UNKNOWN) warn; NOT_FOUND fails.
     const mark =
       verdict === 'DURABLE' || verdict === 'COMMITTED' ? '✓' : verdict === 'NOT_FOUND' ? '✗' : '⚠';
-    console.log(`${mark} ${verdict} — ${repo}/${humanId}`);
+    console.log(`${mark} ${verdict} — ${uid}`);
     console.log(`  ${reason}`);
     if (verdict !== 'DURABLE') {
       console.log('  NOTE: this is not a pass. "Could not check" and "verified fine" must never be');
