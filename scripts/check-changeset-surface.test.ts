@@ -25,6 +25,12 @@
  *  12. C1(b) NEGATIVE CONTROL — the pre-C1(b) script (fallback patched out)
  *      MISSES the exact diff case 9 catches                              → exit 0
  *      (proves case 9 has teeth: it goes red only because of the fallback)
+ *
+ * After `changeset version` the changeset is consumed, so a diff is also
+ * accepted when the local version is not on the registry AND the package's
+ * CHANGELOG.md has that version's entry (describe block "versioned, not yet
+ * published"). Each half alone, a published version, and a registry error
+ * all stay red.
  */
 
 import { spawn, spawnSync } from 'node:child_process';
@@ -152,6 +158,10 @@ async function startFixtureRegistry(opts: {
   version?: string;
   tarball?: Buffer;
   notFound?: boolean;
+  /** Every published version; `version` stays `dist-tags.latest`. */
+  published?: string[] | undefined;
+  /** Answer every packument request with this HTTP status. */
+  status?: number | undefined;
 }): Promise<string> {
   const version = opts.version ?? '1.0.0';
   let base = '';
@@ -168,6 +178,11 @@ async function startFixtureRegistry(opts: {
       return;
     }
     const name = decodeURIComponent(url.slice(1));
+    if (opts.status) {
+      res.writeHead(opts.status);
+      res.end();
+      return;
+    }
     if (opts.notFound || name !== opts.name) {
       res.writeHead(404, { 'content-type': 'application/json' });
       res.end(JSON.stringify({ error: 'Not found' }));
@@ -178,9 +193,12 @@ async function startFixtureRegistry(opts: {
       JSON.stringify({
         name: opts.name,
         'dist-tags': { latest: version },
-        versions: {
-          [version]: { dist: { tarball: `${base}/tarballs/${encodeURIComponent(opts.name)}.tgz` } },
-        },
+        versions: Object.fromEntries(
+          (opts.published ?? [version]).map((v) => [
+            v,
+            { dist: { tarball: `${base}/tarballs/${encodeURIComponent(opts.name)}.tgz` } },
+          ]),
+        ),
       }),
     );
   });
@@ -388,5 +406,78 @@ describe('check-changeset-surface — BL-460 gate', () => {
     const preFix = await run(root, ['--registry', registry], writePreFixVariantScript());
     expect(preFix.code).toBe(0);
     expect(preFix.out).toContain('nothing to diff');
+  }, 60_000);
+});
+
+describe('check-changeset-surface — versioned, not yet published', () => {
+  const PUBLISHED = 'export interface Foo { bar: string; }\n';
+  const CHANGED = 'export interface Foo { bar: string; baz: number; }\n';
+
+  /** A changed surface at `version`, with an optional CHANGELOG.md. Registry: 1.0.0. */
+  function versioned(version: string, changelog: string | null): string {
+    const root = makeFixtureWorkspace(CHANGED);
+    const dir = path.join(root, 'libs/fixture-surface');
+    fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ name: PKG_NAME, version }));
+    if (changelog !== null) fs.writeFileSync(path.join(dir, 'CHANGELOG.md'), changelog);
+    return root;
+  }
+  const entry = (v: string): string => `# ${PKG_NAME}\n\n## ${v}\n\n### Patch Changes\n\n- Add baz.\n`;
+
+  async function gate(root: string, opts: { published?: string[]; latest?: string; status?: number } = {}) {
+    const registry = await startFixtureRegistry({
+      name: PKG_NAME,
+      version: opts.latest ?? '1.0.0',
+      published: opts.published,
+      status: opts.status,
+      tarball: buildTarball({ 'dist/index.d.ts': PUBLISHED }),
+    });
+    return run(root, ['--registry', registry]);
+  }
+
+  it('PASSES when the local version is unpublished and CHANGELOG.md has its entry', async () => {
+    const { code, out } = await gate(versioned('1.0.1', entry('1.0.1')));
+
+    expect(out).toContain('1.0.1 is not yet published');
+    expect(code).toBe(0);
+  }, 60_000);
+
+  it('FAILS when the local version is unpublished and there is no CHANGELOG.md', async () => {
+    const { code, out } = await gate(versioned('1.0.1', null));
+
+    expect(out).toContain('differs from the published');
+    expect(code).toBe(1);
+  }, 60_000);
+
+  it('FAILS when CHANGELOG.md has no entry for exactly this version', async () => {
+    const other = `${entry('1.0.0')}\n## 1.0.10\n\n## 1.0.1-beta.0\n\nSee 1.0.1.\n`;
+
+    const { code, out } = await gate(versioned('1.0.1', other));
+
+    expect(out).toContain('differs from the published');
+    expect(code).toBe(1);
+  }, 60_000);
+
+  it('FAILS a changed surface at an already published version, entry or not', async () => {
+    const { code, out } = await gate(versioned('1.0.0', entry('1.0.0')));
+
+    expect(out).toContain('differs from the published');
+    expect(code).toBe(1);
+  }, 60_000);
+
+  it('FAILS at a published version that is not the latest one', async () => {
+    const { code, out } = await gate(versioned('1.0.0', entry('1.0.0')), {
+      latest: '1.1.0',
+      published: ['1.0.0', '1.1.0'],
+    });
+
+    expect(out).toContain('differs from the published');
+    expect(code).toBe(1);
+  }, 60_000);
+
+  it('FAILS CLOSED on a registry error, even with an unpublished version and its entry', async () => {
+    const { code, out } = await gate(versioned('1.0.1', entry('1.0.1')), { status: 500 });
+
+    expect(out).toContain('UNVERIFIABLE');
+    expect(code).toBe(1);
   }, 60_000);
 });

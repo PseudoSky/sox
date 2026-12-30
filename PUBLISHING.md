@@ -121,16 +121,16 @@ so its clean-tree gate refuses a rerun: publish the rest with `node tools/releas
 
 ## ⚠️ Gate ordering: every gate below runs BEFORE `changeset version`
 
-`check-changeset-surface`, `changeset status` and `cascade-plan` all read the **pending**
-`.changeset/*.md` files. `changeset version` **consumes** those files. So once you have run
-`version`, all three go red and stay red — not because anything is wrong, but because the evidence
-they read no longer exists:
+`changeset status` and `cascade-plan` read the **pending** `.changeset/*.md` files, and
+`changeset version` **consumes** those files. So once you have run `version`, both go red and stay
+red — not because anything is wrong, but because the evidence they read no longer exists.
+`check-changeset-surface` stays valid: it reads the CHANGELOG entry `version` wrote.
 
 | Gate | Behaviour AFTER `changeset version` |
 |---|---|
 | `changeset status` | exits **1** — "packages have been changed but no changesets were found" |
 | `cascade-plan` | **FAIL** — "could not cross-check against changeset status" / "static-graph closure and changesets-computed closure disagree" |
-| `check-changeset-surface` | reports the package you *just versioned* as FAIL, because its changeset is gone |
+| `check-changeset-surface` | passes a changed surface only when the local version is not on npm **and** `CHANGELOG.md` has its `## <version>` entry |
 
 **Never run `changeset version` EARLY** — before every gate above has passed. It is the ordering
 that matters, not the invocation: `version` consumes the evidence the gates read, so running it
@@ -193,8 +193,9 @@ Where the bump comes from depends on the path:
 | Local manual release | You run `changeset version` yourself, **after** the gates pass and immediately before `release:prepared`. |
 
 So a local release is two deliberate steps, not one. Gates → `version` → publish. Once you have
-versioned, do **not** try to make the gates green again — they structurally cannot pass. Use the
-post-version verification recipe below instead.
+versioned, do **not** try to make `changeset status` or `cascade-plan` green again — they
+structurally cannot pass. Use the post-version verification recipe below instead.
+`check-changeset-surface` must pass: it is the gate CI runs on the publishing run.
 
 **Never hand-edit the `version` field in a `package.json` either.** Changesets owns version +
 changelog together; a hand bump changes the field `changeset publish` sweeps on (see "The sweep
@@ -284,10 +285,12 @@ exactly what you intend **before** opening the one-way door.
 
 ### A `check-changeset-surface` FAIL is not automatically a publish hazard
 
-The two failure modes look identical in the output and have opposite urgency:
+The gate fails for a changed surface unless a pending changeset names the package, or the local
+version is unpublished and `CHANGELOG.md` has its entry. A registry lookup error also fails it.
+The two remaining cases look alike in the output and have opposite urgency:
 
-- **Version already bumped** → the package *will* ship. Real hazard: it is about to publish a
-  surface change with no changelog entry. Add a changeset.
+- **Version bumped, no CHANGELOG entry** → the package *will* ship. Real hazard: it is about to
+  publish a surface change that nothing records. Add a changeset.
 - **Version matches npm** → the package will *not* ship (it is not in the sweep set). This is the
   commoner case and means something different: committed public-surface changes that have **never
   been released**, so npm consumers are compiling against stale type contracts. Real defect, but a

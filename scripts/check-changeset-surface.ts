@@ -4,7 +4,12 @@
  *
  * Fails (exit 1) when a publishable `@adhd/sox-*` package's built `dist/*.d.ts`
  * differs, byte-for-byte, from the `.d.ts` in the last version actually published
- * to the registry, and no `.changeset/*.md` in this tree names that package.
+ * to the registry, and no `.changeset/*.md` in this tree names that package —
+ * unless the change is already versioned: `changeset version` consumes the
+ * changeset into a version bump plus a CHANGELOG.md entry, so a diff is also
+ * accepted when the local version is NOT on the registry AND the package's
+ * CHANGELOG.md has a `## <version>` entry for it. Both halves are required, and
+ * a registry lookup that fails never reaches this rule.
  *
  * Root cause this closes (SPEC-PKT-79 §1, BL-460): nothing in the toolchain reads
  * the shape a package is about to publish and asks "does a changeset explain this
@@ -107,6 +112,7 @@ const probeTimeoutMs = Number(flagValue('probe-timeout-ms') ?? 15_000);
 
 interface Pkg {
   name?: string;
+  version?: string;
   private?: boolean;
   files?: string[];
 }
@@ -169,6 +175,18 @@ function pendingChangesetPackages(): Set<string> {
     }
   }
   return out;
+}
+
+// ── consumed changeset ──────────────────────────────────────────────────────
+/** True when CHANGELOG.md holds the `## <version>` heading `changeset version` writes. */
+function hasChangelogEntry(pkgRoot: string, version: string): boolean {
+  let text: string;
+  try {
+    text = fs.readFileSync(path.join(pkgRoot, 'CHANGELOG.md'), 'utf8');
+  } catch {
+    return false;
+  }
+  return text.split(/\r?\n/).some((line) => line.trimEnd() === `## ${version}`);
 }
 
 // ── local dist walk ─────────────────────────────────────────────────────────
@@ -326,7 +344,13 @@ async function main(): Promise<void> {
   let checked = 0;
   let skippedNoDist = 0;
 
-  const publishablePkgs: { name: string; dir: string; distDir: string; shipsDist: boolean }[] = [];
+  const publishablePkgs: {
+    name: string;
+    version: string | undefined;
+    dir: string;
+    distDir: string;
+    shipsDist: boolean;
+  }[] = [];
   for (const pkgPath of allPkgPaths) {
     let pkg: Pkg;
     try {
@@ -338,7 +362,7 @@ async function main(): Promise<void> {
     const dir = path.dirname(pkgPath);
     // No `files` means npm ships everything, dist/ included.
     const shipsDist = pkg.files === undefined || pkg.files.some((f) => /^(\.\/)?dist(\/|$)/.test(f));
-    publishablePkgs.push({ name: pkg.name as string, dir, distDir: path.join(dir, 'dist'), shipsDist });
+    publishablePkgs.push({ name: pkg.name as string, version: pkg.version, dir, distDir: path.join(dir, 'dist'), shipsDist });
   }
 
   const withDist = publishablePkgs.filter((p) => {
@@ -434,6 +458,18 @@ async function main(): Promise<void> {
       notes.push(
         `"${p.name}": ${surfaceLabel} differs from published ${latest} (${diffFiles.join(', ')}) — ` +
           'covered by a pending changeset, publishes in this same run.',
+      );
+      continue;
+    }
+
+    if (
+      p.version &&
+      !Object.hasOwn(packument.versions ?? {}, p.version) &&
+      hasChangelogEntry(p.dir, p.version)
+    ) {
+      notes.push(
+        `"${p.name}": ${surfaceLabel} differs from published ${latest} (${diffFiles.join(', ')}) — ` +
+          `${p.version} is not yet published and CHANGELOG.md records it.`,
       );
       continue;
     }

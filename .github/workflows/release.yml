@@ -94,7 +94,8 @@ jobs:
         run: pnpm run check-publishable
 
       # BL-460: fails when a publishable package's dist/*.d.ts differs from what
-      # is actually live on npm and no .changeset/*.md in this tree names it —
+      # is actually live on npm and no .changeset/*.md in this tree names it, and
+      # the local version is not an unpublished one with a CHANGELOG.md entry —
       # the missing link that let WriteQueueMetrics ship a required `mode`
       # discriminator with zero changeset recording it. `--ci` turns "no local
       # dist/" into a hard fail (this job always builds first, above), instead
