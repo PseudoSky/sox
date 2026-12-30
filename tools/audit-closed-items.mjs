@@ -29,8 +29,8 @@
  *   citedTestFiles       — citations[].file entries matching a test/spec filename, deduped
  *   citedTestFilesExtant — of those, which exist on disk right now (a citation to a deleted test
  *                          file is a stronger negative signal than "no citation")
- *   greppedHits          — {file, line, alias} for every alias found via ripgrep in tracked
- *                          test/spec files repo-wide (one rg pass for the whole corpus,
+ *   greppedHits          — {file, line, alias} for every alias found in tracked
+ *                          test/spec files repo-wide (one pass for the whole corpus,
  *                          not one per item — mechanizable, not sampled)
  *   classification        UNEVIDENCED   — has an alias, zero grep hits, no extant test citation
  *                          SKIP-MASKED   — has grep hit(s), but EVERY hit sits in a window this
@@ -59,7 +59,7 @@
  *      This tool does not invoke that rule (root eslint is not resolvable from a bare `node` process
  *      in this checkout without a build step this scope may not perform); `bodyGuardSuspect` is a
  *      deliberately weaker text heuristic offered as a lead, not a replacement for it.
- *   3. It cannot see an item whose fix test lives in a file extension outside `TEST_GLOB`, or in an
+ *   3. It cannot see an item whose fix test lives in a file extension outside `TEST_FILE`, or in an
  *      untracked/gitignored file (by design — untracked test evidence is not real evidence a
  *      reviewer without local disk access could ever see).
  *   4. It cannot resolve alias collisions: two unrelated items can carry the same self-reported
@@ -82,13 +82,14 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
+import { scanTracked } from './lib/scan-tracked.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, '..');
 
 const ALIAS_PATTERN = /\b(?:BL|BUG|DEBT)-\d{1,4}\b/g;
 const TEST_FILE_RE = /\.(test|spec)\.[jt]sx?$/;
-const TEST_GLOB = '**/*.{test,spec}.{ts,tsx,js,jsx,mjs,cjs}';
+const TEST_FILE = /\.(test|spec)\.(ts|tsx|js|jsx|mjs|cjs)$/;
 const SKIP_WINDOW = 30; // lines of context searched around a grep hit
 const SKIP_SHAPE_RE = /\b(?:it|test|describe)\.skip\s*\(|\bxit\s*\(|\bxdescribe\s*\(|\bit\.todo\s*\(|\{\s*skip\s*:\s*true\s*\}|\{\s*skip\s*:\s*!?\w+/;
 const GUARD_RETURN_RE = /^\s*if\s*\([^)]*\)\s*(?:return|continue)\s*;?\s*$/;
@@ -159,29 +160,16 @@ function scrapeAliases(text) {
   return [...new Set([...text.matchAll(ALIAS_PATTERN)].map((m) => m[0]))];
 }
 
-// ── 2. one repo-wide rg pass over test files for every ALIAS_PATTERN occurrence ────────────────
+// ── 2. one repo-wide pass over test files for every ALIAS_PATTERN occurrence ────────────────
 function trackedFileSet() {
   const out = sh('git', ['ls-files', '-z']);
   return new Set(out.split('\0').filter(Boolean));
 }
 
 function grepAliasHitsInTests(tracked) {
-  let raw;
-  try {
-    raw = sh('rg', ['-n', '-o', '--with-filename', '--no-heading', '-g', TEST_GLOB, '-e', ALIAS_PATTERN.source, '.']);
-  } catch (err) {
-    if (err.status === 1 && !err.stdout) return [];
-    if (err.stdout) raw = err.stdout;
-    else throw err;
-  }
+  const tests = [...tracked].filter((file) => TEST_FILE.test(file));
   const hits = [];
-  for (const line of raw.split('\n')) {
-    if (!line) continue;
-    const m = line.match(/^(.*?):(\d+):([A-Z]+-\d{1,4})$/);
-    if (!m) continue;
-    const [, file, lineNo, alias] = m;
-    const rel = file.startsWith('./') ? file.slice(2) : file;
-    if (!tracked.has(rel)) continue;
+  for (const { file: rel, line: lineNo, match: alias } of scanTracked(REPO_ROOT, tests, ALIAS_PATTERN)) {
     if (rel === 'tools/audit-closed-items.mjs' || rel === 'scripts/audit-closed-items.test.mjs') continue;
     hits.push({ file: rel, line: Number(lineNo), alias });
   }
@@ -228,7 +216,7 @@ function classifyHit(hit) {
 
 // ── pure classifier — the unit under test. Takes already-resolved evidence (no I/O) so
 // scripts/audit-closed-items.test.mjs can feed it a synthetic corpus without touching the
-// backlog CLI, git, or rg. ─────────────────────────────────────────────────────────────────────
+// backlog CLI or git. ─────────────────────────────────────────────────────────────────────
 function classifyItem({ aliasesFound, citedTestFiles, citedTestFilesExtant, hitDetails }) {
   let anyLiveHit = false;
   let allHitsSkipMasked = hitDetails.length > 0;

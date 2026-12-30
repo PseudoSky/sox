@@ -29,7 +29,7 @@
  *
  * Exit code: 0 if every non-allowlisted id resolves in the graph, 1 otherwise.
  *
- * Dependencies: node builtins + `rg` (ripgrep) + the `backlog` CLI already
+ * Dependencies: node builtins + the `backlog` CLI already
  * installed on this machine (`~/Library/pnpm/backlog`). No npm packages.
  */
 
@@ -37,6 +37,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
+import { scanTracked } from './lib/scan-tracked.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, '..');
@@ -81,38 +82,11 @@ function trackedFileSet() {
   return new Set(out.split('\0').filter(Boolean));
 }
 
-// --- 2. every id occurrence, via a single ripgrep pass over the working tree ---
-// rg already honors .gitignore; we additionally intersect with `git ls-files`
-// so a locally-untracked-but-unignored scratch file can never fail the gate.
+// --- 2. every id occurrence, via a single pass over the tracked files ---
+// Only tracked files, so a local scratch file can never fail the gate.
 function findCitations(trackedSet) {
-  let raw;
-  try {
-    raw = sh('rg', [
-      '-n', // line numbers
-      '-o', // only the match
-      '-I', // no filenames baked into -o output confusion; we add --with-filename explicitly
-      '--with-filename',
-      '--no-heading',
-      '-e',
-      ID_PATTERN,
-      '.',
-    ]);
-  } catch (err) {
-    // rg exits 1 when there are zero matches anywhere — not an error for us.
-    if (err.status === 1 && !err.stdout) return [];
-    if (err.stdout) raw = err.stdout;
-    else throw err;
-  }
-
   const citations = []; // { id, file, line }
-  for (const line of raw.split('\n')) {
-    if (!line) continue;
-    // format: <path>:<line>:<match>
-    const m = line.match(/^(.*?):(\d+):([A-Z]+-\d{1,4})$/);
-    if (!m) continue;
-    const [, file, lineNo, id] = m;
-    const relFile = file.startsWith('./') ? file.slice(2) : file;
-    if (!trackedSet.has(relFile)) continue; // untracked/ignored — not in scope
+  for (const { file: relFile, line: lineNo, match: id } of scanTracked(REPO_ROOT, trackedSet, new RegExp(ID_PATTERN, 'g'))) {
     if (relFile === 'tools/check-backlog-citations.mjs') continue; // this file's own docstring
     // The allowlist's own `reason` prose cites ids while EXPLAINING them
     // (e.g. "originally filed in ... BL-276..BL-295"). Scanning it makes the

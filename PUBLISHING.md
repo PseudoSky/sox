@@ -376,6 +376,10 @@ proof the bytes are on the registry. Verify against npm itself.
       ```bash
       until curl -s https://registry.npmjs.org/@adhd%2f<name> | grep -q '"<version>"'; do sleep 10; done
       ```
+- [ ] **Allow for npm's processing delay.** npm can answer a publish with `202` ("may take a few minutes to become
+      available"): versions and tarballs then appear one by one, usually within about five minutes, and 25 minutes has
+      been seen. Until they do, `check-published-bytes` errors on a tarball `404`. Wait and rerun the check. Do not
+      publish again: npm refuses with `E409 Cannot publish over previously staged version`.
 - [ ] **The published tarball is correct** — not the local `dist/`. Fetch and inspect what
       consumers will actually get:
       ```bash
@@ -399,7 +403,8 @@ proof the bytes are on the registry. Verify against npm itself.
 | `cascade-plan: FAIL — closures disagree` naming *other* pending packages, run with `--package <one-target>` | Not a hazard — with multiple pending changesets, scoping to one package guarantees disagreement by construction. Rerun with no arguments (`pnpm run cascade-plan`). |
 | `check-changeset-surface` FAIL on a package whose version already matches npm | Not a release blocker — it is unreleased surface drift. File it; do not fabricate a changeset to turn the gate green. |
 | `nx run-many` rejected by a hook | Use `npx nx affected -t <target> --base=<ref>`. Unscoped `run-many` expands to the whole workspace. |
-| Publish reported success but `npm view` shows the old version | Registry read-cache lag. Poll `https://registry.npmjs.org/<url-encoded-name>` directly before concluding it failed. |
+| Publish reported success but `npm view` shows the old version | npm's processing delay (see the post-publish checklist) or registry read-cache lag. Poll `https://registry.npmjs.org/<url-encoded-name>` directly before concluding it failed. |
+| `check-published-bytes` reports a tarball `404` right after a publish | npm is still processing it. Wait a few minutes and rerun; do not republish. |
 | `404` on `@adhd/sox-<pkg>` during install | The package is unpublished; publish it (the `check-publishable` gate catches the structural case). |
 | `check-publishable` reports an unpublished pkg is a `workspace:*` RUNTIME dep | Publish it — but first confirm it is genuinely a runtime dep by reading the consumers' imports. Move to `devDependencies` **only** if nothing imports it at runtime. |
 | `check-publishable` reports an EXACT pin on an internal `@adhd/sox-*` dep | Change `workspace:*` → `workspace:^`. Exact pins freeze the dep while siblings float forward, resolving two copies of a stateful runtime (BUG-BACKLOG-TELEMETRY-001). |
