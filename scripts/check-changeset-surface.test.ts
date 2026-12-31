@@ -419,7 +419,25 @@ describe('check-changeset-surface — versioned, not yet published', () => {
     const dir = path.join(root, 'libs/fixture-surface');
     fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ name: PKG_NAME, version }));
     if (changelog !== null) fs.writeFileSync(path.join(dir, 'CHANGELOG.md'), changelog);
+    git(root, 'init', '-q');
+    commit(root, 'chore: version packages');
     return root;
+  }
+  function git(cwd: string, ...args: string[]): void {
+    const res = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', ...args], {
+      cwd,
+      encoding: 'utf8',
+    });
+    if (res.status !== 0) throw new Error(`git ${args.join(' ')}: ${res.stderr}`);
+  }
+  function commit(root: string, message: string): void {
+    git(root, 'add', '-A');
+    git(root, 'commit', '-q', '--no-verify', '--allow-empty', '-m', message);
+  }
+  function put(root: string, rel: string, content: string): void {
+    const full = path.join(root, rel);
+    fs.mkdirSync(path.dirname(full), { recursive: true });
+    fs.writeFileSync(full, content);
   }
   const entry = (v: string): string => `# ${PKG_NAME}\n\n## ${v}\n\n### Patch Changes\n\n- Add baz.\n`;
 
@@ -479,5 +497,107 @@ describe('check-changeset-surface — versioned, not yet published', () => {
 
     expect(out).toContain('UNVERIFIABLE');
     expect(code).toBe(1);
+  }, 60_000);
+
+  const SOURCE = 'libs/fixture-surface/src/index.ts';
+
+  it.each([
+    ['committed', true],
+    ['uncommitted', false],
+  ])('FAILS, naming the file, for %s code added after versioning', async (_label, committed) => {
+    const root = versioned('1.0.1', entry('1.0.1'));
+    put(root, SOURCE, 'export const late = 1;\n');
+    if (committed) commit(root, 'feat: after versioning');
+
+    const { code, out } = await gate(root);
+
+    expect(out).toContain('code changed after 1.0.1 was versioned');
+    expect(out).toContain(SOURCE);
+    expect(code).toBe(1);
+  }, 60_000);
+
+  it('PASSES when only tests, docs and the manifest changed after versioning', async () => {
+    const root = versioned('1.0.1', entry('1.0.1'));
+    put(root, 'libs/fixture-surface/src/index.spec.ts', 'export {};\n');
+    put(root, 'libs/fixture-surface/README.md', 'docs\n');
+    put(root, 'libs/fixture-surface/project.json', '{}\n');
+    commit(root, 'test: after versioning');
+
+    const { code, out } = await gate(root);
+
+    expect(out).toContain('1.0.1 is not yet published');
+    expect(code).toBe(0);
+  }, 60_000);
+
+  it('PASSES while the version entry is not committed yet', async () => {
+    const root = versioned('1.0.1', null);
+    put(root, SOURCE, 'export const versionedNow = 1;\n');
+    put(root, 'libs/fixture-surface/CHANGELOG.md', entry('1.0.1'));
+
+    const { code, out } = await gate(root);
+
+    expect(out).toContain('1.0.1 is not yet published');
+    expect(code).toBe(0);
+  }, 60_000);
+
+  it('FAILS CLOSED in a shallow clone', async () => {
+    const origin = versioned('1.0.1', entry('1.0.1'));
+    put(origin, SOURCE, 'export const late = 1;\n');
+    commit(origin, 'feat: after versioning');
+    const root = mktemp('check-changeset-surface-shallow-');
+    git(root, 'clone', '-q', '--depth', '1', `file://${origin}`, '.');
+    put(root, 'libs/fixture-surface/dist/index.d.ts', CHANGED);
+
+    const { code, out } = await gate(root);
+
+    expect(out).toContain('shallow clone');
+    expect(code).toBe(1);
+  }, 60_000);
+
+  it('FAILS CLOSED outside a git checkout', async () => {
+    const root = versioned('1.0.1', entry('1.0.1'));
+    fs.rmSync(path.join(root, '.git'), { recursive: true, force: true });
+
+    const { code, out } = await gate(root);
+
+    expect(out).toContain('not a git checkout');
+    expect(code).toBe(1);
+  }, 60_000);
+
+  /** A versioned bundle (schema.json surface) that inlines `@adhd/sox-fixture-dep`. */
+  async function bundle(changeset: boolean): Promise<{ code: number; out: string }> {
+    const root = makeBundleFixtureWorkspace('{"tools":[{"name":"a"},{"name":"b"}]}');
+    const dep = '@adhd/sox-fixture-dep';
+    put(
+      root,
+      'libs/fixture-surface/package.json',
+      JSON.stringify({ name: PKG_NAME, version: '1.0.1', devDependencies: { [dep]: 'workspace:*' } }),
+    );
+    put(root, 'libs/fixture-surface/CHANGELOG.md', entry('1.0.1'));
+    put(root, 'libs/dep/package.json', JSON.stringify({ name: dep, version: '1.0.0', files: ['src'] }));
+    git(root, 'init', '-q');
+    commit(root, 'chore: version packages');
+    put(root, 'libs/dep/src/index.ts', 'export const late = 1;\n');
+    if (changeset) put(root, '.changeset/dep.md', `---\n'${dep}': patch\n---\n\nLate.\n`);
+    commit(root, 'fix(dep): after versioning');
+    const registry = await startFixtureRegistry({
+      name: PKG_NAME,
+      tarball: buildTarball({ 'dist/schema.json': '{"tools":[{"name":"a"}]}' }),
+    });
+    return run(root, ['--registry', registry]);
+  }
+
+  it('FAILS a bundle whose inlined dependency changed after versioning with no changeset', async () => {
+    const { code, out } = await bundle(false);
+
+    expect(out).toContain('libs/dep/src/index.ts');
+    expect(code).toBe(1);
+  }, 60_000);
+
+  it('PASSES that bundle once a changeset names the changed dependency', async () => {
+    const { code, out } = await bundle(true);
+
+    expect(out).toContain('1.0.1 is not yet published');
+    expect(code).toBe(0);
   }, 60_000);
 });

@@ -54,15 +54,19 @@ minor/major as usual. Precedent: the embedding funnel (`ServeBackendOptions.onCl
 
 npm asks for each publish to be approved on the web. Locally, the publish step of `pnpm release:prepared`
 (`tools/release-publish.mjs`) answers that link with a stored passkey through the published
-`@adhd/stealth-search` CLI (`stealth-search auth <link> --click <selector>`). Nothing is typed or clicked.
+`@adhd/stealth-search` CLI (`stealth-search auth <link> --click <selector> --check <selector>`), which also ticks npm's "do not challenge
+again" box. Nothing is typed or clicked by hand. The run ends with `release: publishes approved by passkey: <n>` and what
+happened to the box; `0` means npm asked for no approval.
 
 **How it works**
 
 1. `node tools/release-publish.mjs --check` runs before anything is built. It requires the passkey store, an npm
-   session (`npm whoami`) and a CLI of at least the minimum version (`MIN_VERSION` in
-   `tools/npm-approval/cli.mjs`) whose `auth` has the flags the release uses.
+   session (`npm whoami`) and the locked CLI, whose `auth` has the flags the release uses.
 2. The CLI is installed from the npm registry into `${XDG_CACHE_HOME:-~/.cache}/sox-release/stealth-search`. It is
-   not a workspace dependency, and no local checkout is used. A cached copy that is new enough is reused.
+   not a workspace dependency, and no local checkout is used. It signs with your passkey, so
+   `tools/npm-approval/cli-lock/` pins it and every dependency under it, with integrity hashes, and the install is
+   frozen. To move to another version, set it exactly in `cli-lock/package.json`, run
+   `pnpm install --lockfile-only --ignore-workspace` in that directory, review the lockfile diff and commit both.
 3. `changeset publish` runs with no terminal on stdin, so it keeps publishing in parallel. Inside each
    `npm publish`, `tools/npm-approval/preload.cjs` receives npm's approval link and runs `auth`. The CLI answers one
    approval at a time, so approvals queue while uploads run side by side.
@@ -99,7 +103,7 @@ so its clean-tree gate refuses a rerun: publish the rest with `node tools/releas
 
 | The release says | Do this |
 |---|---|
-| `Could not install @adhd/stealth-search@>=…` | That version is not on the registry (or the registry is unreachable). Release it from the adhd repo first. |
+| `Could not install the locked @adhd/stealth-search@…` | The registry is unreachable, or what it serves does not match the lock. |
 | `has no usable auth command` | Publish a CLI release that has `auth`, delete the cache directory above, rerun. |
 | `No captured passkey` | Do the one-time capture above. |
 | `npm has no session` | `npm login`. |
@@ -112,6 +116,8 @@ so its clean-tree gate refuses a rerun: publish the rest with `node tools/releas
 | Variable | Default | Use |
 |---|---|---|
 | `SOX_NPM_APPROVE_CLICK` | npm's security-key button | CSS selector, if npm redesigns the page |
+| `SOX_NPM_APPROVE_CHECK` | npm's cooldown checkbox | CSS selector of the box ticked before the key answers |
+| `SOX_NPM_APPROVE_CHECK_LABEL` | `Do not challenge` | label text the CLI uses to find the box |
 | `SOX_NPM_APPROVE_TIMEOUT_MS` | 120000 | how long `auth` waits for the page to ask for the key |
 | `SOX_NPM_APPROVE_GRACE_MS` | 60000 | extra time before a stuck `auth` is killed (limit: twice the timeout plus this) |
 | `SOX_NPM_APPROVE_SETTLE_MS` | 180000 | how long npm has to accept a signed approval |
@@ -130,7 +136,7 @@ red — not because anything is wrong, but because the evidence they read no lon
 |---|---|
 | `changeset status` | exits **1** — "packages have been changed but no changesets were found" |
 | `cascade-plan` | **FAIL** — "could not cross-check against changeset status" / "static-graph closure and changesets-computed closure disagree" |
-| `check-changeset-surface` | passes a changed surface only when the local version is not on npm **and** `CHANGELOG.md` has its `## <version>` entry |
+| `check-changeset-surface` | passes a changed surface only when the local version is not on npm, `CHANGELOG.md` has its `## <version>` entry, **and** no shipped code changed since that entry was committed (for a bundle, its workspace dependencies too) |
 
 **Never run `changeset version` EARLY** — before every gate above has passed. It is the ordering
 that matters, not the invocation: `version` consumes the evidence the gates read, so running it
@@ -287,7 +293,8 @@ exactly what you intend **before** opening the one-way door.
 ### A `check-changeset-surface` FAIL is not automatically a publish hazard
 
 The gate fails for a changed surface unless a pending changeset names the package, or the local
-version is unpublished and `CHANGELOG.md` has its entry. A registry lookup error also fails it.
+version is unpublished and `CHANGELOG.md` has its entry. Code committed after `changeset version` fails it too (add a
+changeset and version again), as does a shallow clone, where that cannot be checked, or a registry lookup error.
 The two remaining cases look alike in the output and have opposite urgency:
 
 - **Version bumped, no CHANGELOG entry** → the package *will* ship. Real hazard: it is about to
@@ -369,6 +376,10 @@ proof the bytes are on the registry. Verify against npm itself.
       ```bash
       until curl -s https://registry.npmjs.org/@adhd%2f<name> | grep -q '"<version>"'; do sleep 10; done
       ```
+- [ ] **Allow for npm's processing delay.** npm can answer a publish with `202` ("may take a few minutes to become
+      available"): versions and tarballs then appear one by one, usually within about five minutes, and 25 minutes has
+      been seen. Until they do, `check-published-bytes` errors on a tarball `404`. Wait and rerun the check. Do not
+      publish again: npm refuses with `E409 Cannot publish over previously staged version`.
 - [ ] **The published tarball is correct** — not the local `dist/`. Fetch and inspect what
       consumers will actually get:
       ```bash
@@ -392,7 +403,8 @@ proof the bytes are on the registry. Verify against npm itself.
 | `cascade-plan: FAIL — closures disagree` naming *other* pending packages, run with `--package <one-target>` | Not a hazard — with multiple pending changesets, scoping to one package guarantees disagreement by construction. Rerun with no arguments (`pnpm run cascade-plan`). |
 | `check-changeset-surface` FAIL on a package whose version already matches npm | Not a release blocker — it is unreleased surface drift. File it; do not fabricate a changeset to turn the gate green. |
 | `nx run-many` rejected by a hook | Use `npx nx affected -t <target> --base=<ref>`. Unscoped `run-many` expands to the whole workspace. |
-| Publish reported success but `npm view` shows the old version | Registry read-cache lag. Poll `https://registry.npmjs.org/<url-encoded-name>` directly before concluding it failed. |
+| Publish reported success but `npm view` shows the old version | npm's processing delay (see the post-publish checklist) or registry read-cache lag. Poll `https://registry.npmjs.org/<url-encoded-name>` directly before concluding it failed. |
+| `check-published-bytes` reports a tarball `404` right after a publish | npm is still processing it. Wait a few minutes and rerun; do not republish. |
 | `404` on `@adhd/sox-<pkg>` during install | The package is unpublished; publish it (the `check-publishable` gate catches the structural case). |
 | `check-publishable` reports an unpublished pkg is a `workspace:*` RUNTIME dep | Publish it — but first confirm it is genuinely a runtime dep by reading the consumers' imports. Move to `devDependencies` **only** if nothing imports it at runtime. |
 | `check-publishable` reports an EXACT pin on an internal `@adhd/sox-*` dep | Change `workspace:*` → `workspace:^`. Exact pins freeze the dep while siblings float forward, resolving two copies of a stateful runtime (BUG-BACKLOG-TELEMETRY-001). |

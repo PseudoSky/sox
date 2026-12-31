@@ -34,9 +34,12 @@ function workspacePackages() {
   // apps/**, libs/**, packages/**, tools/*). A consumer under extensions/ (e.g.
   // @adhd/sox-extension-memory-cli) was previously reported as 'unknown
   // package' because only libs/ was scanned.
+  // git, not ripgrep: the release runner has no `rg`. Tracked and untracked
+  // manifests; ignored paths (node_modules, dist) are excluded.
+  const roots = ['libs', 'apps', 'extensions', 'packages', 'tools'];
   const out = execFileSync(
-    'rg',
-    ['--files', 'libs', 'apps', 'extensions', 'packages', 'tools', '-g', 'package.json', '--glob', '!node_modules'],
+    'git',
+    ['ls-files', '--cached', '--others', '--exclude-standard', '--', ...roots.map((r) => `:(glob)${r}/**/package.json`)],
     { cwd: REPO, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 },
   );
   const pkgs = new Map();
