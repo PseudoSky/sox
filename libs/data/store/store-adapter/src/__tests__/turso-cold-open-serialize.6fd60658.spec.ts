@@ -118,7 +118,8 @@ tursoDescribe('6fd60658 — concurrent multiprocess cold open of one turso store
         for (const [i, r] of results.entries()) {
           total++;
           if (r.code === 0) continue;
-          const panic = /panicked at [^\n]*/.exec(r.stderr)?.[0];
+          // Rust prints the location and, on the next line, the assertion that failed.
+          const panic = /panicked at [^\n]*(?:\n[^\n]*)?/.exec(r.stderr)?.[0].replace('\n', ' ');
           const detail =
             `wave ${w} proc ${i}: exit=${r.code} signal=${r.signal} :: ` +
             (panic ?? `${r.stdout.trim().slice(0, 300)} ${r.stderr.trim().slice(-300)}`);
