@@ -62,7 +62,7 @@
     "externalConsumers": [
       {
         "name": "@adhd/backlog",
-        "repo": "/Users/nix/dev/node/adhd",
+        "repo": "PseudoSky/adhd",
         "path": "entrypoint/backlog",
         "note": "hard dep on hybrid-search; lists the heavy two as optionalDependencies"
       }

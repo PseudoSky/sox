@@ -18,7 +18,7 @@
         "rootDir": "libs/source-provider/src"
       },
       "cache": true,
-      "inputs": ["{projectRoot}/src/**/*.ts", "{projectRoot}/tsconfig.lib.json"]
+      "inputs": ["{projectRoot}/src/**/*.ts", "{projectRoot}/package.json", "{projectRoot}/tsconfig.lib.json"]
     },
     "test": {
       "executor": "nx:run-commands",

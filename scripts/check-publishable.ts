@@ -24,6 +24,8 @@
  *      bundles with zero @adhd runtime deps (Model A). (@adhd as devDependencies
  *      is fine — the bundler inlines them at build time.)
  *   4. Every published package should declare `engines.node` (warn, not fail).
+ *   6. No published package.json (nor the dist/package.json that ships beside it)
+ *      may hold a machine-local absolute path: the manifest is in the tarball.
  *
  * Rules 1, 2, 3 and 5 all treat `optionalDependencies` as the runtime edges they
  * are (see `runtimeDeps`): npm installs them by default and changesets rewrites
@@ -53,6 +55,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as crypto from 'node:crypto';
+import { machineLocalPaths } from './machine-local-paths.js';
 
 const argv = process.argv.slice(2);
 const flagValue = (name: string): string | undefined => {
@@ -287,6 +290,16 @@ async function main(): Promise<void> {
       continue;
     }
     if (pkg.private === true) continue; // never published
+    // (6) every published manifest, whatever its scope.
+    for (const file of [pkgPath, path.join(path.dirname(pkgPath), 'dist', 'package.json')]) {
+      if (!fs.existsSync(file)) continue;
+      for (const { field, value } of machineLocalPaths(JSON.parse(fs.readFileSync(file, 'utf8')))) {
+        errors.push(
+          `${path.relative(root, file)}: ${field} is a machine-local path ("${value}") and ships in the tarball. ` +
+            'Use a relative path, or owner/name for a repository.',
+        );
+      }
+    }
     if (typeof pkg.name !== 'string' || !pkg.name.startsWith('@adhd/sox-')) continue;
     scanned++;
     const rel = path.relative(root, pkgPath);
@@ -416,7 +429,7 @@ async function main(): Promise<void> {
   for (const w of warnings) console.warn(`check-publishable: WARN ${w}`);
 
   if (errors.length > 0) {
-    console.error('check-publishable: FAIL — publishable packages with a fresh-machine-404 shape:');
+    console.error('check-publishable: FAIL — publishable packages with a shape that must not ship:');
     for (const e of errors) console.error(`  - ${e}`);
     process.exit(1);
   }
