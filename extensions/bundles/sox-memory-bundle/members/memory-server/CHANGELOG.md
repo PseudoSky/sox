@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.6.4
+
+### Patch Changes
+
+- 5b21eb4: Carry the `sox-memory-core` fix for `Database snapshot is stale` while writing communities. These packages bundle
+  `sox-memory-core`, so they need their own release to ship it.
+
 ## 1.6.3
 
 ### Patch Changes
