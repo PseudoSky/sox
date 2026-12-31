@@ -79,9 +79,10 @@
  */
 
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
+import { existsSync, readFileSync, writeFileSync, realpathSync } from 'node:fs';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import path from 'node:path';
+import { backlog } from './lib/backlog-cli.mjs';
 import { scanTracked } from './lib/scan-tracked.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -139,19 +140,16 @@ function fetchClosedItems(project, limitItems) {
       format: 'json',
       ...(after ? { after } : {}),
     };
-    const raw = sh('backlog', ['query', '--input', JSON.stringify(input)]);
-    const line = raw.split('\n').find((l) => l.startsWith('{"ok"'));
-    if (!line) throw new Error(`audit-closed-items: no JSON line from backlog query, raw=${raw.slice(0, 300)}`);
-    const parsed = JSON.parse(line);
-    if (!parsed.ok) throw new Error(`audit-closed-items: backlog query failed: ${JSON.stringify(parsed.error)}`);
-    const items = parsed.data.items ?? [];
+    const data = backlog('query', input);
+    const items = data.items ?? [];
     for (const it of items) seen.set(it.uid, it);
-    lastTotal = parsed.data.meta?.total ?? parsed.meta?.total ?? lastTotal;
+    lastTotal = data.meta?.total ?? lastTotal;
     if (limitItems && seen.size >= limitItems) break;
-    if (!parsed.data.hasMore || items.length === 0) break;
-    after = parsed.data.nextCursor;
+    if (!data.hasMore || items.length === 0) break;
+    after = data.nextCursor;
     if (!after) break;
   }
+  if (seen.size === 0) throw new Error(`audit-closed-items: no closed items for "${project}": check the project name and ADHD_BACKLOG_* variables`);
   return { items: [...seen.values()], lastTotal, pages: guard };
 }
 
@@ -336,6 +334,7 @@ export {
   fileLineCache,
 };
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+// argv[1] may be a symlinked path; import.meta.url never is.
+if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   main();
 }
