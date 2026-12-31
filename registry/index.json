@@ -24,7 +24,7 @@
         "id": "memory-usage"
       }
     ],
-    "builtFromCommit": "f185d00756059ebd7fa171a22c6b426985775136"
+    "builtFromCommit": "2bc5bc4f9cd6977b081119cb4fdfc7dc3bf9f5f7"
   },
   {
     "id": "memory-cli",
@@ -39,7 +39,7 @@
     },
     "visibility": "internal",
     "bundleId": "sox-memory-bundle",
-    "builtFromCommit": "f185d00756059ebd7fa171a22c6b426985775136"
+    "builtFromCommit": "2bc5bc4f9cd6977b081119cb4fdfc7dc3bf9f5f7"
   },
   {
     "id": "memory-flush",
@@ -54,7 +54,7 @@
     },
     "visibility": "internal",
     "bundleId": "sox-memory-bundle",
-    "builtFromCommit": "f185d00756059ebd7fa171a22c6b426985775136"
+    "builtFromCommit": "2bc5bc4f9cd6977b081119cb4fdfc7dc3bf9f5f7"
   },
   {
     "id": "memory-server",
@@ -73,7 +73,7 @@
     },
     "visibility": "internal",
     "bundleId": "sox-memory-bundle",
-    "builtFromCommit": "f185d00756059ebd7fa171a22c6b426985775136"
+    "builtFromCommit": "2bc5bc4f9cd6977b081119cb4fdfc7dc3bf9f5f7"
   },
   {
     "id": "memory-usage",
@@ -88,7 +88,7 @@
     },
     "visibility": "internal",
     "bundleId": "sox-memory-bundle",
-    "builtFromCommit": "f185d00756059ebd7fa171a22c6b426985775136"
+    "builtFromCommit": "2bc5bc4f9cd6977b081119cb4fdfc7dc3bf9f5f7"
   },
   {
     "id": "sox",
@@ -101,6 +101,6 @@
     "compatibility": {
       "host": ">=1.0.0 <2.0.0"
     },
-    "builtFromCommit": "f185d00756059ebd7fa171a22c6b426985775136"
+    "builtFromCommit": "2bc5bc4f9cd6977b081119cb4fdfc7dc3bf9f5f7"
   }
 ]
