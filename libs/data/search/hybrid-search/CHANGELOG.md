@@ -1,5 +1,14 @@
 # @adhd/sox-hybrid-search
 
+## 0.6.1
+
+### Patch Changes
+
+- 9b1f3fe: The published manifest names the external consumer's repository as `PseudoSky/adhd`
+  instead of a path on one machine.
+- Updated dependencies [9b1f3fe]
+  - @adhd/sox-graph-store@0.12.5
+
 ## 0.6.0
 
 ### Minor Changes

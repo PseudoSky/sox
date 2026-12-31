@@ -1,5 +1,14 @@
 # @adhd/sox-graph-store
 
+## 0.12.5
+
+### Patch Changes
+
+- 9b1f3fe: The published manifest names the external consumer's repository as `PseudoSky/adhd`
+  instead of a path on one machine.
+- Updated dependencies [9b1f3fe]
+  - @adhd/sox-store-adapter@0.13.8
+
 ## 0.12.4
 
 ### Patch Changes

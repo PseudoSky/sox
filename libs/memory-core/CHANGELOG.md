@@ -1,5 +1,16 @@
 # @adhd/sox-memory-core
 
+## 0.15.3
+
+### Patch Changes
+
+- 85b6629: A clustering pass no longer fails with "Database snapshot is stale" when another
+  connection commits while the pass writes its communities.
+- Updated dependencies [9b1f3fe]
+  - @adhd/sox-store-adapter@0.13.8
+  - @adhd/sox-graph-store@0.12.5
+  - @adhd/sox-hybrid-search@0.6.1
+
 ## 0.15.2
 
 ### Patch Changes
